@@ -279,7 +279,6 @@ export const PlanTable: React.FC = () => {
     contentItems, updateContentItem,
     studentMeetings, updateStudentMeeting,
     dailyIssues, updateDailyIssue,
-    speakers: configSpeakers,
     productGroups: configProductGroups,
     openPreviewForFeature, canUserEdit, confirm, comments, lastOpenedMap,
     isLoadingSprint, fetchSprintData
@@ -300,11 +299,6 @@ export const PlanTable: React.FC = () => {
   const [selectedWeekId, setSelectedWeekId] = useState<string>('all');
   const [selectedPoc, setSelectedPoc] = useState<string>('All');
   const [backlogTab, setBacklogTab] = useState<string>('All');
-  const [backlogProductFilter, setBacklogProductFilter] = useState<string>('All');
-  const [backlogPriorityFilter, setBacklogPriorityFilter] = useState<string>('All');
-  const [selectedBacklogKeys, setSelectedBacklogKeys] = useState<string[]>([]);
-  const [bulkStage, setBulkStage] = useState<'productDeadline' | 'uiux' | 'review' | 'deadline' | 'finalRelease' | 'committedDate'>('productDeadline');
-  const [bulkDate, setBulkDate] = useState<string>('');
   const [showRollover, setShowRollover] = useState<boolean>(true);
   const [showWeeklyDocModal, setShowWeeklyDocModal] = useState<boolean>(false);
   const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({
@@ -877,14 +871,6 @@ export const PlanTable: React.FC = () => {
     return { map, unassigned, totalActive: autoItems.filter(a => !a.isCompleted).length };
   }, [autoItems]);
 
-  const pocOptions = useMemo(() => {
-    const names = new Set<string>(configSpeakers.map(s => s.name).filter(Boolean));
-    autoItems.forEach(a => {
-      if (a.poc && a.poc.trim()) names.add(a.poc.trim());
-    });
-    return Array.from(names).sort();
-  }, [configSpeakers, autoItems]);
-
   const matchesSelectedCuAssignee = (cuVal?: string) => {
     if (selectedPoc === 'All') return true;
     const raw = (cuVal || '').trim();
@@ -931,11 +917,9 @@ export const PlanTable: React.FC = () => {
       if (hasAnyDate) return false;
       if (searchQuery.trim() && !rec.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
       if (filterSuperPriorityOnly && !rec.raisedByTarunSir) return false;
-      if (backlogProductFilter !== 'All' && (rec.product || '') !== backlogProductFilter) return false;
-      if (backlogPriorityFilter !== 'All' && (rec.priority || '') !== backlogPriorityFilter) return false;
       return true;
     });
-  }, [normalizedRecords, searchQuery, filterSuperPriorityOnly, backlogProductFilter, backlogPriorityFilter]);
+  }, [normalizedRecords, searchQuery, filterSuperPriorityOnly]);
 
   const backlogTabCounts = useMemo(() => {
     const counts: Record<string, number> = { All: backlogRecords.length };
@@ -970,26 +954,6 @@ export const PlanTable: React.FC = () => {
   const assignStageDate = (rec: NormalizedRecord, field: StageField, dateValue: string) => {
     if (!canUserEdit || !dateValue) return;
     updateRecordFields(rec.table, rec.id, { [field]: dateValue });
-  };
-
-  const toggleBacklogSelect = (key: string) => {
-    setSelectedBacklogKeys(prev =>
-      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
-    );
-  };
-
-  const handleBulkSchedule = () => {
-    if (!canUserEdit || selectedBacklogKeys.length === 0) return;
-    const targetDate = bulkDate || getDefaultDateForSelectedMonth();
-    selectedBacklogKeys.forEach(key => {
-      const [table, ...idParts] = key.split(':');
-      const id = idParts.join(':');
-      const rec = backlogRecords.find(r => r.table === table && r.id === id);
-      if (rec) {
-        assignStageDate(rec, bulkStage, targetDate);
-      }
-    });
-    setSelectedBacklogKeys([]);
   };
 
   // HTML5 Drag-and-drop operations (manual items + backlog items)
@@ -1262,15 +1226,16 @@ export const PlanTable: React.FC = () => {
             ))}
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', height: '100%', minHeight: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 0, height: '100%', minHeight: 0 }}>
           <div
             style={{
               display: 'grid',
               gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 0.85fr)',
-              gap: '0.85rem',
+              gap: 0,
               flex: 1,
               minHeight: 0,
-              alignItems: 'stretch'
+              alignItems: 'stretch',
+              borderTop: '1px solid var(--border)'
             }}
           >
             {/* LEFT PANEL: Rollover + Stage Accordions */}
@@ -1278,9 +1243,10 @@ export const PlanTable: React.FC = () => {
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '0.65rem',
+                gap: 0,
                 overflowY: 'auto',
-                paddingRight: '0.25rem',
+                paddingRight: 0,
+                borderRight: '1px solid var(--border)',
                 minHeight: 0
               }}
             >
@@ -1288,9 +1254,11 @@ export const PlanTable: React.FC = () => {
               {filteredRollover.length > 0 && (
                 <div
                   style={{
-                    backgroundColor: 'rgba(245, 158, 11, 0.06)',
-                    border: '1px solid rgba(245, 158, 11, 0.35)',
-                    borderRadius: '10px',
+                    backgroundColor: 'var(--panel-bg)',
+                    border: 'none',
+                    borderBottom: '1px solid var(--border)',
+                    borderLeft: '3px solid #f59e0b',
+                    borderRadius: 0,
                     overflow: 'hidden',
                     flexShrink: 0
                   }}
@@ -1304,9 +1272,9 @@ export const PlanTable: React.FC = () => {
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       padding: '0.55rem 0.85rem',
-                      backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                      backgroundColor: 'var(--background-alt)',
                       border: 'none',
-                      borderBottom: showRollover ? '1px solid rgba(245, 158, 11, 0.25)' : 'none',
+                      borderBottom: showRollover ? '1px solid var(--border)' : 'none',
                       cursor: 'pointer',
                       color: '#b45309'
                     }}
@@ -1394,8 +1362,9 @@ export const PlanTable: React.FC = () => {
                     onDrop={(e) => handleDrop(e, stage.id)}
                     style={{
                       backgroundColor: 'var(--panel-bg)',
-                      border: isDragTarget ? `2px dashed ${stage.accentColor}` : '1px solid var(--border)',
-                      borderRadius: '10px',
+                      border: isDragTarget ? `2px dashed ${stage.accentColor}` : 'none',
+                      borderBottom: '1px solid var(--border)',
+                      borderRadius: 0,
                       overflow: 'hidden',
                       flexShrink: 0,
                       transition: 'border-color 0.15s ease'
@@ -1578,31 +1547,8 @@ export const PlanTable: React.FC = () => {
                                           })()}
                                         </span>
                                       </td>
-                                      <td style={{ padding: '6px 4px', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-                                        {canUserEdit ? (
-                                          <select
-                                            value={a.poc || ''}
-                                            onChange={(e) => updateRecordFields(a.table, a.recordId, { poc: e.target.value })}
-                                            style={{
-                                              fontFamily: 'inherit',
-                                              fontSize: '0.72rem',
-                                              padding: '2px 4px',
-                                              borderRadius: '4px',
-                                              border: '1px solid var(--border)',
-                                              backgroundColor: 'var(--background)',
-                                              color: 'var(--text-secondary)',
-                                              width: '100%',
-                                              cursor: 'pointer'
-                                            }}
-                                          >
-                                            <option value="">Unassigned</option>
-                                            {pocOptions.map(p => (
-                                              <option key={p} value={p}>{p}</option>
-                                            ))}
-                                          </select>
-                                        ) : (
-                                          a.poc || '—'
-                                        )}
+                                      <td style={{ padding: '6px 4px', color: 'var(--text-muted)', overflow: 'hidden' }}>
+                                        <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.poc || '—'}</div>
                                         {renderCuAssignee(clickupAssignee)}
                                       </td>
                                     </tr>
@@ -1693,8 +1639,8 @@ export const PlanTable: React.FC = () => {
                 display: 'flex',
                 flexDirection: 'column',
                 backgroundColor: 'var(--panel-bg)',
-                border: '1px solid var(--border)',
-                borderRadius: '12px',
+                border: 'none',
+                borderRadius: 0,
                 overflow: 'hidden',
                 minHeight: 0
               }}
@@ -1714,156 +1660,21 @@ export const PlanTable: React.FC = () => {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  {canUserEdit && filteredBacklog.length > 0 && (
-                    <input
-                      type="checkbox"
-                      checked={filteredBacklog.length > 0 && filteredBacklog.every(r => selectedBacklogKeys.includes(`${r.table}:${r.id}`))}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedBacklogKeys(filteredBacklog.map(r => `${r.table}:${r.id}`));
-                        } else {
-                          setSelectedBacklogKeys([]);
-                        }
-                      }}
-                      title="Select all visible backlog tasks"
-                      style={{ cursor: 'pointer' }}
-                    />
-                  )}
                   <div>
                     <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                       Backlog (Unscheduled & Unreleased)
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <select
-                    value={backlogProductFilter}
-                    onChange={(e) => setBacklogProductFilter(e.target.value)}
-                    style={{
-                      padding: '2px 6px',
-                      borderRadius: '6px',
-                      border: '1px solid var(--border)',
-                      backgroundColor: 'var(--panel-bg)',
-                      color: 'var(--text-secondary)',
-                      fontSize: '0.7rem'
-                    }}
-                    title="Filter Backlog by Product Group"
-                  >
-                    <option value="All">All Products</option>
-                    {configProductGroups.map(pg => (
-                      <option key={pg.id || pg.name} value={pg.name}>{pg.name}</option>
-                    ))}
-                  </select>
-                  <select
-                    value={backlogPriorityFilter}
-                    onChange={(e) => setBacklogPriorityFilter(e.target.value)}
-                    style={{
-                      padding: '2px 6px',
-                      borderRadius: '6px',
-                      border: '1px solid var(--border)',
-                      backgroundColor: 'var(--panel-bg)',
-                      color: 'var(--text-secondary)',
-                      fontSize: '0.7rem'
-                    }}
-                    title="Filter Backlog by Priority"
-                  >
-                    <option value="All">All Priority</option>
-                    <option value="P0">P0</option>
-                    <option value="P1">P1</option>
-                    <option value="P2">P2</option>
-                    <option value="P3">P3</option>
-                    <option value="P4">P4</option>
-                  </select>
-                  <span
-                    style={{
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                      backgroundColor: 'var(--primary-glow)',
-                      color: 'var(--primary)'
-                    }}
-                  >
-                    {filteredBacklog.length}
-                  </span>
-                </div>
               </div>
-
-              {/* Bulk Schedule Action Bar */}
-              {canUserEdit && selectedBacklogKeys.length > 0 && (
-                <div
-                  style={{
-                    padding: '0.5rem 0.75rem',
-                    borderBottom: '1px solid var(--border-light)',
-                    backgroundColor: 'var(--primary-glow)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.45rem',
-                    flexWrap: 'wrap',
-                    flexShrink: 0
-                  }}
-                >
-                  <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary)' }}>
-                    {selectedBacklogKeys.length} selected
-                  </span>
-                  <select
-                    value={bulkStage}
-                    onChange={(e) => setBulkStage(e.target.value as StageField)}
-                    style={{
-                      padding: '2px 6px',
-                      borderRadius: '6px',
-                      border: '1px solid var(--border)',
-                      backgroundColor: 'var(--panel-bg)',
-                      color: 'var(--text-primary)',
-                      fontSize: '0.72rem'
-                    }}
-                  >
-                    <option value="productDeadline">Specs</option>
-                    <option value="uiux">UI/UX</option>
-                    <option value="review">Review</option>
-                    <option value="deadline">Dev</option>
-                    <option value="finalRelease">Release</option>
-                    <option value="committedDate">Committed</option>
-                  </select>
-                  <input
-                    type="date"
-                    value={bulkDate || getDefaultDateForSelectedMonth()}
-                    onChange={(e) => setBulkDate(e.target.value)}
-                    style={{
-                      padding: '2px 6px',
-                      borderRadius: '6px',
-                      border: '1px solid var(--border)',
-                      backgroundColor: 'var(--panel-bg)',
-                      color: 'var(--text-primary)',
-                      fontSize: '0.72rem'
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    style={{ padding: '3px 9px', fontSize: '0.7rem' }}
-                    onClick={handleBulkSchedule}
-                  >
-                    Schedule Selected
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ padding: '3px 8px', fontSize: '0.7rem' }}
-                    onClick={() => setSelectedBacklogKeys([])}
-                  >
-                    Clear
-                  </button>
-                </div>
-              )}
 
               {/* Source Tabs Filter */}
               <div
                 style={{
                   display: 'flex',
-                  gap: '0.35rem',
-                  padding: '0.55rem 0.75rem',
-                  borderBottom: '1px solid var(--border-light)',
+                  gap: '0.15rem',
+                  padding: '0 0.75rem',
+                  borderBottom: '1px solid var(--border)',
                   overflowX: 'auto',
                   flexWrap: 'wrap',
                   flexShrink: 0,
@@ -1882,14 +1693,15 @@ export const PlanTable: React.FC = () => {
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
-                        padding: '3px 9px',
-                        borderRadius: '999px',
-                        fontSize: '0.7rem',
-                        fontWeight: 650,
+                        padding: '0.5rem 0.6rem',
+                        borderRadius: 0,
+                        fontSize: '0.73rem',
+                        fontWeight: isActive ? 700 : 600,
                         cursor: 'pointer',
-                        border: isActive ? '1px solid var(--primary)' : '1px solid var(--border)',
-                        backgroundColor: isActive ? 'var(--primary)' : 'var(--background-alt)',
-                        color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                        border: 'none',
+                        borderBottom: isActive ? '2px solid var(--primary)' : '2px solid transparent',
+                        backgroundColor: 'transparent',
+                        color: isActive ? 'var(--primary)' : 'var(--text-secondary)',
                         whiteSpace: 'nowrap',
                         transition: 'all 0.15s ease'
                       }}
@@ -1927,10 +1739,9 @@ export const PlanTable: React.FC = () => {
                   <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
                     <thead>
                       <tr>
-                        {canUserEdit && <th style={{ width: '28px', padding: '6px 4px' }}></th>}
-                        <th style={{ textAlign: 'left', padding: '6px 6px', width: '50%' }}>Task</th>
-                        <th style={{ textAlign: 'left', padding: '6px 4px', width: '24%' }}>Source</th>
-                        <th style={{ textAlign: 'left', padding: '6px 4px', width: '22%' }}>POC</th>
+                        <th style={{ textAlign: 'left', padding: '6px 8px', width: '50%' }}>Task</th>
+                        <th style={{ textAlign: 'left', padding: '6px 4px', width: '25%' }}>Source</th>
+                        <th style={{ textAlign: 'left', padding: '6px 4px', width: '25%' }}>POC</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1938,7 +1749,6 @@ export const PlanTable: React.FC = () => {
                         const clr = sourceColors[rec.source] || { bg: 'var(--background-alt)', color: 'var(--text-secondary)' };
                         const unreadCount = getUnreadCount(rec.id);
                         const backlogKey = `${rec.table}:${rec.id}`;
-                        const isChecked = selectedBacklogKeys.includes(backlogKey);
 
                         return (
                           <React.Fragment key={backlogKey}>
@@ -1948,16 +1758,6 @@ export const PlanTable: React.FC = () => {
                               onClick={() => openPreviewForFeature(rec.title, rec.rawItem)}
                               style={{ cursor: 'pointer' }}
                             >
-                              {canUserEdit && (
-                                <td style={{ padding: '7px 8px' }} onClick={(e) => e.stopPropagation()}>
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => toggleBacklogSelect(backlogKey)}
-                                    style={{ cursor: 'pointer' }}
-                                  />
-                                </td>
-                              )}
                               <td style={{ padding: '7px 8px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'hidden' }} title={rec.title}>
                                 <div style={{ whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.35 }}>
                                   {rec.title}
@@ -2023,32 +1823,8 @@ export const PlanTable: React.FC = () => {
                                   {rec.source}
                                 </span>
                               </td>
-                              <td style={{ padding: '7px 8px', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-                                {canUserEdit ? (
-                                  <select
-                                    value={rec.poc || ''}
-                                    onChange={(e) => updateRecordFields(rec.table, rec.id, { poc: e.target.value })}
-                                    style={{
-                                      fontFamily: 'inherit',
-                                      fontSize: '0.72rem',
-                                      padding: '2px 4px',
-                                      borderRadius: '4px',
-                                      border: '1px solid var(--border)',
-                                      backgroundColor: 'var(--background)',
-                                      color: 'var(--text-secondary)',
-                                      width: '100%',
-                                      maxWidth: '105px',
-                                      cursor: 'pointer'
-                                    }}
-                                  >
-                                    <option value="">Unassigned</option>
-                                    {pocOptions.map(p => (
-                                      <option key={p} value={p}>{p}</option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  rec.poc || '—'
-                                )}
+                              <td style={{ padding: '7px 8px', color: 'var(--text-muted)', overflow: 'hidden' }}>
+                                <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rec.poc || '—'}</div>
                                 {renderCuAssignee(rec.clickupAssignee || rec.rawItem?.clickupAssignee)}
                               </td>
                             </tr>
