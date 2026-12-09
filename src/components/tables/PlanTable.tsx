@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useDashboard } from '../../context/DashboardContext';
 import { TabContainer } from '../TabContainer';
+import { WeeklyReportModal } from '../WeeklyReportModal';
 import {
   Trash2,
   ExternalLink,
@@ -10,11 +11,18 @@ import {
   Sparkles,
   Inbox,
   CheckCircle,
-  Clock,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  ChevronsUpDown,
+  ChevronsDownUp,
   Rocket,
-  MessageSquare
+  MessageSquare,
+  Eye,
+  Calendar,
+  FileText,
+  RotateCcw
 } from 'lucide-react';
 import type {
   PlanItem
@@ -236,11 +244,43 @@ const PlanDetailModal: React.FC<PlanDetailModalProps> = ({ item, onClose, onUpda
   );
 };
 
+const formatCuAssignee = (str?: string): string => {
+  if (!str) return '';
+  const parts = str.split(',').map(s => s.trim()).filter(Boolean);
+  if (parts.length === 0) return '';
+  return parts.length > 1 ? `${parts[0]} +${parts.length - 1}` : parts[0];
+};
+
+const renderCuAssignee = (assignee?: string) => {
+  if (!assignee) return null;
+  return (
+    <div
+      title={`ClickUp Assignee: ${assignee}`}
+      style={{
+        fontSize: '0.65rem',
+        color: 'var(--text-muted)',
+        marginTop: '2px',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        lineHeight: 1.2
+      }}
+    >
+      CU: {formatCuAssignee(assignee)}
+    </div>
+  );
+};
+
 export const PlanTable: React.FC = () => {
   const {
     planItems, updatePlanItem, deletePlanItem,
-    productItems, studentProjects, contentItems, studentMeetings,
-    dailyIssues,
+    productItems, updateProductItem,
+    studentProjects, updateStudentProject,
+    contentItems, updateContentItem,
+    studentMeetings, updateStudentMeeting,
+    dailyIssues, updateDailyIssue,
+    speakers: configSpeakers,
+    productGroups: configProductGroups,
     openPreviewForFeature, canUserEdit, confirm, comments, lastOpenedMap,
     isLoadingSprint, fetchSprintData
   } = useDashboard();
@@ -256,8 +296,29 @@ export const PlanTable: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingItem, setEditingItem] = useState<PlanItem | null>(null);
   const [draggedOverColumn, setDraggedOverColumn] = useState<string | null>(null);
-  const showAutoItems = true;
   const [filterSuperPriorityOnly, setFilterSuperPriorityOnly] = useState(false);
+  const [selectedWeekId, setSelectedWeekId] = useState<string>('all');
+  const [selectedPoc, setSelectedPoc] = useState<string>('All');
+  const [backlogTab, setBacklogTab] = useState<string>('All');
+  const [backlogProductFilter, setBacklogProductFilter] = useState<string>('All');
+  const [backlogPriorityFilter, setBacklogPriorityFilter] = useState<string>('All');
+  const [selectedBacklogKeys, setSelectedBacklogKeys] = useState<string[]>([]);
+  const [bulkStage, setBulkStage] = useState<'productDeadline' | 'uiux' | 'review' | 'deadline' | 'finalRelease' | 'committedDate'>('productDeadline');
+  const [bulkDate, setBulkDate] = useState<string>('');
+  const [showRollover, setShowRollover] = useState<boolean>(true);
+  const [showWeeklyDocModal, setShowWeeklyDocModal] = useState<boolean>(false);
+  const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({
+    product: true,
+    design: true,
+    review: true,
+    dev: true,
+    release: true,
+    committed: true
+  });
+
+  const toggleStage = (stageId: string) => {
+    setExpandedStages(prev => ({ ...prev, [stageId]: !prev[stageId] }));
+  };
 
   // Helper to find a matching product item to read completion status
   const findMatchingProductItem = (title: string) => {
@@ -265,13 +326,11 @@ export const PlanTable: React.FC = () => {
     const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
     const cleanName = clean(title);
     
-    // 1. Check exact or substring match
     let match = productItems.find(item => {
       const cleanFeature = clean(item.feature);
       return cleanName.includes(cleanFeature) || cleanFeature.includes(cleanName);
     });
 
-    // 2. Token overlap match
     if (!match) {
       const nameWords = title.toLowerCase().split(/\s+/).filter(w => w.length > 3);
       match = productItems.find(item => {
@@ -335,7 +394,6 @@ export const PlanTable: React.FC = () => {
     return { year: y, month: m };
   };
 
-  // Parse the selected month label → { year, month }
   const parseSelectedMonth = (): { year: number; month: number } | null => {
     const months: Record<string, number> = {
       january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
@@ -357,306 +415,483 @@ export const PlanTable: React.FC = () => {
     return dm.year === sm.year && dm.month === sm.month;
   };
 
-  // ── Build aggregated "auto" items from all data sources ────────────────────
-  interface AutoItem {
+  interface SprintWeek {
     id: string;
+    label: string;
+    shortLabel: string;
+    startIso: string;
+    endIso: string;
+  }
+
+  const sprintWeeks = useMemo<SprintWeek[]>(() => {
+    const sm = parseSelectedMonth();
+    if (!sm) return [];
+    const monthStart = new Date(sm.year, sm.month - 1, 1);
+    const monthEnd = new Date(sm.year, sm.month, 0);
+    const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const fmt = (d: Date) => `${d.getDate()} ${shortMonths[d.getMonth()]}`;
+    const toIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    const firstDow = monthStart.getDay();
+    const diffToMon = firstDow === 0 ? -6 : 1 - firstDow;
+    const cursor = new Date(monthStart);
+    cursor.setDate(monthStart.getDate() + diffToMon);
+
+    const weeks: SprintWeek[] = [];
+    let idx = 1;
+    while (cursor <= monthEnd) {
+      const mon = new Date(cursor);
+      const fri = new Date(mon);
+      fri.setDate(mon.getDate() + 4);
+      const sun = new Date(mon);
+      sun.setDate(mon.getDate() + 6);
+      weeks.push({
+        id: `w${idx}`,
+        label: `W${idx}: ${fmt(mon)} – ${fmt(fri)}`,
+        shortLabel: `${fmt(mon)} – ${fmt(fri)}`,
+        startIso: toIso(mon),
+        endIso: toIso(sun)
+      });
+      cursor.setDate(cursor.getDate() + 7);
+      idx++;
+    }
+    return weeks;
+  }, [selectedMonth]);
+
+  useEffect(() => {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const matchingWeek = sprintWeeks.find(w => todayIso >= w.startIso && todayIso <= w.endIso);
+    if (matchingWeek) {
+      setSelectedWeekId(matchingWeek.id);
+    } else {
+      setSelectedWeekId('all');
+    }
+  }, [selectedMonth, sprintWeeks]);
+
+  const selectedWeek = sprintWeeks.find(w => w.id === selectedWeekId) || null;
+  const weekFilterOptions = ['all', ...sprintWeeks.map(w => w.id)];
+  const currentWeekIndex = weekFilterOptions.indexOf(selectedWeekId);
+
+  const handlePrevWeek = () => {
+    if (currentWeekIndex > 0) {
+      setSelectedWeekId(weekFilterOptions[currentWeekIndex - 1]);
+    }
+  };
+
+  const handleNextWeek = () => {
+    if (currentWeekIndex < weekFilterOptions.length - 1) {
+      setSelectedWeekId(weekFilterOptions[currentWeekIndex + 1]);
+    }
+  };
+
+  const handleWeekCenterClick = () => {
+    if (selectedWeekId !== 'all') {
+      setSelectedWeekId('all');
+      return;
+    }
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const matchingWeek = sprintWeeks.find(w => todayIso >= w.startIso && todayIso <= w.endIso);
+    if (matchingWeek) {
+      setSelectedWeekId(matchingWeek.id);
+    } else if (sprintWeeks.length > 0) {
+      setSelectedWeekId(sprintWeeks[0].id);
+    }
+  };
+
+  const dateInSelectedSprint = (dateStr: string | undefined): boolean => {
+    if (!dateStr) return false;
+    const iso = parseDateToYYYYMMDD(dateStr);
+    if (!iso) return false;
+    if (selectedWeek) {
+      return iso >= selectedWeek.startIso && iso <= selectedWeek.endIso;
+    }
+    return dateInSelectedMonth(dateStr);
+  };
+
+  const getDefaultDateForSelectedMonth = (): string => {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (selectedWeek) {
+      if (todayIso >= selectedWeek.startIso && todayIso <= selectedWeek.endIso) return todayIso;
+      // Default to Friday of the selected week (startIso + 4 days)
+      const start = new Date(selectedWeek.startIso);
+      start.setDate(start.getDate() + 4);
+      return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+    }
+    const sm = parseSelectedMonth();
+    if (sm && sm.year === now.getFullYear() && sm.month === now.getMonth() + 1) {
+      return todayIso;
+    }
+    if (sm) {
+      return `${sm.year}-${String(sm.month).padStart(2, '0')}-01`;
+    }
+    return todayIso;
+  };
+
+  type SourceTabName =
+    | 'Priority Requests'
+    | 'Tarun Sir Meetings'
+    | 'Student Meetings'
+    | 'Admin Meetings'
+    | 'Requested Features'
+    | 'Student Projects'
+    | 'Content Pipeline'
+    | 'Product Breakdown'
+    | 'Daily Issues';
+
+  type StageId = 'product' | 'design' | 'review' | 'dev' | 'release' | 'committed';
+  type StageField = 'productDeadline' | 'uiux' | 'review' | 'deadline' | 'finalRelease' | 'committedDate';
+
+  interface NormalizedRecord {
+    id: string;
+    table: 'products' | 'projects' | 'content' | 'meetings' | 'dailyIssues';
     title: string;
-    source: 'Priority Requests' | 'Student Projects' | 'Content Pipeline' | 'AMA & Meetings' | 'Admin Calls' | 'Tarun Sir Meetings' | 'Product Breakdown' | 'Feature Requests';
-    column: 'product' | 'design' | 'dev' | 'release';
+    source: SourceTabName;
     priority?: string;
     poc?: string;
+    product?: string;
     status?: string;
-    date: string;
-    dateLabel: string;
+    clickupStatus?: string;
+    clickupAssignee?: string;
+    raisedByTarunSir?: boolean;
+    productDeadline?: string;
+    productDeadlineCompleted?: boolean;
+    uiux?: string;
+    uiuxCompleted?: boolean;
+    review?: string;
+    reviewCompleted?: boolean;
+    deadline?: string;
+    deadlineCompleted?: boolean;
+    finalRelease?: string;
+    finalReleaseCompleted?: boolean;
+    committedDate?: string;
     rawItem: any;
   }
 
-  const autoItems: AutoItem[] = [];
+  const isReleasedOrDone = (status?: string, finalReleaseCompleted?: boolean) => {
+    if (finalReleaseCompleted) return true;
+    const s = String(status || '').trim().toLowerCase();
+    return ['completed', 'delivered', 'done', 'closed', 'released', 'cancelled', 'canceled', 'not feasible', 'removed'].includes(s);
+  };
 
-  if (showAutoItems) {
-    // ProductItems
+  const normalizedRecords = useMemo<NormalizedRecord[]>(() => {
+    const list: NormalizedRecord[] = [];
+
     productItems.forEach(item => {
       if (item.id.startsWith('prod-temp-')) return;
-      if (item.status === 'Completed') return;
-      const isBreakdown = item.id.startsWith('prod-breakdown-');
-      const itemSource = item.id.startsWith('prod-ama-') 
-        ? 'AMA & Meetings' 
+      const source: SourceTabName = item.id.startsWith('prod-ama-')
+        ? 'Student Meetings'
         : item.id.startsWith('prod-call-')
-          ? 'Admin Calls'
+          ? 'Admin Meetings'
           : item.id.startsWith('prod-tarun-')
             ? 'Tarun Sir Meetings'
-            : isBreakdown 
-              ? 'Product Breakdown' 
+            : item.id.startsWith('prod-breakdown-')
+              ? 'Product Breakdown'
               : 'Priority Requests';
-      if (dateInSelectedMonth(item.productDeadline)) {
-        autoItems.push({
-          id: `auto-prod-specs-${item.id}`,
-          title: item.feature,
-          source: itemSource,
-          column: 'product',
-          priority: item.priority,
-          poc: item.poc,
-          status: item.status,
-          date: item.productDeadline,
-          dateLabel: 'Specs',
-          rawItem: item
-        });
-      }
-      if (dateInSelectedMonth(item.uiux)) {
-        autoItems.push({
-          id: `auto-prod-uiux-${item.id}`,
-          title: item.feature,
-          source: itemSource,
-          column: 'design',
-          priority: item.priority,
-          poc: item.poc,
-          status: item.status,
-          date: item.uiux,
-          dateLabel: 'UI/UX',
-          rawItem: item
-        });
-      }
-      if (dateInSelectedMonth(item.deadline)) {
-        autoItems.push({
-          id: `auto-prod-dev-${item.id}`,
-          title: item.feature,
-          source: itemSource,
-          column: 'dev',
-          priority: item.priority,
-          poc: item.poc,
-          status: item.status,
-          date: item.deadline,
-          dateLabel: 'Dev',
-          rawItem: item
-        });
-      }
-      if (dateInSelectedMonth(item.finalRelease)) {
-        autoItems.push({
-          id: `auto-prod-release-${item.id}`,
-          title: item.feature,
-          source: itemSource,
-          column: 'release',
-          priority: item.priority,
-          poc: item.poc,
-          status: item.status,
-          date: item.finalRelease,
-          dateLabel: 'Release',
-          rawItem: item
-        });
-      }
+      list.push({
+        id: item.id,
+        table: 'products',
+        title: item.feature,
+        source,
+        priority: item.priority,
+        poc: item.poc,
+        product: item.product,
+        status: item.status,
+        clickupStatus: item.clickupStatus,
+        clickupAssignee: item.clickupAssignee,
+        raisedByTarunSir: !!item.raisedByTarunSir,
+        productDeadline: item.productDeadline,
+        productDeadlineCompleted: !!item.productDeadlineCompleted,
+        uiux: item.uiux,
+        uiuxCompleted: !!item.uiuxCompleted,
+        review: item.review,
+        reviewCompleted: !!item.reviewCompleted,
+        deadline: item.deadline,
+        deadlineCompleted: !!item.deadlineCompleted,
+        finalRelease: item.finalRelease,
+        finalReleaseCompleted: !!item.finalReleaseCompleted,
+        committedDate: item.committedDate,
+        rawItem: item
+      });
     });
 
-    // StudentProjects
     studentProjects.forEach(p => {
-      if (p.status === 'Delivered' || p.status === 'Cancelled') return;
-      if (dateInSelectedMonth(p.productDeadline)) {
-        autoItems.push({
-          id: `auto-proj-specs-${p.id}`,
-          title: p.title,
-          source: 'Student Projects',
-          column: 'product',
-          priority: p.priority,
-          poc: p.poc,
-          status: p.status,
-          date: p.productDeadline!,
-          dateLabel: 'Specs',
-          rawItem: p
-        });
-      }
-      if (dateInSelectedMonth(p.uiux)) {
-        autoItems.push({
-          id: `auto-proj-uiux-${p.id}`,
-          title: p.title,
-          source: 'Student Projects',
-          column: 'design',
-          priority: p.priority,
-          poc: p.poc,
-          status: p.status,
-          date: p.uiux!,
-          dateLabel: 'UI/UX',
-          rawItem: p
-        });
-      }
-      if (dateInSelectedMonth(p.deadline || p.completeInfoDate)) {
-        autoItems.push({
-          id: `auto-proj-dev-${p.id}`,
-          title: p.title,
-          source: 'Student Projects',
-          column: 'dev',
-          priority: p.priority,
-          poc: p.poc,
-          status: p.status,
-          date: p.deadline || p.completeInfoDate,
-          dateLabel: 'Dev',
-          rawItem: p
-        });
-      }
+      list.push({
+        id: p.id,
+        table: 'projects',
+        title: p.title,
+        source: 'Student Projects',
+        priority: p.priority,
+        poc: p.poc,
+        product: p.product,
+        status: p.status,
+        clickupStatus: p.clickupStatus,
+        clickupAssignee: p.clickupAssignee,
+        raisedByTarunSir: !!p.raisedByTarunSir,
+        productDeadline: p.productDeadline,
+        productDeadlineCompleted: !!p.productDeadlineCompleted,
+        uiux: p.uiux,
+        uiuxCompleted: !!p.uiuxCompleted,
+        review: p.review,
+        reviewCompleted: !!p.reviewCompleted,
+        deadline: p.deadline || p.completeInfoDate,
+        deadlineCompleted: !!p.deadlineCompleted,
+        finalRelease: p.finalRelease,
+        finalReleaseCompleted: !!p.finalReleaseCompleted,
+        committedDate: p.committedDate,
+        rawItem: p
+      });
     });
 
-    // ContentItems
-    contentItems.forEach(item => {
-      if (dateInSelectedMonth(item.productDeadline)) {
-        autoItems.push({
-          id: `auto-content-specs-${item.id}`,
-          title: item.module,
-          source: 'Content Pipeline',
-          column: 'product',
-          priority: item.priority,
-          poc: item.poc,
-          status: item.status,
-          date: item.productDeadline!,
-          dateLabel: 'Specs',
-          rawItem: item
-        });
-      }
-      if (dateInSelectedMonth(item.uiux)) {
-        autoItems.push({
-          id: `auto-content-uiux-${item.id}`,
-          title: item.module,
-          source: 'Content Pipeline',
-          column: 'design',
-          priority: item.priority,
-          poc: item.poc,
-          status: item.status,
-          date: item.uiux!,
-          dateLabel: 'UI/UX',
-          rawItem: item
-        });
-      }
-      if (dateInSelectedMonth(item.deadline)) {
-        autoItems.push({
-          id: `auto-content-dev-${item.id}`,
-          title: item.module,
-          source: 'Content Pipeline',
-          column: 'dev',
-          priority: item.priority,
-          poc: item.poc,
-          status: item.status,
-          date: item.deadline!,
-          dateLabel: 'Dev',
-          rawItem: item
-        });
-      }
+    contentItems.forEach(c => {
+      list.push({
+        id: c.id,
+        table: 'content',
+        title: c.module,
+        source: 'Content Pipeline',
+        priority: c.priority,
+        poc: c.poc,
+        product: c.product,
+        status: c.status,
+        clickupStatus: c.clickupStatus,
+        clickupAssignee: c.clickupAssignee,
+        raisedByTarunSir: !!c.raisedByTarunSir,
+        productDeadline: c.productDeadline,
+        productDeadlineCompleted: !!c.productDeadlineCompleted,
+        uiux: c.uiux,
+        uiuxCompleted: !!c.uiuxCompleted,
+        review: c.review,
+        reviewCompleted: !!c.reviewCompleted,
+        deadline: c.deadline,
+        deadlineCompleted: !!c.deadlineCompleted,
+        finalRelease: c.finalRelease,
+        finalReleaseCompleted: !!c.finalReleaseCompleted,
+        committedDate: c.committedDate,
+        rawItem: c
+      });
     });
 
-    // StudentMeetings
     studentMeetings.forEach(m => {
-      if (m.status === 'Completed') return;
-      if (dateInSelectedMonth(m.productDeadline)) {
-        autoItems.push({
-          id: `auto-meet-specs-${m.id}`,
-          title: m.cohort,
-          source: 'AMA & Meetings',
-          column: 'product',
-          priority: m.priority,
-          poc: m.poc,
-          status: m.status,
-          date: m.productDeadline!,
-          dateLabel: 'Specs',
-          rawItem: m
-        });
-      }
-      if (dateInSelectedMonth(m.uiux)) {
-        autoItems.push({
-          id: `auto-meet-uiux-${m.id}`,
-          title: m.cohort,
-          source: 'AMA & Meetings',
-          column: 'design',
-          priority: m.priority,
-          poc: m.poc,
-          status: m.status,
-          date: m.uiux!,
-          dateLabel: 'UI/UX',
-          rawItem: m
-        });
-      }
-      if (dateInSelectedMonth(m.deadline)) {
-        autoItems.push({
-          id: `auto-meet-dev-${m.id}`,
-          title: m.cohort,
-          source: 'AMA & Meetings',
-          column: 'dev',
-          priority: m.priority,
-          poc: m.poc,
-          status: m.status,
-          date: m.deadline!,
-          dateLabel: 'Dev',
-          rawItem: m
-        });
-      }
+      list.push({
+        id: m.id,
+        table: 'meetings',
+        title: m.cohort || m.summary,
+        source: 'Student Meetings',
+        priority: m.priority,
+        poc: m.poc,
+        product: m.product,
+        status: m.status,
+        clickupStatus: m.clickupStatus,
+        clickupAssignee: m.clickupAssignee,
+        raisedByTarunSir: !!m.raisedByTarunSir,
+        productDeadline: m.productDeadline,
+        productDeadlineCompleted: !!m.productDeadlineCompleted,
+        uiux: m.uiux,
+        uiuxCompleted: !!m.uiuxCompleted,
+        review: m.review,
+        reviewCompleted: !!m.reviewCompleted,
+        deadline: m.deadline,
+        deadlineCompleted: !!m.deadlineCompleted,
+        finalRelease: m.finalRelease,
+        finalReleaseCompleted: !!m.finalReleaseCompleted,
+        committedDate: m.committedDate,
+        rawItem: m
+      });
     });
 
-    // Feature Requests (from dailyIssues)
-    dailyIssues.forEach(item => {
-      if (item.type !== 'Feature Gap' && item.type !== 'Enhancement') return;
-      if (item.status === 'Completed') return;
-      
-      const itemSource = 'Feature Requests';
-      if (dateInSelectedMonth(item.productDeadline)) {
-        autoItems.push({
-          id: `auto-req-specs-${item.id}`,
-          title: item.module || `Request #${item.id}`,
-          source: itemSource,
-          column: 'product',
-          priority: item.priority,
-          poc: item.poc || '',
-          status: item.status,
-          date: item.productDeadline!,
-          dateLabel: 'Specs',
-          rawItem: item
-        });
-      }
-      if (dateInSelectedMonth(item.uiux)) {
-        autoItems.push({
-          id: `auto-req-uiux-${item.id}`,
-          title: item.module || `Request #${item.id}`,
-          source: itemSource,
-          column: 'design',
-          priority: item.priority,
-          poc: item.poc || '',
-          status: item.status,
-          date: item.uiux!,
-          dateLabel: 'UI/UX',
-          rawItem: item
-        });
-      }
-      if (dateInSelectedMonth(item.deadline)) {
-        autoItems.push({
-          id: `auto-req-dev-${item.id}`,
-          title: item.module || `Request #${item.id}`,
-          source: itemSource,
-          column: 'dev',
-          priority: item.priority,
-          poc: item.poc || '',
-          status: item.status,
-          date: item.deadline!,
-          dateLabel: 'Dev',
-          rawItem: item
-        });
-      }
-      if (dateInSelectedMonth(item.finalRelease)) {
-        autoItems.push({
-          id: `auto-req-release-${item.id}`,
-          title: item.module || `Request #${item.id}`,
-          source: itemSource,
-          column: 'release',
-          priority: item.priority,
-          poc: item.poc || '',
-          status: item.status,
-          date: item.finalRelease!,
-          dateLabel: 'Release',
-          rawItem: item
-        });
-      }
+    dailyIssues.forEach(i => {
+      const isFeatureReq = ['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript'].includes(i.type);
+      list.push({
+        id: i.id,
+        table: 'dailyIssues',
+        title: i.module || `Issue #${i.id}`,
+        source: isFeatureReq ? 'Requested Features' : 'Daily Issues',
+        priority: i.priority,
+        poc: i.poc || '',
+        product: i.product,
+        status: i.status,
+        clickupStatus: i.clickupStatus,
+        clickupAssignee: i.clickupAssignee,
+        raisedByTarunSir: !!i.raisedByTarunSir,
+        productDeadline: i.productDeadline,
+        productDeadlineCompleted: !!i.productDeadlineCompleted,
+        uiux: i.uiux,
+        uiuxCompleted: !!i.uiuxCompleted,
+        review: i.review,
+        reviewCompleted: !!i.reviewCompleted,
+        deadline: i.deadline,
+        deadlineCompleted: !!i.deadlineCompleted,
+        finalRelease: i.finalRelease,
+        finalReleaseCompleted: !!i.finalReleaseCompleted,
+        committedDate: i.committedDate,
+        rawItem: i
+      });
     });
+
+    return list;
+  }, [productItems, studentProjects, contentItems, studentMeetings, dailyIssues]);
+
+  // ── Build aggregated "auto" items for the selected month ───────────────────
+  interface AutoItem {
+    id: string;
+    title: string;
+    source: SourceTabName;
+    column: StageId;
+    priority?: string;
+    poc?: string;
+    clickupAssignee?: string;
+    status?: string;
+    date: string;
+    dateLabel: string;
+    isCompleted: boolean;
+    rawItem: any;
   }
 
-  // Sort auto items by date
-  autoItems.sort((a, b) => {
-    const da = parseDateToYYYYMMDD(a.date);
-    const db = parseDateToYYYYMMDD(b.date);
-    return da.localeCompare(db);
+  const updateRecordFields = (table: NormalizedRecord['table'], id: string, payload: Record<string, any>) => {
+    if (!canUserEdit) return;
+    if (table === 'products') updateProductItem(id, payload);
+    else if (table === 'projects') updateStudentProject(id, payload);
+    else if (table === 'content') updateContentItem(id, payload);
+    else if (table === 'meetings') updateStudentMeeting(id, payload);
+    else if (table === 'dailyIssues') updateDailyIssue(id, payload);
+  };
+
+  interface SprintAutoItem extends AutoItem {
+    recordId: string;
+    table: NormalizedRecord['table'];
+    stageField: StageField;
+  }
+
+  const autoItems: SprintAutoItem[] = [];
+  const stageDefinitions: Array<{
+    id: StageId;
+    title: string;
+    field: StageField;
+    completedKey: keyof NormalizedRecord;
+    label: string;
+    statuses: string[];
+    icon: React.ReactNode;
+    accentColor: string;
+  }> = [
+    { id: 'product', title: 'Specs', field: 'productDeadline', completedKey: 'productDeadlineCompleted', label: 'Specs', statuses: ['open'], icon: <Inbox size={14} style={{ color: 'var(--text-muted)' }} />, accentColor: '#6366f1' },
+    { id: 'design', title: 'UI/UX', field: 'uiux', completedKey: 'uiuxCompleted', label: 'UI/UX', statuses: ['in design'], icon: <Palette size={14} style={{ color: 'var(--primary)' }} />, accentColor: '#8b5cf6' },
+    { id: 'review', title: 'Review', field: 'review', completedKey: 'reviewCompleted', label: 'Review', statuses: [], icon: <Eye size={14} style={{ color: '#f59e0b' }} />, accentColor: '#f59e0b' },
+    { id: 'dev', title: 'Dev', field: 'deadline', completedKey: 'deadlineCompleted', label: 'Dev', statuses: ['development', 'testing', 'tested'], icon: <Code size={14} style={{ color: 'var(--info)' }} />, accentColor: '#0284c7' },
+    { id: 'release', title: 'Release', field: 'finalRelease', completedKey: 'finalReleaseCompleted', label: 'Release', statuses: ['released', 'closed', 'Done'], icon: <Rocket size={14} style={{ color: 'hsl(142,65%,38%)' }} />, accentColor: '#10b981' },
+    { id: 'committed', title: 'Committed', field: 'committedDate', completedKey: 'finalReleaseCompleted', label: 'Committed', statuses: [], icon: <Calendar size={14} style={{ color: '#ec4899' }} />, accentColor: '#ec4899' }
+  ];
+  const rolloverItems: Array<{
+    key: string;
+    rec: NormalizedRecord;
+    stageId: StageId;
+    stageLabel: string;
+    stageField: StageField;
+    date: string;
+  }> = [];
+
+  const rolloverCutoff = (() => {
+    if (selectedWeek) {
+      const start = new Date(selectedWeek.startIso);
+      const end = new Date(start);
+      end.setDate(start.getDate() - 1);
+      const winStart = new Date(start);
+      winStart.setDate(start.getDate() - 14);
+      const toIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return { startIso: toIso(winStart), endIso: toIso(end) };
+    }
+    const sm = parseSelectedMonth();
+    if (!sm) return null;
+    const monthStart = new Date(sm.year, sm.month - 1, 1);
+    const end = new Date(monthStart);
+    end.setDate(monthStart.getDate() - 1);
+    const winStart = new Date(monthStart);
+    winStart.setDate(monthStart.getDate() - 14);
+    const toIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { startIso: toIso(winStart), endIso: toIso(end) };
+  })();
+
+  normalizedRecords.forEach(rec => {
+    if (isReleasedOrDone(rec.status, false)) return;
+    if (rec.table === 'projects' && (rec.status === 'Delivered' || rec.status === 'Cancelled')) return;
+
+    stageDefinitions.forEach(st => {
+      const dateVal = rec[st.field] as string | undefined;
+      if (!dateVal) return;
+      const isDone = Boolean(rec[st.completedKey]) || isReleasedOrDone(rec.status, rec.finalReleaseCompleted);
+
+      if (dateInSelectedSprint(dateVal)) {
+        autoItems.push({
+          id: `auto-${rec.table}-${st.id}-${rec.id}`,
+          recordId: rec.id,
+          table: rec.table,
+          stageField: st.field,
+          title: rec.title,
+          source: rec.source,
+          column: st.id,
+          priority: rec.priority,
+          poc: rec.poc,
+          clickupAssignee: rec.clickupAssignee,
+          status: rec.status,
+          date: dateVal,
+          dateLabel: st.label,
+          isCompleted: isDone,
+          rawItem: rec.rawItem
+        });
+      } else if (!isDone && rolloverCutoff) {
+        const iso = parseDateToYYYYMMDD(dateVal);
+        if (iso && iso >= rolloverCutoff.startIso && iso <= rolloverCutoff.endIso) {
+          rolloverItems.push({
+            key: `roll-${rec.table}-${st.id}-${rec.id}`,
+            rec,
+            stageId: st.id,
+            stageLabel: st.label,
+            stageField: st.field,
+            date: dateVal
+          });
+        }
+      }
+    });
   });
+
+  autoItems.sort((a, b) => parseDateToYYYYMMDD(a.date).localeCompare(parseDateToYYYYMMDD(b.date)));
+  rolloverItems.sort((a, b) => parseDateToYYYYMMDD(a.date).localeCompare(parseDateToYYYYMMDD(b.date)));
+
+  // ── ClickUp Assignee Workload Counts (for the selected sprint) ─────────────
+  const cuAssigneeCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    let unassigned = 0;
+    autoItems.forEach(a => {
+      if (a.isCompleted) return;
+      const raw = (a.clickupAssignee || a.rawItem?.clickupAssignee || '').trim();
+      const parts = raw ? raw.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+      if (parts.length === 0) {
+        unassigned++;
+      } else {
+        parts.forEach((p: string) => {
+          map[p] = (map[p] || 0) + 1;
+        });
+      }
+    });
+    return { map, unassigned, totalActive: autoItems.filter(a => !a.isCompleted).length };
+  }, [autoItems]);
+
+  const pocOptions = useMemo(() => {
+    const names = new Set<string>(configSpeakers.map(s => s.name).filter(Boolean));
+    autoItems.forEach(a => {
+      if (a.poc && a.poc.trim()) names.add(a.poc.trim());
+    });
+    return Array.from(names).sort();
+  }, [configSpeakers, autoItems]);
+
+  const matchesSelectedCuAssignee = (cuVal?: string) => {
+    if (selectedPoc === 'All') return true;
+    const raw = (cuVal || '').trim();
+    const parts = raw ? raw.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+    if (selectedPoc === 'Unassigned') return parts.length === 0;
+    return parts.includes(selectedPoc);
+  };
 
   // ── Manual plan items ──────────────────────────────────────────────────────
   const filteredPlan = planItems.filter(item => {
@@ -664,18 +899,100 @@ export const PlanTable: React.FC = () => {
     const matchesSearch = item.task.toLowerCase().includes(searchQuery.toLowerCase());
     const matchedProduct = findMatchingProductItem(item.task);
     const matchesSuperPriority = !filterSuperPriorityOnly || !!matchedProduct?.raisedByTarunSir;
-    return matchesMonth && matchesSearch && matchesSuperPriority;
+    return matchesMonth && matchesSearch && matchesSuperPriority && selectedPoc === 'All';
   });
 
-  // ── Filtered auto items by search ──────────────────────────────────────────
+  // ── Filtered auto items & rollover items ───────────────────────────────────
   const filteredAuto = autoItems.filter(a => {
     const matchesSearch = a.title.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesSuperPriority = !filterSuperPriorityOnly || !!a.rawItem?.raisedByTarunSir;
-    return matchesSearch && matchesSuperPriority;
+    return matchesSearch && matchesSuperPriority && matchesSelectedCuAssignee(a.clickupAssignee || a.rawItem?.clickupAssignee);
   });
 
+  const filteredRollover = rolloverItems.filter(r => {
+    const matchesSearch = r.rec.title.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSuperPriority = !filterSuperPriorityOnly || !!r.rec.raisedByTarunSir;
+    return matchesSearch && matchesSuperPriority && matchesSelectedCuAssignee(r.rec.clickupAssignee || r.rec.rawItem?.clickupAssignee);
+  });
 
-  // HTML5 Drag-and-drop operations (manual items only)
+  // ── Right Panel: Unscheduled Backlog (not released & no date added) ────────
+  const backlogRecords = useMemo(() => {
+    return normalizedRecords.filter(rec => {
+      if (!rec.title || !rec.title.trim()) return false;
+      if (isReleasedOrDone(rec.status, rec.finalReleaseCompleted)) return false;
+      const hasAnyDate = Boolean(
+        rec.productDeadline ||
+        rec.uiux ||
+        rec.review ||
+        rec.deadline ||
+        rec.finalRelease ||
+        rec.committedDate
+      );
+      if (hasAnyDate) return false;
+      if (searchQuery.trim() && !rec.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+      if (filterSuperPriorityOnly && !rec.raisedByTarunSir) return false;
+      if (backlogProductFilter !== 'All' && (rec.product || '') !== backlogProductFilter) return false;
+      if (backlogPriorityFilter !== 'All' && (rec.priority || '') !== backlogPriorityFilter) return false;
+      return true;
+    });
+  }, [normalizedRecords, searchQuery, filterSuperPriorityOnly, backlogProductFilter, backlogPriorityFilter]);
+
+  const backlogTabCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: backlogRecords.length };
+    backlogRecords.forEach(r => {
+      counts[r.source] = (counts[r.source] || 0) + 1;
+    });
+    return counts;
+  }, [backlogRecords]);
+
+  const orderedBacklogTabs: Array<'All' | SourceTabName> = [
+    'All',
+    'Priority Requests',
+    'Tarun Sir Meetings',
+    'Student Meetings',
+    'Admin Meetings',
+    'Requested Features',
+    'Student Projects',
+    'Content Pipeline',
+    'Daily Issues',
+    'Product Breakdown'
+  ];
+
+  const visibleBacklogTabs = orderedBacklogTabs.filter(
+    tab => tab === 'All' || (backlogTabCounts[tab] || 0) > 0 || backlogTab === tab
+  );
+
+  const filteredBacklog = backlogTab === 'All'
+    ? backlogRecords
+    : backlogRecords.filter(r => r.source === backlogTab);
+
+  // Schedule a backlog record into a stage
+  const assignStageDate = (rec: NormalizedRecord, field: StageField, dateValue: string) => {
+    if (!canUserEdit || !dateValue) return;
+    updateRecordFields(rec.table, rec.id, { [field]: dateValue });
+  };
+
+  const toggleBacklogSelect = (key: string) => {
+    setSelectedBacklogKeys(prev =>
+      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+    );
+  };
+
+  const handleBulkSchedule = () => {
+    if (!canUserEdit || selectedBacklogKeys.length === 0) return;
+    const targetDate = bulkDate || getDefaultDateForSelectedMonth();
+    selectedBacklogKeys.forEach(key => {
+      const [table, ...idParts] = key.split(':');
+      const id = idParts.join(':');
+      const rec = backlogRecords.find(r => r.table === table && r.id === id);
+      if (rec) {
+        assignStageDate(rec, bulkStage, targetDate);
+      }
+    });
+    setSelectedBacklogKeys([]);
+  };
+
+  // HTML5 Drag-and-drop operations (manual items + backlog items)
   const handleDragStart = (e: React.DragEvent, id: string) => {
     if (!canUserEdit) {
       e.preventDefault();
@@ -683,16 +1000,40 @@ export const PlanTable: React.FC = () => {
     }
     e.dataTransfer.setData('text/plain', id);
   };
+  const handleBacklogDragStart = (e: React.DragEvent, rec: NormalizedRecord) => {
+    if (!canUserEdit) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData('application/x-backlog-record', JSON.stringify({ id: rec.id, table: rec.table }));
+  };
   const handleDragOver = (e: React.DragEvent, colId: string) => {
     if (!canUserEdit) return;
     e.preventDefault();
     setDraggedOverColumn(colId);
   };
   const handleDragLeave = () => setDraggedOverColumn(null);
-  const handleDrop = (e: React.DragEvent, targetColId: string) => {
+  const handleDrop = (e: React.DragEvent, targetColId: StageId) => {
     if (!canUserEdit) return;
     e.preventDefault();
     setDraggedOverColumn(null);
+
+    const backlogPayload = e.dataTransfer.getData('application/x-backlog-record');
+    if (backlogPayload) {
+      try {
+        const { id, table } = JSON.parse(backlogPayload);
+        const rec = backlogRecords.find(r => r.id === id && r.table === table);
+        const stageDef = stageDefinitions.find(s => s.id === targetColId);
+        if (rec && stageDef) {
+          assignStageDate(rec, stageDef.field, getDefaultDateForSelectedMonth());
+          setExpandedStages(prev => ({ ...prev, [targetColId]: true }));
+        }
+      } catch {
+        // ignore invalid payload
+      }
+      return;
+    }
+
     const itemId = e.dataTransfer.getData('text/plain');
     if (!itemId || itemId.startsWith('auto-')) return;
     const statusMap: Record<string, string> = {
@@ -704,24 +1045,26 @@ export const PlanTable: React.FC = () => {
     if (statusMap[targetColId]) updatePlanItem(itemId, { status: statusMap[targetColId] as any });
   };
 
-  const COLUMNS = [
-    { id: 'product', title: 'Product Specs', statuses: ['open'], headerClass: 'product', icon: <Inbox size={14} style={{ color: 'var(--text-muted)' }} /> },
-    { id: 'design', title: 'UI/UX Design', statuses: ['in design'], headerClass: 'design', icon: <Palette size={14} style={{ color: 'var(--primary)' }} /> },
-    { id: 'dev', title: 'Development', statuses: ['development', 'testing', 'tested'], headerClass: 'dev', icon: <Code size={14} style={{ color: 'var(--info)' }} /> },
-    { id: 'release', title: 'Release', statuses: ['released', 'closed', 'Done'], headerClass: 'release', icon: <Rocket size={14} style={{ color: 'hsl(142,65%,38%)' }} /> }
-  ];
-
-  // Source badge colour map
   const sourceColors: Record<string, { bg: string; color: string }> = {
-    'Priority Requests': { bg: 'hsla(245,80%,60%,0.12)', color: 'hsl(245,70%,50%)' },
-    'Student Projects':  { bg: 'hsla(199,80%,50%,0.12)', color: 'hsl(199,80%,38%)' },
-    'Content Pipeline':  { bg: 'hsla(38,90%,50%,0.12)',  color: 'hsl(38,85%,38%)' },
-    'AMA & Meetings':    { bg: 'hsla(142,70%,45%,0.12)', color: 'hsl(142,65%,32%)' },
-    'Student Meetings':  { bg: 'hsla(142,70%,45%,0.12)', color: 'hsl(142,65%,32%)' },
-    'Admin Calls':       { bg: 'hsla(342,80%,55%,0.12)', color: 'hsl(342,70%,45%)' },
-    'Admin Meetings':    { bg: 'hsla(342,80%,55%,0.12)', color: 'hsl(342,70%,45%)' },
-    'Product Breakdown': { bg: 'hsla(271,80%,60%,0.12)', color: 'hsl(271,70%,50%)' },
-    'Feature Requests':  { bg: 'hsla(325,80%,60%,0.12)', color: 'hsl(325,70%,50%)' },
+    'Priority Requests':  { bg: 'hsla(245,80%,60%,0.12)', color: 'hsl(245,70%,50%)' },
+    'Tarun Sir Meetings': { bg: 'hsla(0,72%,50%,0.12)',   color: 'hsl(0,72%,45%)' },
+    'Student Meetings':   { bg: 'hsla(142,70%,45%,0.12)', color: 'hsl(142,65%,32%)' },
+    'Admin Meetings':     { bg: 'hsla(342,80%,55%,0.12)', color: 'hsl(342,70%,45%)' },
+    'Requested Features': { bg: 'hsla(325,80%,60%,0.12)', color: 'hsl(325,70%,50%)' },
+    'Student Projects':   { bg: 'hsla(199,80%,50%,0.12)', color: 'hsl(199,80%,38%)' },
+    'Content Pipeline':   { bg: 'hsla(38,90%,50%,0.12)',  color: 'hsl(38,85%,38%)' },
+    'Product Breakdown':  { bg: 'hsla(271,80%,60%,0.12)', color: 'hsl(271,70%,50%)' },
+    'Daily Issues':       { bg: 'hsla(20,85%,55%,0.12)',  color: 'hsl(20,80%,42%)' }
+  };
+
+  const getUnreadCount = (baseId?: string) => {
+    if (!baseId) return 0;
+    const itemComments = comments.filter((c: any) => c.itemId === baseId);
+    const lastOpened = lastOpenedMap[baseId];
+    return itemComments.filter((c: any) => {
+      if (!lastOpened) return true;
+      return new Date(c.createdAt).getTime() > lastOpened;
+    }).length;
   };
 
   return (
@@ -763,6 +1106,100 @@ export const PlanTable: React.FC = () => {
                 <ChevronRight size={15} />
               </button>
             </div>
+            <div className="calendar-nav-buttons" style={{ height: '32px' }}>
+              <button
+                type="button"
+                className="calendar-nav-btn"
+                onClick={handlePrevWeek}
+                disabled={currentWeekIndex <= 0}
+                style={{ height: '100%', minWidth: '30px', opacity: currentWeekIndex <= 0 ? 0.5 : 1, cursor: currentWeekIndex <= 0 ? 'not-allowed' : 'pointer' }}
+                title="Previous Week"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                className="calendar-nav-btn"
+                onClick={handleWeekCenterClick}
+                style={{ height: '100%', minWidth: '145px', textAlign: 'center', padding: '0 8px' }}
+                title={selectedWeekId === 'all' ? 'Jump to Current Week' : `Show All ${selectedMonth.split(' ')[0]}`}
+              >
+                {selectedWeek ? selectedWeek.label : `All ${selectedMonth.split(' ')[0]}`}
+              </button>
+              <button
+                type="button"
+                className="calendar-nav-btn"
+                onClick={handleNextWeek}
+                disabled={currentWeekIndex >= weekFilterOptions.length - 1}
+                style={{ height: '100%', minWidth: '30px', opacity: currentWeekIndex >= weekFilterOptions.length - 1 ? 0.5 : 1, cursor: currentWeekIndex >= weekFilterOptions.length - 1 ? 'not-allowed' : 'pointer' }}
+                title="Next Week"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+            <select
+              value={selectedPoc}
+              onChange={(e) => setSelectedPoc(e.target.value)}
+              title="Filter by ClickUp Assignee (POC Load)"
+              style={{
+                fontFamily: 'inherit',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                height: '32px',
+                padding: '0 10px',
+                borderRadius: '6px',
+                border: selectedPoc !== 'All' ? '1px solid var(--primary)' : '1px solid var(--border)',
+                backgroundColor: 'var(--panel-bg)',
+                color: selectedPoc !== 'All' ? 'var(--primary)' : 'var(--text-secondary)',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="All">POC Load: All ({cuAssigneeCounts.totalActive})</option>
+              {Object.entries(cuAssigneeCounts.map)
+                .sort((a, b) => b[1] - a[1])
+                .map(([cuName, count]) => (
+                  <option key={cuName} value={cuName}>
+                    {cuName} ({count})
+                  </option>
+                ))}
+              {cuAssigneeCounts.unassigned > 0 && (
+                <option value="Unassigned">Unassigned ({cuAssigneeCounts.unassigned})</option>
+              )}
+            </select>
+            {(() => {
+              const allExpanded = Object.values(expandedStages).every(Boolean);
+              return (
+                <button
+                  type="button"
+                  className="calendar-nav-btn"
+                  onClick={() => {
+                    const target = !allExpanded;
+                    setExpandedStages({
+                      product: target,
+                      design: target,
+                      review: target,
+                      dev: target,
+                      release: target,
+                      committed: target
+                    });
+                  }}
+                  style={{
+                    height: '32px',
+                    width: '32px',
+                    padding: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border)',
+                    backgroundColor: 'var(--panel-bg)'
+                  }}
+                  title={allExpanded ? 'Collapse All Stages' : 'Expand All Stages'}
+                >
+                  {allExpanded ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
+                </button>
+              );
+            })()}
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
               <input 
                 type="checkbox" 
@@ -773,13 +1210,35 @@ export const PlanTable: React.FC = () => {
               />
               Super Priority Only
             </label>
+            <button
+              type="button"
+              onClick={() => setShowWeeklyDocModal(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                fontSize: '0.78rem',
+                color: '#fff',
+                backgroundColor: 'var(--primary)',
+                border: '1px solid var(--primary)',
+                padding: '0 10px',
+                borderRadius: '6px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                height: '32px'
+              }}
+              title="Export Weekly Update Doc for this Sprint"
+            >
+              <FileText size={13} />
+              <span>Weekly Doc</span>
+            </button>
           </div>
         }
       >
 
         {isLoadingSprint ? (
-          <div className="kanban-board-container animate-pulse" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1.25rem', height: '100%', minHeight: '500px' }}>
-            {[1, 2, 3, 4].map(col => (
+          <div className="animate-pulse" style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '1.25rem', height: '100%', minHeight: '500px' }}>
+            {[1, 2].map(col => (
               <div key={col} style={{
                 backgroundColor: 'var(--background-alt)',
                 border: '1px solid var(--border-light)',
@@ -787,415 +1246,836 @@ export const PlanTable: React.FC = () => {
                 padding: '1rem',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '1rem'
+                gap: '0.75rem'
               }}>
-                <div style={{ width: '50%', height: '18px', backgroundColor: 'var(--border-light)', borderRadius: '4px' }} />
-                {[1, 2, 3].map(row => (
+                <div style={{ width: '40%', height: '18px', backgroundColor: 'var(--border-light)', borderRadius: '4px' }} />
+                {[1, 2, 3, 4].map(row => (
                   <div key={row} style={{
                     backgroundColor: 'var(--panel-bg)',
                     border: '1px solid var(--border-light)',
                     borderRadius: '8px',
                     padding: '0.75rem',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.5rem',
-                    height: '80px'
-                  }}>
-                    <div style={{ width: '85%', height: '14px', backgroundColor: 'var(--border-light)', borderRadius: '3px' }} />
-                    <div style={{ width: '40%', height: '10px', backgroundColor: 'var(--border-light)', borderRadius: '3px' }} />
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'auto' }}>
-                      <div style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: 'var(--border-light)' }} />
-                      <div style={{ width: '40px', height: '12px', borderRadius: '4px', backgroundColor: 'var(--border-light)' }} />
-                    </div>
-                  </div>
+                    height: '64px'
+                  }} />
                 ))}
               </div>
             ))}
           </div>
         ) : (
-          <div className="kanban-board-container">
-            {COLUMNS.map(col => {
-            const getAutoItemCompleted = (a: any) => {
-              const isFeatureRequest = a.rawItem && (a.rawItem.type === 'Feature Gap' || a.rawItem.type === 'Enhancement');
-              
-              if (isFeatureRequest) {
-                const isOverallCompleted = a.rawItem.status === 'Completed';
-                if (a.column === 'product') {
-                  return !!a.rawItem.productDeadlineCompleted || isOverallCompleted;
-                } else if (a.column === 'design') {
-                  return !!a.rawItem.uiuxCompleted || isOverallCompleted;
-                } else if (a.column === 'dev') {
-                  return !!a.rawItem.deadlineCompleted || isOverallCompleted;
-                } else if (a.column === 'release') {
-                  return !!a.rawItem.finalReleaseCompleted || isOverallCompleted;
-                }
-                return false;
-              }
-
-              const matchedProduct = findMatchingProductItem(a.title);
-              if (a.column === 'product') {
-                const isProductCompleted = matchedProduct
-                  ? (!!matchedProduct.productDeadlineCompleted || !!matchedProduct.tarunSirApproval || matchedProduct.status === 'Completed')
-                  : false;
-                return isProductCompleted || a.status === 'Completed' || a.status === 'Delivered';
-              } else if (a.column === 'design') {
-                const isUiuxCompleted = matchedProduct
-                  ? (!!matchedProduct.uiuxCompleted || matchedProduct.status === 'Completed')
-                  : false;
-                return isUiuxCompleted || a.status === 'Completed' || a.status === 'Delivered';
-              } else if (a.column === 'dev') {
-                const isDevCompleted = matchedProduct
-                  ? (!!matchedProduct.deadlineCompleted || matchedProduct.status === 'Completed' || matchedProduct.clickupStatus?.toLowerCase() === 'closed')
-                  : false;
-                return isDevCompleted || a.status === 'Completed' || a.status === 'Delivered';
-              } else if (a.column === 'release') {
-                const isReleased = matchedProduct
-                  ? (!!matchedProduct.finalReleaseCompleted || matchedProduct.status === 'Completed')
-                  : false;
-                return isReleased || a.status === 'Completed' || a.status === 'Delivered';
-              }
-              return false;
-            };
-
-            const manualColItems = filteredPlan.filter(item => col.statuses.includes(item.status));
-            const autoColItems = filteredAuto.filter(a => a.column === col.id);
-
-            const combinedItems = [
-              ...autoColItems.map(a => ({
-                type: 'auto' as const,
-                id: a.id,
-                isCompleted: getAutoItemCompleted(a),
-                data: a
-              })),
-              ...manualColItems.map(item => ({
-                type: 'manual' as const,
-                id: item.id,
-                isCompleted: !!item.completed,
-                data: item
-              }))
-            ];
-
-            combinedItems.sort((a, b) => (a.isCompleted ? 1 : 0) - (b.isCompleted ? 1 : 0));
-
-            const totalCount = combinedItems.length;
-            const completedCount = combinedItems.filter(item => item.isCompleted).length;
-
-            return (
-              <div
-                key={col.id}
-                className={`kanban-column ${draggedOverColumn === col.id ? 'drag-over' : ''}`}
-                onDragOver={(e) => handleDragOver(e, col.id)}
-                onDragLeave={handleDragLeave}
-                onDrop={(e) => handleDrop(e, col.id)}
-              >
-                <div className={`kanban-column-header ${col.headerClass}`}>
-                  <div className="kanban-column-title">
-                    {col.icon}
-                    <span>{col.title}</span>
-                  </div>
-                  <span className="kanban-card-count">{completedCount}/{totalCount}</span>
-                </div>
-
-                <div className="kanban-column-body">
-                  {combinedItems.map(item => {
-                    if (item.type === 'auto') {
-                      const a = item.data;
-                      const clr = sourceColors[a.source] || { bg: 'var(--panel-bg)', color: 'var(--text-secondary)' };
-                      const isCompleted = item.isCompleted;
-                      const isFeatureRequest = a.rawItem && (a.rawItem.type === 'Feature Gap' || a.rawItem.type === 'Enhancement');
-                      const matchedProduct = isFeatureRequest ? null : findMatchingProductItem(a.title);
-
-                      const baseId = a.rawItem?.id || matchedProduct?.id;
-                      let unreadCount = 0;
-                      if (baseId) {
-                        const itemComments = comments.filter((c: any) => c.itemId === baseId);
-                        const lastOpened = lastOpenedMap[baseId];
-                        unreadCount = itemComments.filter((c: any) => {
-                          if (!lastOpened) return true;
-                          return new Date(c.createdAt).getTime() > lastOpened;
-                        }).length;
-                      }
-
-                      return (
-                        <div
-                          key={a.id}
-                          className={`kanban-card ${isCompleted ? 'completed-card' : ''}`}
-                          style={{
-                            borderLeft: isCompleted ? undefined : `3px solid ${clr.color}`,
-                            cursor: 'pointer',
-                            opacity: 1
-                          }}
-                          onClick={() => {
-                            if (a.rawItem) {
-                              openPreviewForFeature(a.title || a.rawItem.feature || a.rawItem.module, {
-                                ...a.rawItem,
-                                status: (a.status || a.rawItem.status) as any,
-                                priority: (a.priority || a.rawItem.priority) as any,
-                                poc: a.poc || a.rawItem.poc,
-                              });
-                            } else {
-                              openPreviewForFeature(a.title, {
-                                status: a.status as any,
-                                priority: a.priority as any,
-                                poc: a.poc,
-                              });
-                            }
-                          }}
-                        >
-                          <div className="kanban-card-title" style={{ fontSize: '0.8rem', lineHeight: 1.35, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                            <span>{a.title}</span>
-                            {unreadCount > 0 && (
-                              <span 
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '3px',
-                                  backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
-                                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                                  color: 'var(--danger, #ef4444)',
-                                  fontSize: '0.625rem',
-                                  fontWeight: 800,
-                                  padding: '1.5px 5px',
-                                  borderRadius: '6px',
-                                  lineHeight: 1,
-                                  flexShrink: 0
-                                }}
-                                title={`${unreadCount} unread comments`}
-                              >
-                                <MessageSquare size={9} fill="var(--danger, #ef4444)" />
-                                {unreadCount}
-                              </span>
-                            )}
-                          </div>
-                          <div className="kanban-card-footer" style={{ marginTop: '0.5rem' }}>
-                            <div className="kanban-card-tags" style={{ gap: '0.3rem', flexWrap: 'wrap' }}>
-                              {/* Source badge */}
-                              <span style={{
-                                background: clr.bg, color: clr.color,
-                                border: `1px solid ${clr.color}44`,
-                                borderRadius: '10px', padding: '1px 6px',
-                                fontSize: '0.65rem', fontWeight: 700
-                              }}>{a.source === 'AMA & Meetings' ? 'Student Meetings' : a.source === 'Admin Calls' ? 'Admin Meetings' : a.source}</span>
-
-                              {/* ClickUp Status badge */}
-                              {(() => {
-                                const clickupStatus = a.rawItem?.clickupStatus || matchedProduct?.clickupStatus;
-                                if (clickupStatus) {
-                                  return (
-                                    <span style={{
-                                      ...getClickupBadgeStyle(clickupStatus),
-                                      fontSize: '0.65rem',
-                                      padding: '1.5px 6px',
-                                      borderRadius: '4px',
-                                      textTransform: 'uppercase',
-                                      fontWeight: 750
-                                    }}>
-                                      {clickupStatus}
-                                    </span>
-                                  );
-                                }
-                                return null;
-                              })()}
-
-                              {/* Date label badge */}
-                              {(() => {
-                                const dynamicStyle = getDateSpanStyle(a.date, isCompleted);
-                                const hasHighlight = Object.keys(dynamicStyle).length > 0;
-                                return (
-                                  <span style={{
-                                    background: hasHighlight ? dynamicStyle.backgroundColor : 'var(--background)',
-                                    color: hasHighlight ? dynamicStyle.color : 'var(--text-secondary)',
-                                    border: hasHighlight ? 'none' : '1px solid var(--border)',
-                                    borderRadius: '10px',
-                                    padding: '1px 6px',
-                                    fontSize: '0.65rem',
-                                    fontWeight: 600,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '3px'
-                                  }}>
-                                    <Clock size={9} />
-                                    {a.dateLabel}: {formatDateToUserPattern(a.date)}
-                                  </span>
-                                );
-                              })()}
-
-                              {/* Priority */}
-                              {a.priority && (
-                                <span className={`badge badge-${a.priority.toLowerCase()}`} style={{ fontSize: '0.6rem', padding: '1px 5px' }}>
-                                  {a.priority}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', height: '100%', minHeight: 0 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 0.85fr)',
+              gap: '0.85rem',
+              flex: 1,
+              minHeight: 0,
+              alignItems: 'stretch'
+            }}
+          >
+            {/* LEFT PANEL: Rollover + Stage Accordions */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.65rem',
+                overflowY: 'auto',
+                paddingRight: '0.25rem',
+                minHeight: 0
+              }}
+            >
+              {/* Carry-Over / Rollover Queue (Incomplete from Last Week) */}
+              {filteredRollover.length > 0 && (
+                <div
+                  style={{
+                    backgroundColor: 'rgba(245, 158, 11, 0.06)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    flexShrink: 0
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setShowRollover(!showRollover)}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.55rem 0.85rem',
+                      backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                      border: 'none',
+                      borderBottom: showRollover ? '1px solid rgba(245, 158, 11, 0.25)' : 'none',
+                      cursor: 'pointer',
+                      color: '#b45309'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', fontWeight: 700 }}>
+                      <RotateCcw size={14} />
+                      <span>Incomplete from Last Week (Rollover)</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 7px', borderRadius: '999px', backgroundColor: 'rgba(245, 158, 11, 0.2)' }}>
+                        {filteredRollover.length}
+                      </span>
+                      {showRollover ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </div>
+                  </button>
+                  {showRollover && (
+                    <div className="table-responsive" style={{ overflowX: 'auto' }}>
+                      <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
+                        <thead>
+                          <tr>
+                            <th style={{ textAlign: 'left', padding: '6px 8px', width: '50%' }}>Task</th>
+                            <th style={{ textAlign: 'left', padding: '6px 6px', width: '12%' }}>Stage</th>
+                            <th style={{ textAlign: 'left', padding: '6px 6px', width: '19%' }}>Target Date</th>
+                            <th style={{ textAlign: 'left', padding: '6px 6px', width: '19%' }}>POC</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredRollover.map(item => (
+                            <tr
+                              key={item.key}
+                              onClick={() => openPreviewForFeature(item.rec.title, item.rec.rawItem)}
+                              style={{ cursor: 'pointer' }}
+                            >
+                              <td style={{ padding: '6px 10px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }} title={item.rec.title}>
+                                <span style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: 1.35 }}>
+                                  {item.rec.title}
                                 </span>
-                              )}
-
-                              {/* Super Priority */}
-                              {(a.rawItem?.raisedByTarunSir || matchedProduct?.raisedByTarunSir) && (
-                                <span className="badge-super-priority" style={{ fontSize: '0.6rem', padding: '1px 5px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
-                                  <Sparkles size={8} /> Super Priority
-                                </span>
-                              )}
-                            </div>
-                            {a.poc && (
-                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                                {a.poc}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    } else {
-                      const manualItem = item.data;
-                      const isCompleted = item.isCompleted;
-                      const matchedProduct = findMatchingProductItem(manualItem.task);
-                      const baseId = matchedProduct?.id;
-                      let unreadCount = 0;
-                      if (baseId) {
-                        const itemComments = comments.filter((c: any) => c.itemId === baseId);
-                        const lastOpened = lastOpenedMap[baseId];
-                        unreadCount = itemComments.filter((c: any) => {
-                          if (!lastOpened) return true;
-                          return new Date(c.createdAt).getTime() > lastOpened;
-                        }).length;
-                      }
-
-                      return (
-                        <div
-                          key={manualItem.id}
-                          className={`kanban-card ${isCompleted ? 'completed-card' : ''}`}
-                          draggable={canUserEdit}
-                          onDragStart={(e) => handleDragStart(e, manualItem.id)}
-                          onClick={() => openPreviewForFeature(manualItem.task, { status: manualItem.status as any, clickupStatus: manualItem.status, taskLink: manualItem.link })}
-                        >
-                          <div className="kanban-card-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                            <span>{manualItem.task}</span>
-                            {unreadCount > 0 && (
-                              <span 
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '3px',
-                                  backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
-                                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                                  color: 'var(--danger, #ef4444)',
-                                  fontSize: '0.625rem',
-                                  fontWeight: 800,
-                                  padding: '1.5px 5px',
-                                  borderRadius: '6px',
-                                  lineHeight: 1,
-                                  flexShrink: 0
-                                }}
-                                title={`${unreadCount} unread comments`}
-                              >
-                                <MessageSquare size={9} fill="var(--danger, #ef4444)" />
-                                {unreadCount}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="kanban-card-footer">
-                            <div className="kanban-card-tags">
-                              <span className={`kanban-badge-category ${manualItem.category.toLowerCase().replace('/', '')}`}>
-                                {manualItem.category}
-                              </span>
-                              <span className="kanban-badge-month">
-                                <Clock size={10} />
-                                {manualItem.month}
-                              </span>
-                              {(() => {
-                                const matchedProduct = findMatchingProductItem(manualItem.task);
-                                const clickupStatus = manualItem.clickupStatus || matchedProduct?.clickupStatus;
-                                if (clickupStatus) {
-                                  return (
-                                    <span style={{
-                                      ...getClickupBadgeStyle(clickupStatus),
-                                      fontSize: '0.65rem',
-                                      padding: '1.5px 6px',
-                                      borderRadius: '4px',
-                                      textTransform: 'uppercase',
-                                      fontWeight: 750
-                                    }}>
-                                      {clickupStatus}
-                                    </span>
-                                  );
-                                }
-                                return null;
-                              })()}
-                              {(() => {
-                                const matchedProduct = findMatchingProductItem(manualItem.task);
-                                if (matchedProduct?.raisedByTarunSir) {
-                                  return (
-                                    <span className="badge-super-priority" style={{ fontSize: '0.6rem', padding: '1px 5px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
-                                      <Sparkles size={8} /> Super Priority
-                                    </span>
-                                  );
-                                }
-                                return null;
-                              })()}
-                            </div>
-
-                            <div className="kanban-card-actions" onClick={(e) => e.stopPropagation()}>
-                              {canUserEdit && (
-                                <button
-                                  onClick={() => updatePlanItem(manualItem.id, { completed: !manualItem.completed })}
-                                  className={`kanban-complete-btn ${isCompleted ? 'active' : ''}`}
-                                  style={{
-                                    background: 'none', border: 'none', cursor: 'pointer',
-                                    color: isCompleted ? 'var(--success)' : 'var(--text-muted)',
-                                    display: 'inline-flex', alignItems: 'center', padding: '2px',
-                                    transition: 'color 0.2s'
-                                  }}
-                                  title={isCompleted ? 'Mark Active' : 'Mark Completed'}
-                                >
-                                  <CheckCircle size={12} />
-                                </button>
-                              )}
-                              {manualItem.link && (
-                                <a
-                                  href={manualItem.link}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="clickup-action-link"
-                                  style={{ padding: '2px', borderRadius: '4px' }}
-                                  title="Open Reference Link"
-                                >
-                                  <ExternalLink size={12} />
-                                </a>
-                              )}
-                              {canUserEdit && (
-                                <button
-                                  onClick={async () => {
-                                    if (await confirm('Are you sure you want to delete this sprint task?', 'Delete Sprint Task')) {
-                                      deletePlanItem(manualItem.id);
-                                    }
-                                  }}
-                                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center', padding: '2px' }}
-                                  title="Delete Task"
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    }
-                  })}
-
-                  {totalCount === 0 && (
-                    <div style={{
-                      textAlign: 'center', padding: '1.5rem 0.5rem',
-                      color: 'var(--text-muted)', fontSize: '0.75rem',
-                      border: '1px dashed var(--border)', borderRadius: '8px'
-                    }}>
-                      No items for {selectedMonth}
+                              </td>
+                              <td style={{ padding: '6px 8px', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{item.stageLabel}</td>
+                              <td style={{ padding: '6px 8px', color: '#b45309', fontWeight: 600, whiteSpace: 'nowrap' }}>{formatDateToUserPattern(item.date)}</td>
+                              <td style={{ padding: '6px 8px', color: 'var(--text-muted)', overflow: 'hidden' }}>
+                                <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.rec.poc || '—'}</div>
+                                {renderCuAssignee(item.rec.clickupAssignee || item.rec.rawItem?.clickupAssignee)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>
+              )}
+
+              {stageDefinitions.map(stage => {
+                const manualColItems = filteredPlan.filter(item => stage.statuses.includes(item.status));
+                const autoColItems = filteredAuto.filter(a => a.column === stage.id);
+
+                const combinedItems = [
+                  ...autoColItems.map(a => ({
+                    type: 'auto' as const,
+                    id: a.id,
+                    isCompleted: a.isCompleted,
+                    data: a
+                  })),
+                  ...manualColItems.map(item => ({
+                    type: 'manual' as const,
+                    id: item.id,
+                    isCompleted: !!item.completed,
+                    data: item
+                  }))
+                ];
+
+                combinedItems.sort((a, b) => (a.isCompleted ? 1 : 0) - (b.isCompleted ? 1 : 0));
+
+                const totalCount = combinedItems.length;
+                const completedCount = combinedItems.filter(item => item.isCompleted).length;
+                const isExpanded = !!expandedStages[stage.id];
+                const isDragTarget = draggedOverColumn === stage.id;
+
+                return (
+                  <div
+                    key={stage.id}
+                    onDragOver={(e) => handleDragOver(e, stage.id)}
+                    onDragLeave={handleDragLeave}
+                    onDrop={(e) => handleDrop(e, stage.id)}
+                    style={{
+                      backgroundColor: 'var(--panel-bg)',
+                      border: isDragTarget ? `2px dashed ${stage.accentColor}` : '1px solid var(--border)',
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      flexShrink: 0,
+                      transition: 'border-color 0.15s ease'
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleStage(stage.id)}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '0.65rem 0.9rem',
+                        backgroundColor: 'var(--background-alt)',
+                        border: 'none',
+                        borderBottom: isExpanded ? '1px solid var(--border-light)' : 'none',
+                        cursor: 'pointer',
+                        color: 'var(--text-primary)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        {stage.icon}
+                        <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>{stage.title}</span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            backgroundColor: totalCount > 0 ? `${stage.accentColor}18` : 'var(--panel-bg)',
+                            color: totalCount > 0 ? stage.accentColor : 'var(--text-muted)',
+                            border: `1px solid ${totalCount > 0 ? `${stage.accentColor}35` : 'var(--border)'}`
+                          }}
+                        >
+                          {completedCount}/{totalCount}
+                        </span>
+                        {isExpanded ? <ChevronUp size={15} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={15} style={{ color: 'var(--text-muted)' }} />}
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="table-responsive" style={{ overflowX: 'hidden' }}>
+                        {totalCount === 0 ? (
+                          <div style={{
+                            textAlign: 'center', padding: '0.85rem 0.5rem',
+                            color: 'var(--text-muted)', fontSize: '0.75rem'
+                          }}>
+                            No {stage.title} tasks for {selectedWeek ? selectedWeek.shortLabel : selectedMonth}
+                          </div>
+                        ) : (
+                          <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
+                            <thead>
+                              <tr>
+                                <th style={{ textAlign: 'left', padding: '6px 6px', width: '50%' }}>Task</th>
+                                <th style={{ textAlign: 'left', padding: '6px 4px', width: '14%' }}>Source</th>
+                                <th style={{ textAlign: 'left', padding: '6px 4px', width: '12%' }}>ClickUp</th>
+                                <th style={{ textAlign: 'left', padding: '6px 4px', width: '11%' }}>Date</th>
+                                <th style={{ textAlign: 'left', padding: '6px 4px', width: '13%' }}>POC</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {combinedItems.map(item => {
+                                if (item.type === 'auto') {
+                                  const a = item.data;
+                                  const clr = sourceColors[a.source] || { bg: 'var(--panel-bg)', color: 'var(--text-secondary)' };
+                                  const isCompleted = item.isCompleted;
+                                  const matchedProduct = a.rawItem?.id ? null : findMatchingProductItem(a.title);
+                                  const baseId = a.rawItem?.id || matchedProduct?.id;
+                                  const unreadCount = getUnreadCount(baseId);
+                                  const clickupStatus = a.rawItem?.clickupStatus || matchedProduct?.clickupStatus;
+                                  const clickupAssignee = a.clickupAssignee || a.rawItem?.clickupAssignee || matchedProduct?.clickupAssignee;
+                                  const dynamicStyle = getDateSpanStyle(a.date, isCompleted);
+                                  const hasHighlight = Object.keys(dynamicStyle).length > 0;
+
+                                  return (
+                                    <tr
+                                      key={a.id}
+                                      style={{
+                                        cursor: 'pointer',
+                                        opacity: isCompleted ? 0.65 : 1
+                                      }}
+                                      onClick={() => {
+                                        if (a.rawItem) {
+                                          openPreviewForFeature(a.title || a.rawItem.feature || a.rawItem.module, {
+                                            ...a.rawItem,
+                                            status: (a.status || a.rawItem.status) as any,
+                                            priority: (a.priority || a.rawItem.priority) as any,
+                                            poc: a.poc || a.rawItem.poc,
+                                          });
+                                        } else {
+                                          openPreviewForFeature(a.title, {
+                                            status: a.status as any,
+                                            priority: a.priority as any,
+                                            poc: a.poc,
+                                          });
+                                        }
+                                      }}
+                                    >
+                                      <td style={{ padding: '6px 6px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'hidden' }} title={a.title}>
+                                        <div style={{ whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.35 }}>
+                                          {a.title}
+                                        </div>
+                                        {((a.rawItem?.raisedByTarunSir || matchedProduct?.raisedByTarunSir) || unreadCount > 0) && (
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
+                                            {(a.rawItem?.raisedByTarunSir || matchedProduct?.raisedByTarunSir) && (
+                                              <span className="badge-super-priority" style={{ fontSize: '0.6rem', padding: '1px 5px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
+                                                <Sparkles size={8} /> Super Priority
+                                              </span>
+                                            )}
+                                            {unreadCount > 0 && (
+                                              <span
+                                                style={{
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  gap: '3px',
+                                                  backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
+                                                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                                                  color: 'var(--danger, #ef4444)',
+                                                  fontSize: '0.625rem',
+                                                  fontWeight: 800,
+                                                  padding: '1px 5px',
+                                                  borderRadius: '6px',
+                                                  lineHeight: 1
+                                                }}
+                                                title={`${unreadCount} unread comments`}
+                                              >
+                                                <MessageSquare size={9} fill="var(--danger, #ef4444)" />
+                                                {unreadCount}
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td style={{ padding: '6px 4px', overflow: 'hidden' }}>
+                                        <span style={{
+                                          background: clr.bg, color: clr.color,
+                                          border: `1px solid ${clr.color}44`,
+                                          borderRadius: '10px', padding: '1px 6px',
+                                          fontSize: '0.64rem', fontWeight: 700, whiteSpace: 'nowrap',
+                                          display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis'
+                                        }} title={a.source}>{a.source}</span>
+                                      </td>
+                                      <td style={{ padding: '6px 4px', overflow: 'hidden' }}>
+                                        {clickupStatus ? (
+                                          <span style={{
+                                            ...getClickupBadgeStyle(clickupStatus),
+                                            fontSize: '0.6rem',
+                                            padding: '1.5px 5px',
+                                            borderRadius: '4px',
+                                            textTransform: 'uppercase',
+                                            fontWeight: 750,
+                                            whiteSpace: 'nowrap',
+                                            display: 'inline-block',
+                                            maxWidth: '100%',
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis'
+                                          }} title={clickupStatus}>
+                                            {clickupStatus}
+                                          </span>
+                                        ) : '—'}
+                                      </td>
+                                      <td style={{ padding: '6px 4px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+                                        <span style={{
+                                          background: hasHighlight ? dynamicStyle.backgroundColor : 'transparent',
+                                          color: hasHighlight ? dynamicStyle.color : 'var(--text-secondary)',
+                                          borderRadius: '6px',
+                                          padding: hasHighlight ? '1px 5px' : '0',
+                                          fontSize: '0.7rem',
+                                          fontWeight: 600
+                                        }}>
+                                          {(() => {
+                                            const iso = parseDateToYYYYMMDD(a.date);
+                                            if (!iso) return formatDateToUserPattern(a.date);
+                                            const [y, m, d] = iso.split('-').map(Number);
+                                            const mos = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                                            return d && m && y ? `${d} ${mos[m - 1]} ${y}` : formatDateToUserPattern(a.date);
+                                          })()}
+                                        </span>
+                                      </td>
+                                      <td style={{ padding: '6px 4px', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
+                                        {canUserEdit ? (
+                                          <select
+                                            value={a.poc || ''}
+                                            onChange={(e) => updateRecordFields(a.table, a.recordId, { poc: e.target.value })}
+                                            style={{
+                                              fontFamily: 'inherit',
+                                              fontSize: '0.72rem',
+                                              padding: '2px 4px',
+                                              borderRadius: '4px',
+                                              border: '1px solid var(--border)',
+                                              backgroundColor: 'var(--background)',
+                                              color: 'var(--text-secondary)',
+                                              width: '100%',
+                                              cursor: 'pointer'
+                                            }}
+                                          >
+                                            <option value="">Unassigned</option>
+                                            {pocOptions.map(p => (
+                                              <option key={p} value={p}>{p}</option>
+                                            ))}
+                                          </select>
+                                        ) : (
+                                          a.poc || '—'
+                                        )}
+                                        {renderCuAssignee(clickupAssignee)}
+                                      </td>
+                                    </tr>
+                                  );
+                                } else {
+                                  const manualItem = item.data;
+                                  const isCompleted = item.isCompleted;
+                                  const matchedProduct = findMatchingProductItem(manualItem.task);
+                                  const clickupStatus = manualItem.clickupStatus || matchedProduct?.clickupStatus;
+
+                                  return (
+                                    <tr
+                                      key={manualItem.id}
+                                      draggable={canUserEdit}
+                                      onDragStart={(e) => handleDragStart(e, manualItem.id)}
+                                      onClick={() => openPreviewForFeature(manualItem.task, { status: manualItem.status as any, clickupStatus: manualItem.status, taskLink: manualItem.link })}
+                                      style={{ cursor: 'pointer', opacity: isCompleted ? 0.65 : 1 }}
+                                    >
+                                      <td style={{ padding: '7px 10px', fontWeight: 600 }}>{manualItem.task}</td>
+                                      <td style={{ padding: '7px 8px' }}>
+                                        <span className={`kanban-badge-category ${manualItem.category.toLowerCase().replace('/', '')}`}>
+                                          {manualItem.category}
+                                        </span>
+                                      </td>
+                                      <td style={{ padding: '7px 8px' }}>
+                                        {clickupStatus ? (
+                                          <span style={{
+                                            ...getClickupBadgeStyle(clickupStatus),
+                                            fontSize: '0.62rem',
+                                            padding: '1.5px 6px',
+                                            borderRadius: '4px',
+                                            textTransform: 'uppercase',
+                                            fontWeight: 750
+                                          }}>
+                                            {clickupStatus}
+                                          </span>
+                                        ) : '—'}
+                                      </td>
+                                      <td style={{ padding: '7px 8px', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{manualItem.month}</td>
+                                      <td style={{ padding: '7px 8px' }} onClick={(e) => e.stopPropagation()}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                          {canUserEdit && (
+                                            <button
+                                              onClick={() => updatePlanItem(manualItem.id, { completed: !manualItem.completed })}
+                                              style={{ background: 'none', border: 'none', cursor: 'pointer', color: isCompleted ? 'var(--success)' : 'var(--text-muted)', padding: '2px' }}
+                                              title={isCompleted ? 'Mark Active' : 'Mark Completed'}
+                                            >
+                                              <CheckCircle size={12} />
+                                            </button>
+                                          )}
+                                          {manualItem.link && (
+                                            <a href={manualItem.link} target="_blank" rel="noreferrer" className="clickup-action-link" style={{ padding: '2px' }}>
+                                              <ExternalLink size={12} />
+                                            </a>
+                                          )}
+                                          {canUserEdit && (
+                                            <button
+                                              onClick={async () => {
+                                                if (await confirm('Are you sure you want to delete this sprint task?', 'Delete Sprint Task')) {
+                                                  deletePlanItem(manualItem.id);
+                                                }
+                                              }}
+                                              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', padding: '2px' }}
+                                              title="Delete Task"
+                                            >
+                                              <Trash2 size={12} />
+                                            </button>
+                                          )}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                }
+                              })}
+                            </tbody>
+                          </table>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* RIGHT PANEL: Unscheduled Backlog (Not Released & No Date Added) */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                backgroundColor: 'var(--panel-bg)',
+                border: '1px solid var(--border)',
+                borderRadius: '12px',
+                overflow: 'hidden',
+                minHeight: 0
+              }}
+            >
+              {/* Backlog Header */}
+              <div
+                style={{
+                  padding: '0.65rem 0.9rem',
+                  borderBottom: '1px solid var(--border-light)',
+                  backgroundColor: 'var(--background-alt)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.5rem',
+                  flexWrap: 'wrap',
+                  flexShrink: 0
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  {canUserEdit && filteredBacklog.length > 0 && (
+                    <input
+                      type="checkbox"
+                      checked={filteredBacklog.length > 0 && filteredBacklog.every(r => selectedBacklogKeys.includes(`${r.table}:${r.id}`))}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedBacklogKeys(filteredBacklog.map(r => `${r.table}:${r.id}`));
+                        } else {
+                          setSelectedBacklogKeys([]);
+                        }
+                      }}
+                      title="Select all visible backlog tasks"
+                      style={{ cursor: 'pointer' }}
+                    />
+                  )}
+                  <div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Backlog (Unscheduled & Unreleased)
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <select
+                    value={backlogProductFilter}
+                    onChange={(e) => setBacklogProductFilter(e.target.value)}
+                    style={{
+                      padding: '2px 6px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border)',
+                      backgroundColor: 'var(--panel-bg)',
+                      color: 'var(--text-secondary)',
+                      fontSize: '0.7rem'
+                    }}
+                    title="Filter Backlog by Product Group"
+                  >
+                    <option value="All">All Products</option>
+                    {configProductGroups.map(pg => (
+                      <option key={pg.id || pg.name} value={pg.name}>{pg.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={backlogPriorityFilter}
+                    onChange={(e) => setBacklogPriorityFilter(e.target.value)}
+                    style={{
+                      padding: '2px 6px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border)',
+                      backgroundColor: 'var(--panel-bg)',
+                      color: 'var(--text-secondary)',
+                      fontSize: '0.7rem'
+                    }}
+                    title="Filter Backlog by Priority"
+                  >
+                    <option value="All">All Priority</option>
+                    <option value="P0">P0</option>
+                    <option value="P1">P1</option>
+                    <option value="P2">P2</option>
+                    <option value="P3">P3</option>
+                    <option value="P4">P4</option>
+                  </select>
+                  <span
+                    style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      backgroundColor: 'var(--primary-glow)',
+                      color: 'var(--primary)'
+                    }}
+                  >
+                    {filteredBacklog.length}
+                  </span>
+                </div>
               </div>
-            );
-          })}
-        </div>
+
+              {/* Bulk Schedule Action Bar */}
+              {canUserEdit && selectedBacklogKeys.length > 0 && (
+                <div
+                  style={{
+                    padding: '0.5rem 0.75rem',
+                    borderBottom: '1px solid var(--border-light)',
+                    backgroundColor: 'var(--primary-glow)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    flexWrap: 'wrap',
+                    flexShrink: 0
+                  }}
+                >
+                  <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary)' }}>
+                    {selectedBacklogKeys.length} selected
+                  </span>
+                  <select
+                    value={bulkStage}
+                    onChange={(e) => setBulkStage(e.target.value as StageField)}
+                    style={{
+                      padding: '2px 6px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border)',
+                      backgroundColor: 'var(--panel-bg)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.72rem'
+                    }}
+                  >
+                    <option value="productDeadline">Specs</option>
+                    <option value="uiux">UI/UX</option>
+                    <option value="review">Review</option>
+                    <option value="deadline">Dev</option>
+                    <option value="finalRelease">Release</option>
+                    <option value="committedDate">Committed</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={bulkDate || getDefaultDateForSelectedMonth()}
+                    onChange={(e) => setBulkDate(e.target.value)}
+                    style={{
+                      padding: '2px 6px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border)',
+                      backgroundColor: 'var(--panel-bg)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.72rem'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '3px 9px', fontSize: '0.7rem' }}
+                    onClick={handleBulkSchedule}
+                  >
+                    Schedule Selected
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ padding: '3px 8px', fontSize: '0.7rem' }}
+                    onClick={() => setSelectedBacklogKeys([])}
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              {/* Source Tabs Filter */}
+              <div
+                style={{
+                  display: 'flex',
+                  gap: '0.35rem',
+                  padding: '0.55rem 0.75rem',
+                  borderBottom: '1px solid var(--border-light)',
+                  overflowX: 'auto',
+                  flexWrap: 'wrap',
+                  flexShrink: 0,
+                  backgroundColor: 'var(--panel-bg)'
+                }}
+              >
+                {visibleBacklogTabs.map(tab => {
+                  const isActive = backlogTab === tab;
+                  const count = backlogTabCounts[tab] || 0;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setBacklogTab(tab)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        fontSize: '0.7rem',
+                        fontWeight: 650,
+                        cursor: 'pointer',
+                        border: isActive ? '1px solid var(--primary)' : '1px solid var(--border)',
+                        backgroundColor: isActive ? 'var(--primary)' : 'var(--background-alt)',
+                        color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                        whiteSpace: 'nowrap',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      <span>{tab}</span>
+                      <span style={{ opacity: isActive ? 0.9 : 0.7, fontSize: '0.65rem' }}>({count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Backlog Items Table */}
+              <div
+                className="table-responsive"
+                style={{
+                  flex: 1,
+                  overflowY: 'auto',
+                  overflowX: 'hidden',
+                  minHeight: 0
+                }}
+              >
+                {filteredBacklog.length === 0 ? (
+                  <div style={{
+                    textAlign: 'center',
+                    padding: '2rem 1rem',
+                    margin: '0.75rem',
+                    color: 'var(--text-muted)',
+                    fontSize: '0.8rem',
+                    border: '1px dashed var(--border)',
+                    borderRadius: '8px'
+                  }}>
+                    No unscheduled backlog tasks in {backlogTab}.
+                  </div>
+                ) : (
+                  <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
+                    <thead>
+                      <tr>
+                        {canUserEdit && <th style={{ width: '28px', padding: '6px 4px' }}></th>}
+                        <th style={{ textAlign: 'left', padding: '6px 6px', width: '50%' }}>Task</th>
+                        <th style={{ textAlign: 'left', padding: '6px 4px', width: '24%' }}>Source</th>
+                        <th style={{ textAlign: 'left', padding: '6px 4px', width: '22%' }}>POC</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredBacklog.map(rec => {
+                        const clr = sourceColors[rec.source] || { bg: 'var(--background-alt)', color: 'var(--text-secondary)' };
+                        const unreadCount = getUnreadCount(rec.id);
+                        const backlogKey = `${rec.table}:${rec.id}`;
+                        const isChecked = selectedBacklogKeys.includes(backlogKey);
+
+                        return (
+                          <React.Fragment key={backlogKey}>
+                            <tr
+                              draggable={canUserEdit}
+                              onDragStart={(e) => handleBacklogDragStart(e, rec)}
+                              onClick={() => openPreviewForFeature(rec.title, rec.rawItem)}
+                              style={{ cursor: 'pointer' }}
+                            >
+                              {canUserEdit && (
+                                <td style={{ padding: '7px 8px' }} onClick={(e) => e.stopPropagation()}>
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleBacklogSelect(backlogKey)}
+                                    style={{ cursor: 'pointer' }}
+                                  />
+                                </td>
+                              )}
+                              <td style={{ padding: '7px 8px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'hidden' }} title={rec.title}>
+                                <div style={{ whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.35 }}>
+                                  {rec.title}
+                                </div>
+                                {(rec.product || rec.raisedByTarunSir || unreadCount > 0) && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
+                                    {rec.product && (
+                                      <span style={{
+                                        fontSize: '0.62rem',
+                                        color: 'var(--text-secondary)',
+                                        backgroundColor: 'var(--background-alt)',
+                                        border: '1px solid var(--border)',
+                                        borderRadius: '4px',
+                                        padding: '1px 5px',
+                                        fontWeight: 600
+                                      }}>
+                                        {rec.product}
+                                      </span>
+                                    )}
+                                    {rec.raisedByTarunSir && (
+                                      <span className="badge-super-priority" style={{ fontSize: '0.6rem', padding: '1px 5px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
+                                        <Sparkles size={8} /> Super Priority
+                                      </span>
+                                    )}
+                                    {unreadCount > 0 && (
+                                      <span
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '3px',
+                                          backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
+                                          border: '1px solid rgba(239, 68, 68, 0.3)',
+                                          color: 'var(--danger, #ef4444)',
+                                          fontSize: '0.625rem',
+                                          fontWeight: 800,
+                                          padding: '1px 5px',
+                                          borderRadius: '6px',
+                                          lineHeight: 1
+                                        }}
+                                      >
+                                        <MessageSquare size={9} fill="var(--danger, #ef4444)" />
+                                        {unreadCount}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td style={{ padding: '7px 6px', overflow: 'hidden' }}>
+                                <span style={{
+                                  background: clr.bg,
+                                  color: clr.color,
+                                  border: `1px solid ${clr.color}44`,
+                                  borderRadius: '10px',
+                                  padding: '1px 6px',
+                                  fontSize: '0.65rem',
+                                  fontWeight: 700,
+                                  whiteSpace: 'nowrap',
+                                  display: 'inline-block',
+                                  maxWidth: '100%',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis'
+                                }} title={rec.source}>
+                                  {rec.source}
+                                </span>
+                              </td>
+                              <td style={{ padding: '7px 8px', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
+                                {canUserEdit ? (
+                                  <select
+                                    value={rec.poc || ''}
+                                    onChange={(e) => updateRecordFields(rec.table, rec.id, { poc: e.target.value })}
+                                    style={{
+                                      fontFamily: 'inherit',
+                                      fontSize: '0.72rem',
+                                      padding: '2px 4px',
+                                      borderRadius: '4px',
+                                      border: '1px solid var(--border)',
+                                      backgroundColor: 'var(--background)',
+                                      color: 'var(--text-secondary)',
+                                      width: '100%',
+                                      maxWidth: '105px',
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    <option value="">Unassigned</option>
+                                    {pocOptions.map(p => (
+                                      <option key={p} value={p}>{p}</option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  rec.poc || '—'
+                                )}
+                                {renderCuAssignee(rec.clickupAssignee || rec.rawItem?.clickupAssignee)}
+                              </td>
+                            </tr>
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </div>
+          </div>
         )}
       </TabContainer>
+
+      <WeeklyReportModal
+        isOpen={showWeeklyDocModal}
+        onClose={() => setShowWeeklyDocModal(false)}
+        productGroups={configProductGroups || []}
+        initialWeekStart={selectedWeek ? selectedWeek.startIso : undefined}
+        initialWeekEnd={selectedWeek ? (() => {
+          const d = new Date(selectedWeek.startIso);
+          d.setDate(d.getDate() + 4);
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        })() : undefined}
+      />
 
       {editingItem && (
         <PlanDetailModal

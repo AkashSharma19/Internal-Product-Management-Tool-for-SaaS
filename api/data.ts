@@ -2110,12 +2110,13 @@ export default async function handler(req: any, res: any) {
             }
           }
 
-          const [products, projects, plans, contentItems, dailyIssues] = await Promise.all([
+          const [products, projects, plans, contentItems, dailyIssues, studentMeetings] = await Promise.all([
             ProductItemModel.find({}).lean(),
             StudentProjectModel.find({}).lean(),
             PlanItemModel.find({ month: monthLabel }).lean(),
             ContentItemModel.find({}).lean(),
-            DailyIssueModel.find({}).lean()
+            DailyIssueModel.find({}).lean(),
+            StudentMeetingModel.find({}).lean()
           ]);
 
           const parseDateToYYYYMMDD = (dateStr: string | undefined): string => {
@@ -2170,30 +2171,75 @@ export default async function handler(req: any, res: any) {
             return y === targetYear && m === (targetMonth + 1);
           };
 
+          const isDoneStatus = (s: unknown) => {
+            const clean = String(s || '').trim().toLowerCase();
+            return ['completed', 'delivered', 'done', 'closed', 'released', 'cancelled', 'canceled', 'not feasible', 'removed'].includes(clean);
+          };
+
+          const hasNoMilestoneDates = (item: any) => !(
+            item.productDeadline ||
+            item.uiux ||
+            item.review ||
+            item.deadline ||
+            item.finalRelease ||
+            item.committedDate ||
+            item.completeInfoDate
+          );
+
+          const monthStart = new Date(targetYear, targetMonth, 1);
+          const rolloverWindowStart = new Date(monthStart);
+          rolloverWindowStart.setDate(rolloverWindowStart.getDate() - 14);
+          rolloverWindowStart.setHours(0, 0, 0, 0);
+
+          const isRecentRolloverDate = (dateStr: string | undefined): boolean => {
+            if (!dateStr) return false;
+            const iso = parseDateToYYYYMMDD(dateStr);
+            if (!iso) return false;
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return false;
+            return d >= rolloverWindowStart && d < monthStart;
+          };
+
+          const hasDateInSelectedMonth = (item: any) =>
+            dateInSelectedMonth(item.productDeadline) ||
+            dateInSelectedMonth(item.uiux) ||
+            dateInSelectedMonth(item.review) ||
+            dateInSelectedMonth(item.deadline) ||
+            dateInSelectedMonth(item.finalRelease) ||
+            dateInSelectedMonth(item.committedDate) ||
+            dateInSelectedMonth(item.completeInfoDate) ||
+            isRecentRolloverDate(item.productDeadline) ||
+            isRecentRolloverDate(item.uiux) ||
+            isRecentRolloverDate(item.review) ||
+            isRecentRolloverDate(item.deadline) ||
+            isRecentRolloverDate(item.finalRelease) ||
+            isRecentRolloverDate(item.committedDate) ||
+            isRecentRolloverDate(item.completeInfoDate);
+
           const filteredProducts = products.filter((item: any) => {
-            if (item.id.startsWith('prod-temp-')) return false;
-            if (item.status === 'Completed') return false;
-            return dateInSelectedMonth(item.productDeadline) || 
-                   dateInSelectedMonth(item.uiux) || 
-                   dateInSelectedMonth(item.deadline) || 
-                   dateInSelectedMonth(item.finalRelease);
+            if (String(item.id || '').startsWith('prod-temp-')) return false;
+            if (isDoneStatus(item.status) || item.finalReleaseCompleted) return false;
+            return hasDateInSelectedMonth(item) || hasNoMilestoneDates(item);
           });
 
           const filteredProjects = projects.filter((p: any) => {
-            if (p.status === 'Delivered' || p.status === 'Cancelled') return false;
-            return dateInSelectedMonth(p.productDeadline) || 
-                   dateInSelectedMonth(p.uiux) || 
-                   dateInSelectedMonth(p.deadline || p.completeInfoDate);
+            if (isDoneStatus(p.status) || p.finalReleaseCompleted) return false;
+            return hasDateInSelectedMonth(p) || hasNoMilestoneDates(p);
           });
 
           const filteredContent = contentItems.filter((item: any) => {
-            if (item.status === 'Completed' || item.status === 'Cancelled') return false;
-            return dateInSelectedMonth(item.deadline);
+            if (isDoneStatus(item.status) || item.finalReleaseCompleted) return false;
+            return hasDateInSelectedMonth(item) || hasNoMilestoneDates(item);
           });
 
           const filteredIssues = dailyIssues.filter((item: any) => {
-            if (item.status === 'Completed' || item.status === 'Closed' || item.status === 'Resolved') return false;
-            return dateInSelectedMonth(item.deadline);
+            if (isDoneStatus(item.status) || item.finalReleaseCompleted) return false;
+            return hasDateInSelectedMonth(item) || hasNoMilestoneDates(item);
+          });
+
+          const filteredMeetings = studentMeetings.filter((m: any) => {
+            if (isDoneStatus(m.status) || m.finalReleaseCompleted) return false;
+            return hasDateInSelectedMonth(m) || hasNoMilestoneDates(m);
           });
 
           return res.status(200).json({
@@ -2203,7 +2249,8 @@ export default async function handler(req: any, res: any) {
               products: filteredProducts,
               projects: filteredProjects,
               contentItems: filteredContent,
-              dailyIssues: filteredIssues
+              dailyIssues: filteredIssues,
+              studentMeetings: filteredMeetings
             }
           });
         }

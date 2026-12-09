@@ -1808,15 +1808,18 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (response.ok) {
         const resData = await response.json();
         if (resData.success && resData.data) {
-          const { plans, products, projects, contentItems, dailyIssues } = resData.data;
+          const { plans, products, projects, contentItems, dailyIssues, studentMeetings } = resData.data;
           setPlanItems(plans);
           setProductItems(products);
           setStudentProjects(projects);
           setContentItems(contentItems);
           setDailyIssues(dailyIssues);
+          if (studentMeetings !== undefined) {
+            setStudentMeetings(studentMeetings);
+          }
           
           // Clear loaded status for lists so they fetch full content if switched back
-          setLoadedTabs(prev => prev.filter(t => !['products', 'projects', 'contentItems', 'dailyIssues'].includes(t)));
+          setLoadedTabs(prev => prev.filter(t => !['products', 'projects', 'contentItems', 'dailyIssues', 'studentMeetings'].includes(t)));
           setSyncStatus('synced');
         }
       } else {

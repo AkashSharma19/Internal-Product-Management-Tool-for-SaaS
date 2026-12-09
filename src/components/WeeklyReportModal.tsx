@@ -5,6 +5,8 @@ interface WeeklyReportModalProps {
   isOpen: boolean;
   onClose: () => void;
   productGroups: Array<{ id?: string; name: string }>;
+  initialWeekStart?: string;
+  initialWeekEnd?: string;
 }
 
 interface ReportDeliverable {
@@ -85,10 +87,12 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
   isOpen,
   onClose,
   productGroups,
+  initialWeekStart,
+  initialWeekEnd,
 }) => {
   const defaults = getDefaultDates();
-  const [weekStart, setWeekStart] = useState(defaults.weekStart);
-  const [weekEnd, setWeekEnd] = useState(defaults.weekEnd);
+  const [weekStart, setWeekStart] = useState(initialWeekStart || defaults.weekStart);
+  const [weekEnd, setWeekEnd] = useState(initialWeekEnd || defaults.weekEnd);
   const [lastWeekStart, setLastWeekStart] = useState(defaults.lastWeekStart);
   const [lastWeekEnd, setLastWeekEnd] = useState(defaults.lastWeekEnd);
   const [productFilter, setProductFilter] = useState('All');
@@ -96,6 +100,22 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialWeekStart && initialWeekEnd) {
+      setWeekStart(initialWeekStart);
+      setWeekEnd(initialWeekEnd);
+      const startD = new Date(initialWeekStart);
+      if (!isNaN(startD.getTime())) {
+        const lMon = new Date(startD);
+        lMon.setDate(startD.getDate() - 7);
+        const lFri = new Date(lMon);
+        lFri.setDate(lMon.getDate() + 4);
+        setLastWeekStart(toInputDate(lMon));
+        setLastWeekEnd(toInputDate(lFri));
+      }
+    }
+  }, [isOpen, initialWeekStart, initialWeekEnd]);
 
   const loadReport = useCallback(async () => {
     setLoading(true);
