@@ -73,27 +73,27 @@ const PlanDetailModal: React.FC<PlanDetailModalProps> = ({ item, onClose, onUpda
           <div className="form-grid">
             <div className="form-group form-group-full">
               <label className="form-label">Task Description</label>
-              <textarea 
-                className="form-input" 
+              <textarea
+                className="form-input"
                 style={{ height: '70px', resize: 'vertical', fontFamily: 'inherit' }}
-                value={draft.task} 
-                onChange={(e) => setDraft({ ...draft, task: e.target.value })} 
+                value={draft.task}
+                onChange={(e) => setDraft({ ...draft, task: e.target.value })}
               />
             </div>
 
             <div className="form-group">
               <label className="form-label">Sprint Month</label>
-              <input 
-                type="text" 
-                className="form-input" 
-                value={draft.month} 
-                onChange={(e) => setDraft({ ...draft, month: e.target.value })} 
+              <input
+                type="text"
+                className="form-input"
+                value={draft.month}
+                onChange={(e) => setDraft({ ...draft, month: e.target.value })}
               />
             </div>
 
             <div className="form-group">
               <label className="form-label">Category</label>
-              <select 
+              <select
                 className="filter-select w-full"
                 style={{ height: '38px' }}
                 value={draft.category}
@@ -108,7 +108,7 @@ const PlanDetailModal: React.FC<PlanDetailModalProps> = ({ item, onClose, onUpda
 
             <div className="form-group">
               <label className="form-label">Status</label>
-              <select 
+              <select
                 className="filter-select w-full"
                 style={{ height: '38px' }}
                 value={draft.status}
@@ -124,11 +124,11 @@ const PlanDetailModal: React.FC<PlanDetailModalProps> = ({ item, onClose, onUpda
             </div>
 
             <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '1.8rem' }}>
-              <input 
-                type="checkbox" 
+              <input
+                type="checkbox"
                 id="task-completed-checkbox"
-                checked={!!draft.completed} 
-                onChange={(e) => setDraft({ ...draft, completed: e.target.checked })} 
+                checked={!!draft.completed}
+                onChange={(e) => setDraft({ ...draft, completed: e.target.checked })}
                 style={{ width: '18px', height: '18px', cursor: 'pointer' }}
               />
               <label htmlFor="task-completed-checkbox" className="form-label" style={{ margin: 0, cursor: 'pointer' }}>Mark as Completed</label>
@@ -136,22 +136,22 @@ const PlanDetailModal: React.FC<PlanDetailModalProps> = ({ item, onClose, onUpda
 
             <div className="form-group">
               <label className="form-label">Sprint Link / References</label>
-              <input 
-                type="text" 
-                className="form-input" 
-                value={draft.link} 
-                onChange={(e) => setDraft({ ...draft, link: e.target.value })} 
+              <input
+                type="text"
+                className="form-input"
+                value={draft.link}
+                onChange={(e) => setDraft({ ...draft, link: e.target.value })}
                 placeholder="e.g. ClickUp URL or documentation"
               />
             </div>
 
             <div className="form-group">
               <label className="form-label">ClickUp Status</label>
-              <input 
-                type="text" 
-                className="form-input" 
-                value={draft.clickupStatus || ''} 
-                onChange={(e) => setDraft({ ...draft, clickupStatus: e.target.value })} 
+              <input
+                type="text"
+                className="form-input"
+                value={draft.clickupStatus || ''}
+                onChange={(e) => setDraft({ ...draft, clickupStatus: e.target.value })}
                 placeholder="Syncs from ClickUp or manual input"
               />
             </div>
@@ -176,12 +176,11 @@ const PlanDetailModal: React.FC<PlanDetailModalProps> = ({ item, onClose, onUpda
             <div className="detail-group">
               <span className="detail-label">Sprint Status</span>
               <div>
-                <span className={`badge ${
-                  item.status === 'Done' ? 'status-done' :
+                <span className={`badge ${item.status === 'Done' ? 'status-done' :
                   item.status === 'released' ? 'status-released' :
-                  item.status === 'development' ? 'clickup-development' :
-                  item.status === 'closed' ? 'clickup-closed' : 'clickup-open'
-                }`}>
+                    item.status === 'development' ? 'clickup-development' :
+                      item.status === 'closed' ? 'clickup-closed' : 'clickup-open'
+                  }`}>
                   {item.status === 'open' ? 'Product' : item.status}
                 </span>
               </div>
@@ -319,7 +318,7 @@ export const PlanTable: React.FC = () => {
     if (!title) return null;
     const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
     const cleanName = clean(title);
-    
+
     let match = productItems.find(item => {
       const cleanFeature = clean(item.feature);
       return cleanName.includes(cleanFeature) || cleanFeature.includes(cleanName);
@@ -353,8 +352,8 @@ export const PlanTable: React.FC = () => {
   const manualMonths = Array.from(new Set(planItems.map(item => item.month)));
   const extraMonths = ['January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'].flatMap(m =>
-    ['2026', '2027'].map(y => `${m} ${y}`)
-  );
+      ['2026', '2027'].map(y => `${m} ${y}`)
+    );
   const allMonths = Array.from(new Set([...manualMonths, ...extraMonths]));
   allMonths.sort((a, b) => getMonthSortValue(a) - getMonthSortValue(b));
 
@@ -769,13 +768,13 @@ export const PlanTable: React.FC = () => {
     icon: React.ReactNode;
     accentColor: string;
   }> = [
-    { id: 'product', title: 'Specs', field: 'productDeadline', completedKey: 'productDeadlineCompleted', label: 'Specs', statuses: ['open'], icon: <Inbox size={14} style={{ color: 'var(--text-muted)' }} />, accentColor: '#6366f1' },
-    { id: 'design', title: 'UI/UX', field: 'uiux', completedKey: 'uiuxCompleted', label: 'UI/UX', statuses: ['in design'], icon: <Palette size={14} style={{ color: 'var(--primary)' }} />, accentColor: '#8b5cf6' },
-    { id: 'review', title: 'Review', field: 'review', completedKey: 'reviewCompleted', label: 'Review', statuses: [], icon: <Eye size={14} style={{ color: '#f59e0b' }} />, accentColor: '#f59e0b' },
-    { id: 'dev', title: 'Dev', field: 'deadline', completedKey: 'deadlineCompleted', label: 'Dev', statuses: ['development', 'testing', 'tested'], icon: <Code size={14} style={{ color: 'var(--info)' }} />, accentColor: '#0284c7' },
-    { id: 'release', title: 'Release', field: 'finalRelease', completedKey: 'finalReleaseCompleted', label: 'Release', statuses: ['released', 'closed', 'Done'], icon: <Rocket size={14} style={{ color: 'hsl(142,65%,38%)' }} />, accentColor: '#10b981' },
-    { id: 'committed', title: 'Committed', field: 'committedDate', completedKey: 'finalReleaseCompleted', label: 'Committed', statuses: [], icon: <Calendar size={14} style={{ color: '#ec4899' }} />, accentColor: '#ec4899' }
-  ];
+      { id: 'product', title: 'Specs', field: 'productDeadline', completedKey: 'productDeadlineCompleted', label: 'Specs', statuses: ['open'], icon: <Inbox size={14} style={{ color: 'var(--text-muted)' }} />, accentColor: '#6366f1' },
+      { id: 'design', title: 'UI/UX', field: 'uiux', completedKey: 'uiuxCompleted', label: 'UI/UX', statuses: ['in design'], icon: <Palette size={14} style={{ color: 'var(--primary)' }} />, accentColor: '#8b5cf6' },
+      { id: 'review', title: 'Review', field: 'review', completedKey: 'reviewCompleted', label: 'Review', statuses: [], icon: <Eye size={14} style={{ color: '#f59e0b' }} />, accentColor: '#f59e0b' },
+      { id: 'dev', title: 'Dev', field: 'deadline', completedKey: 'deadlineCompleted', label: 'Dev', statuses: ['development', 'testing', 'tested'], icon: <Code size={14} style={{ color: 'var(--info)' }} />, accentColor: '#0284c7' },
+      { id: 'release', title: 'Release', field: 'finalRelease', completedKey: 'finalReleaseCompleted', label: 'Release', statuses: ['released', 'closed', 'Done'], icon: <Rocket size={14} style={{ color: 'hsl(142,65%,38%)' }} />, accentColor: '#10b981' },
+      { id: 'committed', title: 'Committed', field: 'committedDate', completedKey: 'finalReleaseCompleted', label: 'Committed', statuses: [], icon: <Calendar size={14} style={{ color: '#ec4899' }} />, accentColor: '#ec4899' }
+    ];
   const rolloverItems: Array<{
     key: string;
     rec: NormalizedRecord;
@@ -901,36 +900,64 @@ export const PlanTable: React.FC = () => {
     return matchesSearch && matchesSuperPriority && matchesSelectedCuAssignee(r.rec.clickupAssignee || r.rec.rawItem?.clickupAssignee);
   });
 
-  // ── Right Panel: Unscheduled Backlog (not released & no date added) ────────
+  const hasPendingMilestone = (rec: NormalizedRecord): boolean => Boolean(
+    (rec.productDeadline && !rec.productDeadlineCompleted) ||
+    (rec.uiux && !rec.uiuxCompleted) ||
+    (rec.review && !rec.reviewCompleted) ||
+    (rec.deadline && !rec.deadlineCompleted) ||
+    (rec.finalRelease && !rec.finalReleaseCompleted) ||
+    (rec.committedDate && !rec.rawItem?.committedDateCompleted)
+  );
+
+  const getLastCompletedStageLabel = (rec: NormalizedRecord): string | null => {
+    if (rec.committedDate && rec.rawItem?.committedDateCompleted) return 'Committed Done';
+    if (rec.finalRelease && rec.finalReleaseCompleted) return 'Release Done';
+    if (rec.deadline && rec.deadlineCompleted) return 'Dev Done';
+    if (rec.review && rec.reviewCompleted) return 'Review Done';
+    if (rec.uiux && rec.uiuxCompleted) return 'UI/UX Done';
+    if (rec.productDeadline && rec.productDeadlineCompleted) return 'Specs Done';
+    return null;
+  };
+
+  // ── Right Panel: Unscheduled Backlog (not released & no pending stage) ──
   const backlogRecords = useMemo(() => {
-    return normalizedRecords.filter(rec => {
-      if (!rec.title || !rec.title.trim()) return false;
-      if (isReleasedOrDone(rec.status, rec.finalReleaseCompleted)) return false;
-      const hasAnyDate = Boolean(
-        rec.productDeadline ||
-        rec.uiux ||
-        rec.review ||
-        rec.deadline ||
-        rec.finalRelease ||
-        rec.committedDate
-      );
-      if (hasAnyDate) return false;
-      if (searchQuery.trim() && !rec.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-      if (filterSuperPriorityOnly && !rec.raisedByTarunSir) return false;
-      return true;
-    });
+    return normalizedRecords
+      .filter(rec => {
+        if (!rec.title || !rec.title.trim()) return false;
+        if (isReleasedOrDone(rec.status, rec.finalReleaseCompleted)) return false;
+        const hasAnyDate = Boolean(
+          rec.productDeadline ||
+          rec.uiux ||
+          rec.review ||
+          rec.deadline ||
+          rec.finalRelease ||
+          rec.committedDate
+        );
+        if (hasAnyDate && hasPendingMilestone(rec)) return false;
+        if (searchQuery.trim() && !rec.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+        if (filterSuperPriorityOnly && !rec.raisedByTarunSir) return false;
+        return true;
+      })
+      .sort((a, b) => (getLastCompletedStageLabel(b) ? 1 : 0) - (getLastCompletedStageLabel(a) ? 1 : 0));
   }, [normalizedRecords, searchQuery, filterSuperPriorityOnly]);
 
   const backlogTabCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: backlogRecords.length };
+    const counts: Record<string, number> = {
+      All: backlogRecords.length,
+      'Needs Next Stage': 0
+    };
     backlogRecords.forEach(r => {
+      if (getLastCompletedStageLabel(r)) {
+        counts['Needs Next Stage'] = (counts['Needs Next Stage'] || 0) + 1;
+      }
       counts[r.source] = (counts[r.source] || 0) + 1;
     });
     return counts;
   }, [backlogRecords]);
 
-  const orderedBacklogTabs: Array<'All' | SourceTabName> = [
+  const orderedBacklogTabs: Array<'All' | 'Needs Next Stage' | SourceTabName> = [
     'All',
+    'Needs Next Stage',
     'Priority Requests',
     'Tarun Sir Meetings',
     'Student Meetings',
@@ -948,7 +975,9 @@ export const PlanTable: React.FC = () => {
 
   const filteredBacklog = backlogTab === 'All'
     ? backlogRecords
-    : backlogRecords.filter(r => r.source === backlogTab);
+    : backlogTab === 'Needs Next Stage'
+      ? backlogRecords.filter(r => Boolean(getLastCompletedStageLabel(r)))
+      : backlogRecords.filter(r => r.source === backlogTab);
 
   // Schedule a backlog record into a stage
   const assignStageDate = (rec: NormalizedRecord, field: StageField, dateValue: string) => {
@@ -1010,15 +1039,15 @@ export const PlanTable: React.FC = () => {
   };
 
   const sourceColors: Record<string, { bg: string; color: string }> = {
-    'Priority Requests':  { bg: 'hsla(245,80%,60%,0.12)', color: 'hsl(245,70%,50%)' },
-    'Tarun Sir Meetings': { bg: 'hsla(0,72%,50%,0.12)',   color: 'hsl(0,72%,45%)' },
-    'Student Meetings':   { bg: 'hsla(142,70%,45%,0.12)', color: 'hsl(142,65%,32%)' },
-    'Admin Meetings':     { bg: 'hsla(342,80%,55%,0.12)', color: 'hsl(342,70%,45%)' },
+    'Priority Requests': { bg: 'hsla(245,80%,60%,0.12)', color: 'hsl(245,70%,50%)' },
+    'Tarun Sir Meetings': { bg: 'hsla(0,72%,50%,0.12)', color: 'hsl(0,72%,45%)' },
+    'Student Meetings': { bg: 'hsla(142,70%,45%,0.12)', color: 'hsl(142,65%,32%)' },
+    'Admin Meetings': { bg: 'hsla(342,80%,55%,0.12)', color: 'hsl(342,70%,45%)' },
     'Requested Features': { bg: 'hsla(325,80%,60%,0.12)', color: 'hsl(325,70%,50%)' },
-    'Student Projects':   { bg: 'hsla(199,80%,50%,0.12)', color: 'hsl(199,80%,38%)' },
-    'Content Pipeline':   { bg: 'hsla(38,90%,50%,0.12)',  color: 'hsl(38,85%,38%)' },
-    'Product Breakdown':  { bg: 'hsla(271,80%,60%,0.12)', color: 'hsl(271,70%,50%)' },
-    'Daily Issues':       { bg: 'hsla(20,85%,55%,0.12)',  color: 'hsl(20,80%,42%)' }
+    'Student Projects': { bg: 'hsla(199,80%,50%,0.12)', color: 'hsl(199,80%,38%)' },
+    'Content Pipeline': { bg: 'hsla(38,90%,50%,0.12)', color: 'hsl(38,85%,38%)' },
+    'Product Breakdown': { bg: 'hsla(271,80%,60%,0.12)', color: 'hsl(271,70%,50%)' },
+    'Daily Issues': { bg: 'hsla(20,85%,55%,0.12)', color: 'hsl(20,80%,42%)' }
   };
 
   const getUnreadCount = (baseId?: string) => {
@@ -1040,29 +1069,29 @@ export const PlanTable: React.FC = () => {
         filterComponent={
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <div className="calendar-nav-buttons" style={{ height: '32px' }}>
-              <button 
+              <button
                 type="button"
-                className="calendar-nav-btn" 
-                onClick={handlePrevMonth} 
+                className="calendar-nav-btn"
+                onClick={handlePrevMonth}
                 disabled={currentIndex <= 0}
                 style={{ height: '100%', minWidth: '30px', opacity: currentIndex <= 0 ? 0.5 : 1, cursor: currentIndex <= 0 ? 'not-allowed' : 'pointer' }}
                 title="Previous Month"
               >
                 <ChevronLeft size={15} />
               </button>
-              <button 
+              <button
                 type="button"
-                className="calendar-nav-btn" 
+                className="calendar-nav-btn"
                 onClick={handleToday}
                 style={{ height: '100%', minWidth: '120px', textAlign: 'center' }}
                 title="Jump to Current Month"
               >
                 {selectedMonth}
               </button>
-              <button 
+              <button
                 type="button"
-                className="calendar-nav-btn" 
-                onClick={handleNextMonth} 
+                className="calendar-nav-btn"
+                onClick={handleNextMonth}
                 disabled={currentIndex >= allMonths.length - 1}
                 style={{ height: '100%', minWidth: '30px', opacity: currentIndex >= allMonths.length - 1 ? 0.5 : 1, cursor: currentIndex >= allMonths.length - 1 ? 'not-allowed' : 'pointer' }}
                 title="Next Month"
@@ -1165,11 +1194,11 @@ export const PlanTable: React.FC = () => {
               );
             })()}
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-              <input 
-                type="checkbox" 
+              <input
+                type="checkbox"
                 className="form-checkbox"
-                checked={filterSuperPriorityOnly} 
-                onChange={(e) => setFilterSuperPriorityOnly(e.target.checked)} 
+                checked={filterSuperPriorityOnly}
+                onChange={(e) => setFilterSuperPriorityOnly(e.target.checked)}
                 style={{ cursor: 'pointer' }}
               />
               Super Priority Only
@@ -1227,641 +1256,669 @@ export const PlanTable: React.FC = () => {
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 0, height: '100%', minHeight: 0 }}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 0.85fr)',
-              gap: 0,
-              flex: 1,
-              minHeight: 0,
-              alignItems: 'stretch',
-              borderTop: '1px solid var(--border)'
-            }}
-          >
-            {/* LEFT PANEL: Rollover + Stage Accordions */}
             <div
               style={{
-                display: 'flex',
-                flexDirection: 'column',
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 0.85fr)',
                 gap: 0,
-                overflowY: 'auto',
-                paddingRight: 0,
-                borderRight: '1px solid var(--border)',
-                minHeight: 0
+                flex: 1,
+                minHeight: 0,
+                alignItems: 'stretch',
+                borderTop: '1px solid var(--border)'
               }}
             >
-              {/* Carry-Over / Rollover Queue (Incomplete from Last Week) */}
-              {filteredRollover.length > 0 && (
-                <div
-                  style={{
-                    backgroundColor: 'var(--panel-bg)',
-                    border: 'none',
-                    borderBottom: '1px solid var(--border)',
-                    borderLeft: '3px solid #f59e0b',
-                    borderRadius: 0,
-                    overflow: 'hidden',
-                    flexShrink: 0
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setShowRollover(!showRollover)}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '0.55rem 0.85rem',
-                      backgroundColor: 'var(--background-alt)',
-                      border: 'none',
-                      borderBottom: showRollover ? '1px solid var(--border)' : 'none',
-                      cursor: 'pointer',
-                      color: '#b45309'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', fontWeight: 700 }}>
-                      <RotateCcw size={14} />
-                      <span>Incomplete from Last Week (Rollover)</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 7px', borderRadius: '999px', backgroundColor: 'rgba(245, 158, 11, 0.2)' }}>
-                        {filteredRollover.length}
-                      </span>
-                      {showRollover ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                    </div>
-                  </button>
-                  {showRollover && (
-                    <div className="table-responsive" style={{ overflowX: 'auto' }}>
-                      <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
-                        <thead>
-                          <tr>
-                            <th style={{ textAlign: 'left', padding: '6px 8px', width: '50%' }}>Task</th>
-                            <th style={{ textAlign: 'left', padding: '6px 6px', width: '12%' }}>Stage</th>
-                            <th style={{ textAlign: 'left', padding: '6px 6px', width: '19%' }}>Target Date</th>
-                            <th style={{ textAlign: 'left', padding: '6px 6px', width: '19%' }}>POC</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredRollover.map(item => (
-                            <tr
-                              key={item.key}
-                              onClick={() => openPreviewForFeature(item.rec.title, item.rec.rawItem)}
-                              style={{ cursor: 'pointer' }}
-                            >
-                              <td style={{ padding: '6px 10px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }} title={item.rec.title}>
-                                <span style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: 1.35 }}>
-                                  {item.rec.title}
-                                </span>
-                              </td>
-                              <td style={{ padding: '6px 8px', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{item.stageLabel}</td>
-                              <td style={{ padding: '6px 8px', color: '#b45309', fontWeight: 600, whiteSpace: 'nowrap' }}>{formatDateToUserPattern(item.date)}</td>
-                              <td style={{ padding: '6px 8px', color: 'var(--text-muted)', overflow: 'hidden' }}>
-                                <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.rec.poc || '—'}</div>
-                                {renderCuAssignee(item.rec.clickupAssignee || item.rec.rawItem?.clickupAssignee)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {stageDefinitions.map(stage => {
-                const manualColItems = filteredPlan.filter(item => stage.statuses.includes(item.status));
-                const autoColItems = filteredAuto.filter(a => a.column === stage.id);
-
-                const combinedItems = [
-                  ...autoColItems.map(a => ({
-                    type: 'auto' as const,
-                    id: a.id,
-                    isCompleted: a.isCompleted,
-                    data: a
-                  })),
-                  ...manualColItems.map(item => ({
-                    type: 'manual' as const,
-                    id: item.id,
-                    isCompleted: !!item.completed,
-                    data: item
-                  }))
-                ];
-
-                combinedItems.sort((a, b) => (a.isCompleted ? 1 : 0) - (b.isCompleted ? 1 : 0));
-
-                const totalCount = combinedItems.length;
-                const completedCount = combinedItems.filter(item => item.isCompleted).length;
-                const isExpanded = !!expandedStages[stage.id];
-                const isDragTarget = draggedOverColumn === stage.id;
-
-                return (
+              {/* LEFT PANEL: Rollover + Stage Accordions */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 0,
+                  overflowY: 'auto',
+                  paddingRight: 0,
+                  borderRight: '1px solid var(--border)',
+                  minHeight: 0
+                }}
+              >
+                {/* Carry-Over / Rollover Queue (Incomplete from Last Week) */}
+                {filteredRollover.length > 0 && (
                   <div
-                    key={stage.id}
-                    onDragOver={(e) => handleDragOver(e, stage.id)}
-                    onDragLeave={handleDragLeave}
-                    onDrop={(e) => handleDrop(e, stage.id)}
                     style={{
                       backgroundColor: 'var(--panel-bg)',
-                      border: isDragTarget ? `2px dashed ${stage.accentColor}` : 'none',
+                      border: 'none',
                       borderBottom: '1px solid var(--border)',
+                      borderLeft: '3px solid #f59e0b',
                       borderRadius: 0,
                       overflow: 'hidden',
-                      flexShrink: 0,
-                      transition: 'border-color 0.15s ease'
+                      flexShrink: 0
                     }}
                   >
                     <button
                       type="button"
-                      onClick={() => toggleStage(stage.id)}
+                      onClick={() => setShowRollover(!showRollover)}
                       style={{
                         width: '100%',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        padding: '0.65rem 0.9rem',
+                        padding: '0.55rem 0.85rem',
                         backgroundColor: 'var(--background-alt)',
                         border: 'none',
-                        borderBottom: isExpanded ? '1px solid var(--border-light)' : 'none',
+                        borderBottom: showRollover ? '1px solid var(--border)' : 'none',
                         cursor: 'pointer',
-                        color: 'var(--text-primary)'
+                        color: '#b45309'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        {stage.icon}
-                        <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>{stage.title}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', fontWeight: 700 }}>
+                        <RotateCcw size={14} />
+                        <span>Incomplete from Last Week (Rollover)</span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <span
-                          style={{
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            backgroundColor: totalCount > 0 ? `${stage.accentColor}18` : 'var(--panel-bg)',
-                            color: totalCount > 0 ? stage.accentColor : 'var(--text-muted)',
-                            border: `1px solid ${totalCount > 0 ? `${stage.accentColor}35` : 'var(--border)'}`
-                          }}
-                        >
-                          {completedCount}/{totalCount}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 7px', borderRadius: '999px', backgroundColor: 'rgba(245, 158, 11, 0.2)' }}>
+                          {filteredRollover.length}
                         </span>
-                        {isExpanded ? <ChevronUp size={15} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={15} style={{ color: 'var(--text-muted)' }} />}
+                        {showRollover ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                       </div>
                     </button>
-
-                    {isExpanded && (
-                      <div className="table-responsive" style={{ overflowX: 'hidden' }}>
-                        {totalCount === 0 ? (
-                          <div style={{
-                            textAlign: 'center', padding: '0.85rem 0.5rem',
-                            color: 'var(--text-muted)', fontSize: '0.75rem'
-                          }}>
-                            No {stage.title} tasks for {selectedWeek ? selectedWeek.shortLabel : selectedMonth}
-                          </div>
-                        ) : (
-                          <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
-                            <thead>
-                              <tr>
-                                <th style={{ textAlign: 'left', padding: '6px 6px', width: '50%' }}>Task</th>
-                                <th style={{ textAlign: 'left', padding: '6px 4px', width: '14%' }}>Source</th>
-                                <th style={{ textAlign: 'left', padding: '6px 4px', width: '12%' }}>ClickUp</th>
-                                <th style={{ textAlign: 'left', padding: '6px 4px', width: '11%' }}>Date</th>
-                                <th style={{ textAlign: 'left', padding: '6px 4px', width: '13%' }}>POC</th>
+                    {showRollover && (
+                      <div className="table-responsive" style={{ overflowX: 'auto' }}>
+                        <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
+                          <thead>
+                            <tr>
+                              <th style={{ textAlign: 'left', padding: '6px 8px', width: '50%' }}>Task</th>
+                              <th style={{ textAlign: 'left', padding: '6px 6px', width: '12%' }}>Stage</th>
+                              <th style={{ textAlign: 'left', padding: '6px 6px', width: '19%' }}>Target Date</th>
+                              <th style={{ textAlign: 'left', padding: '6px 6px', width: '19%' }}>POC</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredRollover.map(item => (
+                              <tr
+                                key={item.key}
+                                onClick={() => openPreviewForFeature(item.rec.title, item.rec.rawItem)}
+                                style={{ cursor: 'pointer' }}
+                              >
+                                <td style={{ padding: '6px 10px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }} title={item.rec.title}>
+                                  <span style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: 1.35 }}>
+                                    {item.rec.title}
+                                  </span>
+                                </td>
+                                <td style={{ padding: '6px 8px', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{item.stageLabel}</td>
+                                <td style={{ padding: '6px 8px', color: '#b45309', fontWeight: 600, whiteSpace: 'nowrap' }}>{formatDateToUserPattern(item.date)}</td>
+                                <td style={{ padding: '6px 8px', color: 'var(--text-muted)', overflow: 'hidden' }}>
+                                  <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.rec.poc || '—'}</div>
+                                  {renderCuAssignee(item.rec.clickupAssignee || item.rec.rawItem?.clickupAssignee)}
+                                </td>
                               </tr>
-                            </thead>
-                            <tbody>
-                              {combinedItems.map(item => {
-                                if (item.type === 'auto') {
-                                  const a = item.data;
-                                  const clr = sourceColors[a.source] || { bg: 'var(--panel-bg)', color: 'var(--text-secondary)' };
-                                  const isCompleted = item.isCompleted;
-                                  const matchedProduct = a.rawItem?.id ? null : findMatchingProductItem(a.title);
-                                  const baseId = a.rawItem?.id || matchedProduct?.id;
-                                  const unreadCount = getUnreadCount(baseId);
-                                  const clickupStatus = a.rawItem?.clickupStatus || matchedProduct?.clickupStatus;
-                                  const clickupAssignee = a.clickupAssignee || a.rawItem?.clickupAssignee || matchedProduct?.clickupAssignee;
-                                  const dynamicStyle = getDateSpanStyle(a.date, isCompleted);
-                                  const hasHighlight = Object.keys(dynamicStyle).length > 0;
-
-                                  return (
-                                    <tr
-                                      key={a.id}
-                                      style={{
-                                        cursor: 'pointer',
-                                        opacity: isCompleted ? 0.65 : 1
-                                      }}
-                                      onClick={() => {
-                                        if (a.rawItem) {
-                                          openPreviewForFeature(a.title || a.rawItem.feature || a.rawItem.module, {
-                                            ...a.rawItem,
-                                            status: (a.status || a.rawItem.status) as any,
-                                            priority: (a.priority || a.rawItem.priority) as any,
-                                            poc: a.poc || a.rawItem.poc,
-                                          });
-                                        } else {
-                                          openPreviewForFeature(a.title, {
-                                            status: a.status as any,
-                                            priority: a.priority as any,
-                                            poc: a.poc,
-                                          });
-                                        }
-                                      }}
-                                    >
-                                      <td style={{ padding: '6px 6px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'hidden' }} title={a.title}>
-                                        <div style={{ whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.35 }}>
-                                          {a.title}
-                                        </div>
-                                        {((a.rawItem?.raisedByTarunSir || matchedProduct?.raisedByTarunSir) || unreadCount > 0) && (
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
-                                            {(a.rawItem?.raisedByTarunSir || matchedProduct?.raisedByTarunSir) && (
-                                              <span className="badge-super-priority" style={{ fontSize: '0.6rem', padding: '1px 5px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
-                                                <Sparkles size={8} /> Super Priority
-                                              </span>
-                                            )}
-                                            {unreadCount > 0 && (
-                                              <span
-                                                style={{
-                                                  display: 'inline-flex',
-                                                  alignItems: 'center',
-                                                  gap: '3px',
-                                                  backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
-                                                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                                                  color: 'var(--danger, #ef4444)',
-                                                  fontSize: '0.625rem',
-                                                  fontWeight: 800,
-                                                  padding: '1px 5px',
-                                                  borderRadius: '6px',
-                                                  lineHeight: 1
-                                                }}
-                                                title={`${unreadCount} unread comments`}
-                                              >
-                                                <MessageSquare size={9} fill="var(--danger, #ef4444)" />
-                                                {unreadCount}
-                                              </span>
-                                            )}
-                                          </div>
-                                        )}
-                                      </td>
-                                      <td style={{ padding: '6px 4px', overflow: 'hidden' }}>
-                                        <span style={{
-                                          background: clr.bg, color: clr.color,
-                                          border: `1px solid ${clr.color}44`,
-                                          borderRadius: '10px', padding: '1px 6px',
-                                          fontSize: '0.64rem', fontWeight: 700, whiteSpace: 'nowrap',
-                                          display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis'
-                                        }} title={a.source}>{a.source}</span>
-                                      </td>
-                                      <td style={{ padding: '6px 4px', overflow: 'hidden' }}>
-                                        {clickupStatus ? (
-                                          <span style={{
-                                            ...getClickupBadgeStyle(clickupStatus),
-                                            fontSize: '0.6rem',
-                                            padding: '1.5px 5px',
-                                            borderRadius: '4px',
-                                            textTransform: 'uppercase',
-                                            fontWeight: 750,
-                                            whiteSpace: 'nowrap',
-                                            display: 'inline-block',
-                                            maxWidth: '100%',
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis'
-                                          }} title={clickupStatus}>
-                                            {clickupStatus}
-                                          </span>
-                                        ) : '—'}
-                                      </td>
-                                      <td style={{ padding: '6px 4px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
-                                        <span style={{
-                                          background: hasHighlight ? dynamicStyle.backgroundColor : 'transparent',
-                                          color: hasHighlight ? dynamicStyle.color : 'var(--text-secondary)',
-                                          borderRadius: '6px',
-                                          padding: hasHighlight ? '1px 5px' : '0',
-                                          fontSize: '0.7rem',
-                                          fontWeight: 600
-                                        }}>
-                                          {(() => {
-                                            const iso = parseDateToYYYYMMDD(a.date);
-                                            if (!iso) return formatDateToUserPattern(a.date);
-                                            const [y, m, d] = iso.split('-').map(Number);
-                                            const mos = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-                                            return d && m && y ? `${d} ${mos[m - 1]} ${y}` : formatDateToUserPattern(a.date);
-                                          })()}
-                                        </span>
-                                      </td>
-                                      <td style={{ padding: '6px 4px', color: 'var(--text-muted)', overflow: 'hidden' }}>
-                                        <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.poc || '—'}</div>
-                                        {renderCuAssignee(clickupAssignee)}
-                                      </td>
-                                    </tr>
-                                  );
-                                } else {
-                                  const manualItem = item.data;
-                                  const isCompleted = item.isCompleted;
-                                  const matchedProduct = findMatchingProductItem(manualItem.task);
-                                  const clickupStatus = manualItem.clickupStatus || matchedProduct?.clickupStatus;
-
-                                  return (
-                                    <tr
-                                      key={manualItem.id}
-                                      draggable={canUserEdit}
-                                      onDragStart={(e) => handleDragStart(e, manualItem.id)}
-                                      onClick={() => openPreviewForFeature(manualItem.task, { status: manualItem.status as any, clickupStatus: manualItem.status, taskLink: manualItem.link })}
-                                      style={{ cursor: 'pointer', opacity: isCompleted ? 0.65 : 1 }}
-                                    >
-                                      <td style={{ padding: '7px 10px', fontWeight: 600 }}>{manualItem.task}</td>
-                                      <td style={{ padding: '7px 8px' }}>
-                                        <span className={`kanban-badge-category ${manualItem.category.toLowerCase().replace('/', '')}`}>
-                                          {manualItem.category}
-                                        </span>
-                                      </td>
-                                      <td style={{ padding: '7px 8px' }}>
-                                        {clickupStatus ? (
-                                          <span style={{
-                                            ...getClickupBadgeStyle(clickupStatus),
-                                            fontSize: '0.62rem',
-                                            padding: '1.5px 6px',
-                                            borderRadius: '4px',
-                                            textTransform: 'uppercase',
-                                            fontWeight: 750
-                                          }}>
-                                            {clickupStatus}
-                                          </span>
-                                        ) : '—'}
-                                      </td>
-                                      <td style={{ padding: '7px 8px', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{manualItem.month}</td>
-                                      <td style={{ padding: '7px 8px' }} onClick={(e) => e.stopPropagation()}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                          {canUserEdit && (
-                                            <button
-                                              onClick={() => updatePlanItem(manualItem.id, { completed: !manualItem.completed })}
-                                              style={{ background: 'none', border: 'none', cursor: 'pointer', color: isCompleted ? 'var(--success)' : 'var(--text-muted)', padding: '2px' }}
-                                              title={isCompleted ? 'Mark Active' : 'Mark Completed'}
-                                            >
-                                              <CheckCircle size={12} />
-                                            </button>
-                                          )}
-                                          {manualItem.link && (
-                                            <a href={manualItem.link} target="_blank" rel="noreferrer" className="clickup-action-link" style={{ padding: '2px' }}>
-                                              <ExternalLink size={12} />
-                                            </a>
-                                          )}
-                                          {canUserEdit && (
-                                            <button
-                                              onClick={async () => {
-                                                if (await confirm('Are you sure you want to delete this sprint task?', 'Delete Sprint Task')) {
-                                                  deletePlanItem(manualItem.id);
-                                                }
-                                              }}
-                                              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', padding: '2px' }}
-                                              title="Delete Task"
-                                            >
-                                              <Trash2 size={12} />
-                                            </button>
-                                          )}
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  );
-                                }
-                              })}
-                            </tbody>
-                          </table>
-                        )}
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
+                )}
 
-            {/* RIGHT PANEL: Unscheduled Backlog (Not Released & No Date Added) */}
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                backgroundColor: 'var(--panel-bg)',
-                border: 'none',
-                borderRadius: 0,
-                overflow: 'hidden',
-                minHeight: 0
-              }}
-            >
-              {/* Backlog Header */}
-              <div
-                style={{
-                  padding: '0.65rem 0.9rem',
-                  borderBottom: '1px solid var(--border-light)',
-                  backgroundColor: 'var(--background-alt)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '0.5rem',
-                  flexWrap: 'wrap',
-                  flexShrink: 0
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      Backlog (Unscheduled & Unreleased)
-                    </div>
-                  </div>
-                </div>
-              </div>
+                {stageDefinitions.map(stage => {
+                  const manualColItems = filteredPlan.filter(item => stage.statuses.includes(item.status));
+                  const autoColItems = filteredAuto.filter(a => a.column === stage.id);
 
-              {/* Source Tabs Filter */}
-              <div
-                style={{
-                  display: 'flex',
-                  gap: '0.15rem',
-                  padding: '0 0.75rem',
-                  borderBottom: '1px solid var(--border)',
-                  overflowX: 'auto',
-                  flexWrap: 'wrap',
-                  flexShrink: 0,
-                  backgroundColor: 'var(--panel-bg)'
-                }}
-              >
-                {visibleBacklogTabs.map(tab => {
-                  const isActive = backlogTab === tab;
-                  const count = backlogTabCounts[tab] || 0;
+                  const combinedItems = [
+                    ...autoColItems.map(a => ({
+                      type: 'auto' as const,
+                      id: a.id,
+                      isCompleted: a.isCompleted,
+                      data: a
+                    })),
+                    ...manualColItems.map(item => ({
+                      type: 'manual' as const,
+                      id: item.id,
+                      isCompleted: !!item.completed,
+                      data: item
+                    }))
+                  ];
+
+                  combinedItems.sort((a, b) => (a.isCompleted ? 1 : 0) - (b.isCompleted ? 1 : 0));
+
+                  const totalCount = combinedItems.length;
+                  const completedCount = combinedItems.filter(item => item.isCompleted).length;
+                  const isExpanded = !!expandedStages[stage.id];
+                  const isDragTarget = draggedOverColumn === stage.id;
+
                   return (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setBacklogTab(tab)}
+                    <div
+                      key={stage.id}
+                      onDragOver={(e) => handleDragOver(e, stage.id)}
+                      onDragLeave={handleDragLeave}
+                      onDrop={(e) => handleDrop(e, stage.id)}
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '0.5rem 0.6rem',
+                        backgroundColor: 'var(--panel-bg)',
+                        border: isDragTarget ? `2px dashed ${stage.accentColor}` : 'none',
+                        borderBottom: '1px solid var(--border)',
                         borderRadius: 0,
-                        fontSize: '0.73rem',
-                        fontWeight: isActive ? 700 : 600,
-                        cursor: 'pointer',
-                        border: 'none',
-                        borderBottom: isActive ? '2px solid var(--primary)' : '2px solid transparent',
-                        backgroundColor: 'transparent',
-                        color: isActive ? 'var(--primary)' : 'var(--text-secondary)',
-                        whiteSpace: 'nowrap',
-                        transition: 'all 0.15s ease'
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                        transition: 'border-color 0.15s ease'
                       }}
                     >
-                      <span>{tab}</span>
-                      <span style={{ opacity: isActive ? 0.9 : 0.7, fontSize: '0.65rem' }}>({count})</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleStage(stage.id)}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '0.65rem 0.9rem',
+                          backgroundColor: 'var(--background-alt)',
+                          border: 'none',
+                          borderBottom: isExpanded ? '1px solid var(--border-light)' : 'none',
+                          cursor: 'pointer',
+                          color: 'var(--text-primary)'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          {stage.icon}
+                          <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>{stage.title}</span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <span
+                            style={{
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              backgroundColor: totalCount > 0 ? `${stage.accentColor}18` : 'var(--panel-bg)',
+                              color: totalCount > 0 ? stage.accentColor : 'var(--text-muted)',
+                              border: `1px solid ${totalCount > 0 ? `${stage.accentColor}35` : 'var(--border)'}`
+                            }}
+                          >
+                            {completedCount}/{totalCount}
+                          </span>
+                          {isExpanded ? <ChevronUp size={15} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={15} style={{ color: 'var(--text-muted)' }} />}
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="table-responsive" style={{ overflowX: 'hidden' }}>
+                          {totalCount === 0 ? (
+                            <div style={{
+                              textAlign: 'center', padding: '0.85rem 0.5rem',
+                              color: 'var(--text-muted)', fontSize: '0.75rem'
+                            }}>
+                              No {stage.title} tasks for {selectedWeek ? selectedWeek.shortLabel : selectedMonth}
+                            </div>
+                          ) : (
+                            <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
+                              <thead>
+                                <tr>
+                                  <th style={{ textAlign: 'left', padding: '6px 6px', width: '50%' }}>Task</th>
+                                  <th style={{ textAlign: 'left', padding: '6px 4px', width: '14%' }}>Source</th>
+                                  <th style={{ textAlign: 'left', padding: '6px 4px', width: '12%' }}>ClickUp</th>
+                                  <th style={{ textAlign: 'left', padding: '6px 4px', width: '11%' }}>Date</th>
+                                  <th style={{ textAlign: 'left', padding: '6px 4px', width: '13%' }}>POC</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {combinedItems.map(item => {
+                                  if (item.type === 'auto') {
+                                    const a = item.data;
+                                    const clr = sourceColors[a.source] || { bg: 'var(--panel-bg)', color: 'var(--text-secondary)' };
+                                    const isCompleted = item.isCompleted;
+                                    const matchedProduct = a.rawItem?.id ? null : findMatchingProductItem(a.title);
+                                    const baseId = a.rawItem?.id || matchedProduct?.id;
+                                    const unreadCount = getUnreadCount(baseId);
+                                    const clickupStatus = a.rawItem?.clickupStatus || matchedProduct?.clickupStatus;
+                                    const clickupAssignee = a.clickupAssignee || a.rawItem?.clickupAssignee || matchedProduct?.clickupAssignee;
+                                    const dynamicStyle = getDateSpanStyle(a.date, isCompleted);
+                                    const hasHighlight = Object.keys(dynamicStyle).length > 0;
+
+                                    return (
+                                      <tr
+                                        key={a.id}
+                                        style={{
+                                          cursor: 'pointer',
+                                          opacity: isCompleted ? 0.65 : 1
+                                        }}
+                                        onClick={() => {
+                                          if (a.rawItem) {
+                                            openPreviewForFeature(a.title || a.rawItem.feature || a.rawItem.module, {
+                                              ...a.rawItem,
+                                              status: (a.status || a.rawItem.status) as any,
+                                              priority: (a.priority || a.rawItem.priority) as any,
+                                              poc: a.poc || a.rawItem.poc,
+                                            });
+                                          } else {
+                                            openPreviewForFeature(a.title, {
+                                              status: a.status as any,
+                                              priority: a.priority as any,
+                                              poc: a.poc,
+                                            });
+                                          }
+                                        }}
+                                      >
+                                        <td style={{ padding: '6px 6px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'hidden' }} title={a.title}>
+                                          <div style={{ whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.35 }}>
+                                            {a.title}
+                                          </div>
+                                          {((a.rawItem?.raisedByTarunSir || matchedProduct?.raisedByTarunSir) || unreadCount > 0) && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
+                                              {(a.rawItem?.raisedByTarunSir || matchedProduct?.raisedByTarunSir) && (
+                                                <span className="badge-super-priority" style={{ fontSize: '0.6rem', padding: '1px 5px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
+                                                  <Sparkles size={8} /> Super Priority
+                                                </span>
+                                              )}
+                                              {unreadCount > 0 && (
+                                                <span
+                                                  style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '3px',
+                                                    backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
+                                                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                                                    color: 'var(--danger, #ef4444)',
+                                                    fontSize: '0.625rem',
+                                                    fontWeight: 800,
+                                                    padding: '1px 5px',
+                                                    borderRadius: '6px',
+                                                    lineHeight: 1
+                                                  }}
+                                                  title={`${unreadCount} unread comments`}
+                                                >
+                                                  <MessageSquare size={9} fill="var(--danger, #ef4444)" />
+                                                  {unreadCount}
+                                                </span>
+                                              )}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '6px 4px', overflow: 'hidden' }}>
+                                          <span style={{
+                                            background: clr.bg, color: clr.color,
+                                            border: `1px solid ${clr.color}44`,
+                                            borderRadius: '10px', padding: '1px 6px',
+                                            fontSize: '0.64rem', fontWeight: 700, whiteSpace: 'nowrap',
+                                            display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis'
+                                          }} title={a.source}>{a.source}</span>
+                                        </td>
+                                        <td style={{ padding: '6px 4px', overflow: 'hidden' }}>
+                                          {clickupStatus ? (
+                                            <span style={{
+                                              ...getClickupBadgeStyle(clickupStatus),
+                                              fontSize: '0.6rem',
+                                              padding: '1.5px 5px',
+                                              borderRadius: '4px',
+                                              textTransform: 'uppercase',
+                                              fontWeight: 750,
+                                              whiteSpace: 'nowrap',
+                                              display: 'inline-block',
+                                              maxWidth: '100%',
+                                              overflow: 'hidden',
+                                              textOverflow: 'ellipsis'
+                                            }} title={clickupStatus}>
+                                              {clickupStatus}
+                                            </span>
+                                          ) : '—'}
+                                        </td>
+                                        <td style={{ padding: '6px 4px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+                                          <span style={{
+                                            background: hasHighlight ? dynamicStyle.backgroundColor : 'transparent',
+                                            color: hasHighlight ? dynamicStyle.color : 'var(--text-secondary)',
+                                            borderRadius: '6px',
+                                            padding: hasHighlight ? '1px 5px' : '0',
+                                            fontSize: '0.7rem',
+                                            fontWeight: 600
+                                          }}>
+                                            {(() => {
+                                              const iso = parseDateToYYYYMMDD(a.date);
+                                              if (!iso) return formatDateToUserPattern(a.date);
+                                              const [y, m, d] = iso.split('-').map(Number);
+                                              const mos = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                                              return d && m && y ? `${d} ${mos[m - 1]} ${y}` : formatDateToUserPattern(a.date);
+                                            })()}
+                                          </span>
+                                        </td>
+                                        <td style={{ padding: '6px 4px', color: 'var(--text-muted)', overflow: 'hidden' }}>
+                                          <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.poc || '—'}</div>
+                                          {renderCuAssignee(clickupAssignee)}
+                                        </td>
+                                      </tr>
+                                    );
+                                  } else {
+                                    const manualItem = item.data;
+                                    const isCompleted = item.isCompleted;
+                                    const matchedProduct = findMatchingProductItem(manualItem.task);
+                                    const clickupStatus = manualItem.clickupStatus || matchedProduct?.clickupStatus;
+
+                                    return (
+                                      <tr
+                                        key={manualItem.id}
+                                        draggable={canUserEdit}
+                                        onDragStart={(e) => handleDragStart(e, manualItem.id)}
+                                        onClick={() => openPreviewForFeature(manualItem.task, { status: manualItem.status as any, clickupStatus: manualItem.status, taskLink: manualItem.link })}
+                                        style={{ cursor: 'pointer', opacity: isCompleted ? 0.65 : 1 }}
+                                      >
+                                        <td style={{ padding: '7px 10px', fontWeight: 600 }}>{manualItem.task}</td>
+                                        <td style={{ padding: '7px 8px' }}>
+                                          <span className={`kanban-badge-category ${manualItem.category.toLowerCase().replace('/', '')}`}>
+                                            {manualItem.category}
+                                          </span>
+                                        </td>
+                                        <td style={{ padding: '7px 8px' }}>
+                                          {clickupStatus ? (
+                                            <span style={{
+                                              ...getClickupBadgeStyle(clickupStatus),
+                                              fontSize: '0.62rem',
+                                              padding: '1.5px 6px',
+                                              borderRadius: '4px',
+                                              textTransform: 'uppercase',
+                                              fontWeight: 750
+                                            }}>
+                                              {clickupStatus}
+                                            </span>
+                                          ) : '—'}
+                                        </td>
+                                        <td style={{ padding: '7px 8px', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{manualItem.month}</td>
+                                        <td style={{ padding: '7px 8px' }} onClick={(e) => e.stopPropagation()}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                            {canUserEdit && (
+                                              <button
+                                                onClick={() => updatePlanItem(manualItem.id, { completed: !manualItem.completed })}
+                                                style={{ background: 'none', border: 'none', cursor: 'pointer', color: isCompleted ? 'var(--success)' : 'var(--text-muted)', padding: '2px' }}
+                                                title={isCompleted ? 'Mark Active' : 'Mark Completed'}
+                                              >
+                                                <CheckCircle size={12} />
+                                              </button>
+                                            )}
+                                            {manualItem.link && (
+                                              <a href={manualItem.link} target="_blank" rel="noreferrer" className="clickup-action-link" style={{ padding: '2px' }}>
+                                                <ExternalLink size={12} />
+                                              </a>
+                                            )}
+                                            {canUserEdit && (
+                                              <button
+                                                onClick={async () => {
+                                                  if (await confirm('Are you sure you want to delete this sprint task?', 'Delete Sprint Task')) {
+                                                    deletePlanItem(manualItem.id);
+                                                  }
+                                                }}
+                                                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', padding: '2px' }}
+                                                title="Delete Task"
+                                              >
+                                                <Trash2 size={12} />
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  }
+                                })}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
 
-              {/* Backlog Items Table */}
+              {/* RIGHT PANEL: Unscheduled Backlog (Not Released & No Date Added) */}
               <div
-                className="table-responsive"
                 style={{
-                  flex: 1,
-                  overflowY: 'auto',
-                  overflowX: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  backgroundColor: 'var(--panel-bg)',
+                  border: 'none',
+                  borderRadius: 0,
+                  overflow: 'hidden',
                   minHeight: 0
                 }}
               >
-                {filteredBacklog.length === 0 ? (
-                  <div style={{
-                    textAlign: 'center',
-                    padding: '2rem 1rem',
-                    margin: '0.75rem',
-                    color: 'var(--text-muted)',
-                    fontSize: '0.8rem',
-                    border: '1px dashed var(--border)',
-                    borderRadius: '8px'
-                  }}>
-                    No unscheduled backlog tasks in {backlogTab}.
+                {/* Backlog Header */}
+                <div
+                  style={{
+                    padding: '0.65rem 0.9rem',
+                    borderBottom: '1px solid var(--border-light)',
+                    backgroundColor: 'var(--background-alt)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.5rem',
+                    flexWrap: 'wrap',
+                    flexShrink: 0
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Backlog (Unscheduled & Unreleased)
+                      </div>
+                    </div>
                   </div>
-                ) : (
-                  <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
-                    <thead>
-                      <tr>
-                        <th style={{ textAlign: 'left', padding: '6px 8px', width: '50%' }}>Task</th>
-                        <th style={{ textAlign: 'left', padding: '6px 4px', width: '25%' }}>Source</th>
-                        <th style={{ textAlign: 'left', padding: '6px 4px', width: '25%' }}>POC</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredBacklog.map(rec => {
-                        const clr = sourceColors[rec.source] || { bg: 'var(--background-alt)', color: 'var(--text-secondary)' };
-                        const unreadCount = getUnreadCount(rec.id);
-                        const backlogKey = `${rec.table}:${rec.id}`;
+                </div>
 
-                        return (
-                          <React.Fragment key={backlogKey}>
-                            <tr
-                              draggable={canUserEdit}
-                              onDragStart={(e) => handleBacklogDragStart(e, rec)}
-                              onClick={() => openPreviewForFeature(rec.title, rec.rawItem)}
-                              style={{ cursor: 'pointer' }}
-                            >
-                              <td style={{ padding: '7px 8px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'hidden' }} title={rec.title}>
-                                <div style={{ whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.35 }}>
-                                  {rec.title}
-                                </div>
-                                {(rec.product || rec.raisedByTarunSir || unreadCount > 0) && (
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
-                                    {rec.product && (
-                                      <span style={{
-                                        fontSize: '0.62rem',
-                                        color: 'var(--text-secondary)',
-                                        backgroundColor: 'var(--background-alt)',
-                                        border: '1px solid var(--border)',
-                                        borderRadius: '4px',
-                                        padding: '1px 5px',
-                                        fontWeight: 600
-                                      }}>
-                                        {rec.product}
-                                      </span>
-                                    )}
-                                    {rec.raisedByTarunSir && (
-                                      <span className="badge-super-priority" style={{ fontSize: '0.6rem', padding: '1px 5px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
-                                        <Sparkles size={8} /> Super Priority
-                                      </span>
-                                    )}
-                                    {unreadCount > 0 && (
-                                      <span
-                                        style={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: '3px',
-                                          backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
-                                          border: '1px solid rgba(239, 68, 68, 0.3)',
-                                          color: 'var(--danger, #ef4444)',
-                                          fontSize: '0.625rem',
-                                          fontWeight: 800,
-                                          padding: '1px 5px',
-                                          borderRadius: '6px',
-                                          lineHeight: 1
-                                        }}
-                                      >
-                                        <MessageSquare size={9} fill="var(--danger, #ef4444)" />
-                                        {unreadCount}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-                              </td>
-                              <td style={{ padding: '7px 6px', overflow: 'hidden' }}>
-                                <span style={{
-                                  background: clr.bg,
-                                  color: clr.color,
-                                  border: `1px solid ${clr.color}44`,
-                                  borderRadius: '10px',
-                                  padding: '1px 6px',
-                                  fontSize: '0.65rem',
-                                  fontWeight: 700,
-                                  whiteSpace: 'nowrap',
-                                  display: 'inline-block',
-                                  maxWidth: '100%',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis'
-                                }} title={rec.source}>
-                                  {rec.source}
-                                </span>
-                              </td>
-                              <td style={{ padding: '7px 8px', color: 'var(--text-muted)', overflow: 'hidden' }}>
-                                <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rec.poc || '—'}</div>
-                                {renderCuAssignee(rec.clickupAssignee || rec.rawItem?.clickupAssignee)}
-                              </td>
-                            </tr>
-                          </React.Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                )}
+                {/* Source Tabs Filter */}
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '0.15rem',
+                    padding: '0 0.75rem',
+                    borderBottom: '1px solid var(--border)',
+                    overflowX: 'auto',
+                    flexWrap: 'wrap',
+                    flexShrink: 0,
+                    backgroundColor: 'var(--panel-bg)'
+                  }}
+                >
+                  {visibleBacklogTabs.map(tab => {
+                    const isActive = backlogTab === tab;
+                    const count = backlogTabCounts[tab] || 0;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setBacklogTab(tab)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '0.5rem 0.6rem',
+                          borderRadius: 0,
+                          fontSize: '0.73rem',
+                          fontWeight: isActive ? 700 : 600,
+                          cursor: 'pointer',
+                          border: 'none',
+                          borderBottom: isActive ? '2px solid var(--primary)' : '2px solid transparent',
+                          backgroundColor: 'transparent',
+                          color: isActive ? 'var(--primary)' : 'var(--text-secondary)',
+                          whiteSpace: 'nowrap',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <span>{tab}</span>
+                        <span style={{ opacity: isActive ? 0.9 : 0.7, fontSize: '0.65rem' }}>({count})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Backlog Items Table */}
+                <div
+                  className="table-responsive"
+                  style={{
+                    flex: 1,
+                    overflowY: 'auto',
+                    overflowX: 'hidden',
+                    minHeight: 0
+                  }}
+                >
+                  {filteredBacklog.length === 0 ? (
+                    <div style={{
+                      textAlign: 'center',
+                      padding: '2rem 1rem',
+                      margin: '0.75rem',
+                      color: 'var(--text-muted)',
+                      fontSize: '0.8rem',
+                      border: '1px dashed var(--border)',
+                      borderRadius: '8px'
+                    }}>
+                      No unscheduled backlog tasks in {backlogTab}.
+                    </div>
+                  ) : (
+                    <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ textAlign: 'left', padding: '6px 8px', width: '50%' }}>Task</th>
+                          <th style={{ textAlign: 'left', padding: '6px 4px', width: '25%' }}>Source</th>
+                          <th style={{ textAlign: 'left', padding: '6px 4px', width: '25%' }}>POC</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredBacklog.map(rec => {
+                          const clr = sourceColors[rec.source] || { bg: 'var(--background-alt)', color: 'var(--text-secondary)' };
+                          const unreadCount = getUnreadCount(rec.id);
+                          const backlogKey = `${rec.table}:${rec.id}`;
+                          const lastCompletedStage = getLastCompletedStageLabel(rec);
+
+                          return (
+                            <React.Fragment key={backlogKey}>
+                              <tr
+                                draggable={canUserEdit}
+                                onDragStart={(e) => handleBacklogDragStart(e, rec)}
+                                onClick={() => openPreviewForFeature(rec.title, rec.rawItem)}
+                                style={{ cursor: 'pointer' }}
+                              >
+                                <td style={{ padding: '7px 8px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'hidden' }} title={rec.title}>
+                                            <div style={{ whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.35 }}>
+                                              {rec.title}
+                                            </div>
+                                            {(rec.product || rec.raisedByTarunSir || unreadCount > 0 || lastCompletedStage) && (
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
+                                                {rec.product && (
+                                                  <span style={{
+                                                    fontSize: '0.62rem',
+                                                    color: 'var(--text-secondary)',
+                                                    backgroundColor: 'var(--background-alt)',
+                                                    border: '1px solid var(--border)',
+                                                    borderRadius: '4px',
+                                                    padding: '1px 5px',
+                                                    fontWeight: 600
+                                                  }}>
+                                                    {rec.product}
+                                                  </span>
+                                                )}
+                                                {lastCompletedStage && (
+                                                  <span style={{
+                                                    fontSize: '0.6rem',
+                                                    color: '#b45309',
+                                                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                                                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                                                    borderRadius: '4px',
+                                                    padding: '1px 5px',
+                                                    fontWeight: 700
+                                                  }}>
+                                                    {lastCompletedStage} · Next?
+                                                  </span>
+                                                )}
+                                                {lastCompletedStage && rec.clickupStatus && (
+                                                  <span style={{
+                                                    ...getClickupBadgeStyle(rec.clickupStatus),
+                                                    fontSize: '0.58rem',
+                                                    padding: '1px 5px',
+                                                    borderRadius: '4px',
+                                                    textTransform: 'uppercase',
+                                                    fontWeight: 750
+                                                  }}>
+                                                    {rec.clickupStatus}
+                                                  </span>
+                                                )}
+                                                {rec.raisedByTarunSir && (
+                                                  <span className="badge-super-priority" style={{ fontSize: '0.6rem', padding: '1px 5px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
+                                                    <Sparkles size={8} /> Super Priority
+                                                  </span>
+                                                )}
+                                                {unreadCount > 0 && (
+                                                  <span
+                                                    style={{
+                                                      display: 'inline-flex',
+                                                      alignItems: 'center',
+                                                      gap: '3px',
+                                                      backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
+                                                      border: '1px solid rgba(239, 68, 68, 0.3)',
+                                                      color: 'var(--danger, #ef4444)',
+                                                      fontSize: '0.625rem',
+                                                      fontWeight: 800,
+                                                      padding: '1px 5px',
+                                                      borderRadius: '6px',
+                                                      lineHeight: 1
+                                                    }}
+                                                  >
+                                                    <MessageSquare size={9} fill="var(--danger, #ef4444)" />
+                                                    {unreadCount}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td style={{ padding: '7px 6px', overflow: 'hidden' }}>
+                                            <span style={{
+                                              background: clr.bg,
+                                              color: clr.color,
+                                              border: `1px solid ${clr.color}44`,
+                                              borderRadius: '10px',
+                                              padding: '1px 6px',
+                                              fontSize: '0.65rem',
+                                              fontWeight: 700,
+                                              whiteSpace: 'nowrap',
+                                              display: 'inline-block',
+                                              maxWidth: '100%',
+                                              overflow: 'hidden',
+                                              textOverflow: 'ellipsis'
+                                            }} title={rec.source}>
+                                              {rec.source}
+                                            </span>
+                                          </td>
+                                          <td style={{ padding: '7px 8px', color: 'var(--text-muted)', overflow: 'hidden' }}>
+                                            <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rec.poc || '—'}</div>
+                                            {renderCuAssignee(rec.clickupAssignee || rec.rawItem?.clickupAssignee)}
+                                          </td>
+                                        </tr>
+                            </React.Fragment>
+                                  );
+                        })}
+                                </tbody>
+                              </table>
+                  )}
+                            </div>
               </div>
-            </div>
-          </div>
-          </div>
+                    </div >
+          </div >
         )}
-      </TabContainer>
+              </TabContainer >
 
-      <WeeklyReportModal
-        isOpen={showWeeklyDocModal}
-        onClose={() => setShowWeeklyDocModal(false)}
-        productGroups={configProductGroups || []}
-        initialWeekStart={selectedWeek ? selectedWeek.startIso : undefined}
-        initialWeekEnd={selectedWeek ? (() => {
-          const d = new Date(selectedWeek.startIso);
-          d.setDate(d.getDate() + 4);
-          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        })() : undefined}
-      />
+              <WeeklyReportModal
+                isOpen={showWeeklyDocModal}
+                onClose={() => setShowWeeklyDocModal(false)}
+                productGroups={configProductGroups || []}
+                initialWeekStart={selectedWeek ? selectedWeek.startIso : undefined}
+                initialWeekEnd={selectedWeek ? (() => {
+                  const d = new Date(selectedWeek.startIso);
+                  d.setDate(d.getDate() + 4);
+                  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                })() : undefined}
+              />
 
-      {editingItem && (
-        <PlanDetailModal
-          item={planItems.find(i => i.id === editingItem.id) || editingItem}
-          onClose={() => setEditingItem(null)}
-          onUpdate={updatePlanItem}
-        />
-      )}
-    </>
-  );
+              {
+                editingItem && (
+                  <PlanDetailModal
+                    item={planItems.find(i => i.id === editingItem.id) || editingItem}
+                    onClose={() => setEditingItem(null)}
+                    onUpdate={updatePlanItem}
+                  />
+                )
+              }
+            </>
+            );
 };
 
 
