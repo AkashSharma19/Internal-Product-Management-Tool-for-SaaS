@@ -323,7 +323,8 @@ const ConfigSpeakerSchema = new Schema({
   role: { type: String, default: "" },
   password: { type: String, default: "1234" },
   canEdit: { type: Boolean, default: true },
-  isAdmin: { type: Boolean, default: true }
+  isAdmin: { type: Boolean, default: true },
+  allowedTabs: { type: [String], default: undefined }
 });
 
 // Product Group

@@ -28,6 +28,7 @@ import { TeamView } from './components/TeamView';
 import { StickyNotesBot } from './components/StickyNotesBot';
 import { ReleaseNotes } from './components/ReleaseNotes';
 import { CampaignBuilder } from './components/CampaignBuilder';
+import { ALL_APP_TAB_IDS, canUserAccessTab } from './constants/tabs';
 import {
   LayoutDashboard,
   Calendar,
@@ -918,6 +919,15 @@ const DashboardContent: React.FC = () => {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  useEffect(() => {
+    if (currentUser && !canUserAccessTab(currentUser, activeTab)) {
+      const firstAllowed = ALL_APP_TAB_IDS.find(id => canUserAccessTab(currentUser, id));
+      if (firstAllowed && firstAllowed !== activeTab) {
+        setActiveTab(firstAllowed);
+      }
+    }
+  }, [currentUser, activeTab, setActiveTab]);
 
   // Keep sidebar unreleased counts fresh after navigation and backend restarts.
   // The request layer deduplicates this with any concurrent initial data refresh.
@@ -1970,7 +1980,7 @@ const DashboardContent: React.FC = () => {
     return name.slice(0, 2).toUpperCase();
   };
 
-  // Sidebar navigation groups
+  // Sidebar navigation groups (filtered by user's allowedTabs)
   const menuGroups = [
     {
       title: "Overview",
@@ -2012,7 +2022,12 @@ const DashboardContent: React.FC = () => {
         { id: 'config', label: 'Configuration', icon: <Settings size={18} /> },
       ]
     }
-  ];
+  ]
+    .map(group => ({
+      ...group,
+      items: group.items.filter(item => canUserAccessTab(currentUser, item.id))
+    }))
+    .filter(group => group.items.length > 0);
 
   // Render active component
   const renderActiveView = () => {

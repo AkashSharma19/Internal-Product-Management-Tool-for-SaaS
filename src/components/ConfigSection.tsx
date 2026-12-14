@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useDashboard } from '../context/DashboardContext';
 import type { ConfigSpeaker, ConfigProductGroup, ConfigStatus, ConfigCategory, ConfigProgram, ConfigCohort, FeedbackFormField, FeedbackFormConfig } from '../types';
+import { APP_TAB_GROUPS, ALL_APP_TAB_IDS } from '../constants/tabs';
 import { Plus, Trash2, Check, X, Pencil, Users, Layers, Tag, Key, Eye, EyeOff, RefreshCw, AlertCircle, ClipboardList, ChevronUp, ChevronDown, Shield, Calendar, Copy, Link, Zap, Mail, Sparkles, Lock, GripVertical, CheckCircle, Info } from 'lucide-react';
 
 // ─── Colour palette ────────────────────────────────────────────────────────────
@@ -153,6 +154,30 @@ const SpeakersSection: React.FC = () => {
   const [editRole, setEditRole] = useState('');
   const [editCanEdit, setEditCanEdit] = useState(true);
   const [editIsAdmin, setEditIsAdmin] = useState(true);
+  const [tabAccessSpeaker, setTabAccessSpeaker] = useState<ConfigSpeaker | null>(null);
+  const [draftAllowedTabs, setDraftAllowedTabs] = useState<string[]>(ALL_APP_TAB_IDS);
+
+  const openTabAccessModal = (s: ConfigSpeaker) => {
+    setTabAccessSpeaker(s);
+    setDraftAllowedTabs(
+      Array.isArray(s.allowedTabs) ? [...s.allowedTabs] : [...ALL_APP_TAB_IDS]
+    );
+  };
+
+  const toggleDraftTab = (tabId: string) => {
+    setDraftAllowedTabs(prev =>
+      prev.includes(tabId) ? prev.filter(id => id !== tabId) : [...prev, tabId]
+    );
+  };
+
+  const saveTabAccess = () => {
+    if (!tabAccessSpeaker) return;
+    const allSelected = ALL_APP_TAB_IDS.every(id => draftAllowedTabs.includes(id));
+    updateSpeaker(tabAccessSpeaker.id, {
+      allowedTabs: allSelected ? null : draftAllowedTabs
+    });
+    setTabAccessSpeaker(null);
+  };
 
   const [addName, setAddName] = useState('');
   const [addEmail, setAddEmail] = useState('');
@@ -224,6 +249,7 @@ const SpeakersSection: React.FC = () => {
             <th>Name</th>
             <th>Email</th>
             <th>Role / Title</th>
+            <th style={{ width: 135, textAlign: 'center' }}>Tab Access</th>
             <th style={{ width: 110, textAlign: 'center' }}>
               <div className="perm-header-wrapper">
                 <span>Can Edit</span>
@@ -409,6 +435,38 @@ const SpeakersSection: React.FC = () => {
                   ) : (
                     <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{s.role || '—'}</span>
                   )}
+                </td>
+                <td style={{ textAlign: 'center' }}>
+                  {(() => {
+                    const isRestricted = Array.isArray(s.allowedTabs);
+                    const count = isRestricted ? s.allowedTabs!.length : ALL_APP_TAB_IDS.length;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => isCurrentUserAdmin && openTabAccessModal(s)}
+                        disabled={!isCurrentUserAdmin}
+                        title={isCurrentUserAdmin ? 'Configure visible tabs for this user' : 'Only admins can edit tab access'}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          border: isRestricted ? '1px solid var(--primary)' : '1px solid var(--border)',
+                          backgroundColor: isRestricted ? 'var(--primary-glow)' : 'var(--background-alt)',
+                          color: isRestricted ? 'var(--primary)' : 'var(--text-secondary)',
+                          cursor: isCurrentUserAdmin ? 'pointer' : 'not-allowed',
+                          opacity: isCurrentUserAdmin ? 1 : 0.65,
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        <Shield size={11} />
+                        <span>{isRestricted ? `${count}/${ALL_APP_TAB_IDS.length} Tabs` : 'All Tabs'}</span>
+                      </button>
+                    );
+                  })()}
                 </td>
                 <td style={{ textAlign: 'center' }}>
                   {editingId === s.id ? (
@@ -601,6 +659,9 @@ const SpeakersSection: React.FC = () => {
                   }}
                 />
               </td>
+              <td style={{ textAlign: 'center' }}>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>All Tabs</span>
+              </td>
               <td>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <div 
@@ -671,6 +732,214 @@ const SpeakersSection: React.FC = () => {
           )}
         </tbody>
       </table>
+
+      {tabAccessSpeaker && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '1rem'
+          }}
+          onClick={() => setTabAccessSpeaker(null)}
+        >
+          <div
+            style={{
+              backgroundColor: 'var(--panel-bg)',
+              border: '1px solid var(--border)',
+              borderRadius: '12px',
+              width: '100%',
+              maxWidth: '680px',
+              maxHeight: '85vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.25)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{
+              padding: '0.9rem 1.25rem',
+              borderBottom: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: 'var(--background-alt)'
+            }}>
+              <div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Tab Access — {tabAccessSpeaker.name}
+                </div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Choose which sidebar tabs {tabAccessSpeaker.name} can view.
+                </div>
+              </div>
+              <IconBtn onClick={() => setTabAccessSpeaker(null)} title="Close">
+                <X size={16} />
+              </IconBtn>
+            </div>
+
+            <div style={{
+              padding: '0.65rem 1.25rem',
+              borderBottom: '1px solid var(--border-light)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              flexWrap: 'wrap'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setDraftAllowedTabs([...ALL_APP_TAB_IDS])}
+                  style={{ fontSize: '0.72rem', padding: '3px 9px' }}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setDraftAllowedTabs([])}
+                  style={{ fontSize: '0.72rem', padding: '3px 9px' }}
+                >
+                  Clear All
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setDraftAllowedTabs(['dashboard', 'calendar', 'plan', 'release-notes', 'feature-requests', 'issues'])}
+                  style={{ fontSize: '0.72rem', padding: '3px 9px' }}
+                >
+                  Core Only
+                </button>
+              </div>
+              <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                {draftAllowedTabs.length} / {ALL_APP_TAB_IDS.length} tabs enabled
+              </span>
+            </div>
+
+            <div style={{
+              padding: '1rem 1.25rem',
+              overflowY: 'auto',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+              gap: '0.85rem'
+            }}>
+              {APP_TAB_GROUPS.map(group => {
+                const groupIds = group.items.map(i => i.id);
+                const allGroupSelected = groupIds.every(id => draftAllowedTabs.includes(id));
+                return (
+                  <div
+                    key={group.title}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: '8px',
+                      padding: '0.75rem',
+                      backgroundColor: 'var(--background)'
+                    }}
+                  >
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: '0.55rem',
+                      paddingBottom: '0.4rem',
+                      borderBottom: '1px solid var(--border-light)'
+                    }}>
+                      <span style={{ fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-secondary)', letterSpacing: '0.03em' }}>
+                        {group.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (allGroupSelected) {
+                            setDraftAllowedTabs(prev => prev.filter(id => !groupIds.includes(id)));
+                          } else {
+                            setDraftAllowedTabs(prev => Array.from(new Set([...prev, ...groupIds])));
+                          }
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: 'var(--primary)',
+                          fontSize: '0.7rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          padding: 0
+                        }}
+                      >
+                        {allGroupSelected ? 'Unselect all' : 'Select all'}
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                      {group.items.map(tab => {
+                        const checked = draftAllowedTabs.includes(tab.id);
+                        const lockedForAdmin = tab.id === 'config' && tabAccessSpeaker.isAdmin !== false;
+                        return (
+                          <label
+                            key={tab.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              fontSize: '0.8rem',
+                              color: checked ? 'var(--text-primary)' : 'var(--text-muted)',
+                              cursor: lockedForAdmin ? 'not-allowed' : 'pointer',
+                              opacity: lockedForAdmin ? 0.75 : 1
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked || lockedForAdmin}
+                              disabled={lockedForAdmin}
+                              onChange={() => !lockedForAdmin && toggleDraftTab(tab.id)}
+                              style={{ cursor: lockedForAdmin ? 'not-allowed' : 'pointer' }}
+                            />
+                            <span>{tab.label}</span>
+                            {lockedForAdmin && (
+                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>(Admin)</span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{
+              padding: '0.8rem 1.25rem',
+              borderTop: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: '0.5rem',
+              backgroundColor: 'var(--background-alt)'
+            }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setTabAccessSpeaker(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={saveTabAccess}
+              >
+                Save Permissions
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </SectionCard>
   );
 };

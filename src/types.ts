@@ -379,6 +379,7 @@ export interface ConfigSpeaker {
   password?: string;
   canEdit?: boolean;
   isAdmin?: boolean;
+  allowedTabs?: string[] | null;
 }
 
 export interface ConfigProductGroup {

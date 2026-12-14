@@ -2954,6 +2954,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         persistChange('update', 'speakers', id, item);
         if (currentUser && currentUser.id === id) {
           setCurrentUser(item);
+          localStorage.setItem('logged-in-user-data', JSON.stringify(item));
         }
       }
       return next;
