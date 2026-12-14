@@ -46,6 +46,7 @@ export const APP_TAB_GROUPS: AppTabGroup[] = [
   {
     title: 'System Settings',
     items: [
+      { id: 'deleted', label: 'Deleted' },
       { id: 'config', label: 'Configuration' }
     ]
   }

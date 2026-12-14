@@ -64,7 +64,7 @@ export interface ProductDetailViewProps {
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBack, onUpdate }) => {
-  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm } = useDashboard();
+  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm } = useDashboard();
   const isDailyNeed = activeTab === 'issues' || dailyIssues.some(d => d.id === item.id);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -755,7 +755,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
         </div>
 
         <div className="product-detail-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          {canUserEdit && (
+          {canUserDelete && (
             <button
               onClick={async () => {
                 const confirmed = await confirm("Are you sure you want to delete this item?", "Delete Item");

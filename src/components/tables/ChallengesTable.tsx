@@ -164,7 +164,7 @@ const ChallengesMultiSelectDropdown: React.FC<ChallengesMultiSelectDropdownProps
 export const ChallengesTable: React.FC = () => {
   const { 
     challenges, addChallenge, updateChallenge, deleteChallenge,
-    productItems, speakers, setPreviewProductId, canUserEdit, confirm,
+    productItems, speakers, setPreviewProductId, canUserEdit, canUserDelete, confirm,
     directoryContacts, programs: configPrograms, cohorts: configCohorts,
     fetchPaginatedMeetingsData
   } = useDashboard();
@@ -895,19 +895,21 @@ export const ChallengesTable: React.FC = () => {
                                 >
                                   <Edit2 size={13} />
                                 </button>
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); handleDelete(item.id); }}
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    color: 'var(--danger)',
-                                    cursor: 'pointer',
-                                    padding: '4px'
-                                  }}
-                                  title="Delete Challenge"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
+                                {canUserDelete && (
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); handleDelete(item.id); }}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      color: 'var(--danger)',
+                                      cursor: 'pointer',
+                                      padding: '4px'
+                                    }}
+                                    title="Delete Challenge"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                )}
                               </div>
                             )}
                           </td>

@@ -409,6 +409,23 @@ const StickyNoteSchema = new Schema({
 // Exports
 export const ProductItemModel = mongoose.models.ProductItem || mongoose.model('ProductItem', ProductItemSchema);
 export const PlanItemModel = mongoose.models.PlanItem || mongoose.model('PlanItem', PlanItemSchema);
+const softDeleteFields = {
+  isDeleted: { type: Boolean, default: false },
+  deletedAt: { type: String, default: '' },
+  deletedBy: { type: String, default: '' }
+};
+[
+  ProductItemSchema,
+  PlanItemSchema,
+  StudentProjectSchema,
+  AMASessionSchema,
+  StudentMeetingSchema,
+  AdminCallSchema,
+  TarunSirMeetingSchema,
+  ContentItemSchema,
+  DailyIssueSchema
+].forEach(s => s.add(softDeleteFields));
+
 export const StudentProjectModel = mongoose.models.StudentProject || mongoose.model('StudentProject', StudentProjectSchema);
 export const AMASessionModel = mongoose.models.AMASession || mongoose.model('AMASession', AMASessionSchema);
 export const StudentMeetingModel = mongoose.models.StudentMeeting || mongoose.model('StudentMeeting', StudentMeetingSchema);
@@ -564,6 +581,8 @@ const ChallengeSchema = new Schema({
   isBlocker: { type: Boolean, default: false }, // Is this challenge a blocker?
   loggedDate: { type: String, default: "" }
 }, { timestamps: true });
+
+ChallengeSchema.add(softDeleteFields);
 
 export const ChallengeModel = mongoose.models.Challenge || mongoose.model('Challenge', ChallengeSchema);
 

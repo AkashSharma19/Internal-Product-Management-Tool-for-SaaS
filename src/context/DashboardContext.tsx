@@ -254,6 +254,7 @@ interface DashboardContextType {
   // User Authentication
   currentUser: ConfigSpeaker | null;
   canUserEdit: boolean;
+  canUserDelete: boolean;
   loginUser: (speakerId: string, password: string) => Promise<{ success: boolean; error?: string }>;
   loginUserByEmail: (credential: string) => Promise<{ success: boolean; error?: string }>;
   logoutUser: () => void;
@@ -485,7 +486,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [activeTab, rawSetActiveTab] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
-    const validTabs = ['dashboard', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'config'];
+    const validTabs = ['dashboard', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'deleted', 'config'];
     if (tabParam && validTabs.includes(tabParam)) {
       return tabParam;
     }
@@ -591,7 +592,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const tabParam = params.get('tab');
       const taskParam = params.get('task');
 
-      const validTabs = ['dashboard', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'config'];
+      const validTabs = ['dashboard', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'deleted', 'config'];
       if (tabParam && validTabs.includes(tabParam)) {
         rawSetActiveTab(tabParam);
       }
@@ -1009,6 +1010,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return null;
   });
   const canUserEdit = currentUser ? (currentUser.role !== 'Guest' && currentUser.canEdit !== false) : true;
+  const canUserDelete = currentUser ? (currentUser.role !== 'Guest' && currentUser.isAdmin !== false) : true;
 
   const loginUser = async (speakerId: string, password: string): Promise<{ success: boolean; error?: string }> => {
     const speaker = speakers.find(s => s.id === speakerId);
@@ -3429,7 +3431,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       googleAllowedDomains, setGoogleAllowedDomains: updateGoogleAllowedDomains,
       sharableCalendarSources, updateSharableCalendarSources,
       sharableCalendarStages, updateSharableCalendarStages,
-      currentUser, canUserEdit, loginUser, loginUserByEmail, logoutUser,
+      currentUser, canUserEdit, canUserDelete, loginUser, loginUserByEmail, logoutUser,
       isLoading, syncStatus, lastSyncError,
       confirm,
       alert,

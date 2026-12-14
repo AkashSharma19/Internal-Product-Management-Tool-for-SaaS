@@ -81,6 +81,7 @@ export const TeamView: React.FC = () => {
     deleteStudentProject,
     deleteContentItem,
     deleteDailyIssue,
+    canUserDelete,
     confirm,
     fetchTeamAssignees,
     fetchTeamMemberTasks
@@ -672,24 +673,26 @@ export const TeamView: React.FC = () => {
                                                     )}
 
                                                     {/* Delete Button */}
-                                                    <button
-                                                      onClick={(e) => handleDeleteTask(e, task, user.name)}
-                                                      style={{
-                                                        background: 'none',
-                                                        border: 'none',
-                                                        cursor: 'pointer',
-                                                        color: 'var(--danger)',
-                                                        display: 'inline-flex',
-                                                        alignItems: 'center',
-                                                        padding: '4px',
-                                                        transition: 'all 0.15s'
-                                                      }}
-                                                      onMouseEnter={e => { e.currentTarget.style.color = '#ef4444'; }}
-                                                      onMouseLeave={e => { e.currentTarget.style.color = 'var(--danger)'; }}
-                                                      title="Delete Task"
-                                                    >
-                                                      <Trash2 size={12} />
-                                                    </button>
+                                                    {canUserDelete && (
+                                                      <button
+                                                        onClick={(e) => handleDeleteTask(e, task, user.name)}
+                                                        style={{
+                                                          background: 'none',
+                                                          border: 'none',
+                                                          cursor: 'pointer',
+                                                          color: 'var(--danger)',
+                                                          display: 'inline-flex',
+                                                          alignItems: 'center',
+                                                          padding: '4px',
+                                                          transition: 'all 0.15s'
+                                                        }}
+                                                        onMouseEnter={e => { e.currentTarget.style.color = '#ef4444'; }}
+                                                        onMouseLeave={e => { e.currentTarget.style.color = 'var(--danger)'; }}
+                                                        title="Delete Task"
+                                                      >
+                                                        <Trash2 size={12} />
+                                                      </button>
+                                                    )}
 
                                                     {/* Sync clickup task if task link is present */}
                                                     {task.taskLink && (

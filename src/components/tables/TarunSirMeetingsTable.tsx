@@ -40,7 +40,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
   const { 
     tarunSirMeetings, updateTarunSirMeeting, addTarunSirMeeting, deleteTarunSirMeeting, 
     productItems, addProductItem, updateProductItem, deleteProductItem, setPreviewProductId,
-    speakers: configSpeakers, statuses, currentUser, confirm,
+    speakers: configSpeakers, statuses, currentUser, canUserDelete, confirm,
     categories, programs, fetchPaginatedMeetingsData,
     meetingSearchQuery, setMeetingSearchQuery,
     highlightedCallId, setHighlightedCallId,
@@ -868,25 +868,27 @@ export const TarunSirMeetingsTable: React.FC = () => {
                             >
                               <Edit2 size={12} />
                             </button>
-                            <button 
-                              onClick={async () => {
-                                if (await confirm("Are you sure you want to delete this Meeting?", "Delete Meeting")) {
-                                  deleteTarunSirMeeting(meeting.id);
-                                }
-                              }} 
-                              style={{ 
-                                background: 'none', 
-                                border: 'none', 
-                                cursor: 'pointer', 
-                                color: 'var(--danger)', 
-                                display: 'flex', 
-                                alignItems: 'center',
-                                padding: '4px'
-                              }}
-                              title="Delete Meeting"
-                            >
-                              <Trash2 size={12} />
-                            </button>
+                            {canUserDelete && (
+                              <button 
+                                onClick={async () => {
+                                  if (await confirm("Are you sure you want to delete this Meeting?", "Delete Meeting")) {
+                                    deleteTarunSirMeeting(meeting.id);
+                                  }
+                                }} 
+                                style={{ 
+                                  background: 'none', 
+                                  border: 'none', 
+                                  cursor: 'pointer', 
+                                  color: 'var(--danger)', 
+                                  display: 'flex', 
+                                  alignItems: 'center',
+                                  padding: '4px'
+                                }}
+                                title="Delete Meeting"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1185,18 +1187,20 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                                 ) : '—'}
                                             </td>
                                             <td>
-                                              <button 
-                                                onClick={async (e) => {
-                                                  e.stopPropagation();
-                                                  if (await confirm("Are you sure you want to delete this feature?", "Delete Feature")) {
-                                                    deleteProductItem(sourceFeat.id);
-                                                  }
-                                                }} 
-                                                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center', padding: '4px' }}
-                                                title="Delete Feature"
-                                              >
-                                                <Trash2 size={12} />
-                                              </button>
+                                              {canUserDelete && (
+                                                <button 
+                                                  onClick={async (e) => {
+                                                    e.stopPropagation();
+                                                    if (await confirm("Are you sure you want to delete this feature?", "Delete Feature")) {
+                                                      deleteProductItem(sourceFeat.id);
+                                                    }
+                                                  }} 
+                                                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center', padding: '4px' }}
+                                                  title="Delete Feature"
+                                                >
+                                                  <Trash2 size={12} />
+                                                </button>
+                                              )}
                                             </td>
                                           </tr>
                                         );
@@ -1731,25 +1735,27 @@ export const TarunSirMeetingsTable: React.FC = () => {
                       </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
-                          <button 
-                            onClick={async () => {
-                              if (await confirm("Are you sure you want to delete this feedback feature?", "Delete Feedback Feature")) {
-                                deleteProductItem(feat.id);
-                              }
-                            }} 
-                            style={{ 
-                              background: 'none', 
-                              border: 'none', 
-                              cursor: 'pointer', 
-                              color: 'var(--danger)', 
-                              display: 'flex', 
-                              alignItems: 'center',
-                              padding: '4px'
-                            }}
-                            title="Delete Feedback Feature"
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                          {canUserDelete && (
+                            <button 
+                              onClick={async () => {
+                                if (await confirm("Are you sure you want to delete this feedback feature?", "Delete Feedback Feature")) {
+                                  deleteProductItem(feat.id);
+                                }
+                              }} 
+                              style={{ 
+                                background: 'none', 
+                                border: 'none', 
+                                cursor: 'pointer', 
+                                color: 'var(--danger)', 
+                                display: 'flex', 
+                                alignItems: 'center',
+                                padding: '4px'
+                              }}
+                              title="Delete Feedback Feature"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

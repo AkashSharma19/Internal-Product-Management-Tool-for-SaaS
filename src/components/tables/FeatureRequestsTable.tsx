@@ -20,7 +20,7 @@ import {
 } from '../common/TableShared';
 
 export const FeatureRequestsTable: React.FC = () => {
-  const { dailyIssues, deleteDailyIssue, statuses, setPreviewProductId, confirm, comments, lastOpenedMap, fetchPaginatedMeetingsData } = useDashboard();
+  const { dailyIssues, deleteDailyIssue, statuses, setPreviewProductId, confirm, comments, lastOpenedMap, fetchPaginatedMeetingsData, canUserDelete } = useDashboard();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterProduct, setFilterProduct] = useState('All');
   const [sortField, setSortField] = useState<keyof DailyIssue | null>(null);
@@ -385,17 +385,19 @@ export const FeatureRequestsTable: React.FC = () => {
                         {renderDateCell(item, 'finalRelease', ['deadline', 'uiux', 'productDeadline', 'createdAt'])}
                       </td>
                       <td>
-                        <button 
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            if (await confirm("Are you sure you want to delete this feature request?", "Delete Feature Request")) {
-                              deleteDailyIssue(item.id);
-                            }
-                          }}
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center' }}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {canUserDelete && (
+                          <button 
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (await confirm("Are you sure you want to delete this feature request?", "Delete Feature Request")) {
+                                deleteDailyIssue(item.id);
+                              }
+                            }}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center' }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

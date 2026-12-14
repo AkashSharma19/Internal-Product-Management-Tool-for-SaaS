@@ -74,6 +74,12 @@ const modelsMap: Record<string, any> = {
   campaigns: CampaignModel
 };
 
+const SOFT_DELETE_TYPES = new Set([
+  'products', 'plans', 'projects', 'amaSessions', 'studentMeetings',
+  'adminCalls', 'tarunSirMeetings', 'contentItems', 'dailyIssues', 'challenges'
+]);
+const NOT_DELETED_FILTER = { isDeleted: { $ne: true } };
+
 // --- Date helper function ---
 const parseDate = (dateStr: string): Date | null => {
   if (!dateStr) return null;
@@ -271,7 +277,7 @@ export default async function handler(req: any, res: any) {
               results[key] = await modelsMap[key].find({ userId: userId || '', completed: false }).lean();
               results['stickyNotesCompletedCount'] = [{ count: await modelsMap[key].countDocuments({ userId: userId || '', completed: true }) }] as any;
             } else {
-              const rawItems = await modelsMap[key].find({}).lean();
+              const rawItems = await modelsMap[key].find(SOFT_DELETE_TYPES.has(key) ? NOT_DELETED_FILTER : {}).lean();
               if (key === 'products') {
                 results[key] = rawItems.map((item: any) => {
                   const hasLink = item.taskLink && item.taskLink.trim() !== '';
@@ -378,11 +384,13 @@ export default async function handler(req: any, res: any) {
           const unreleasedCondition = {
             id: { $not: /^prod-temp-/ },
             finalReleaseCompleted: { $ne: true },
-            status: { $nin: completedStatuses }
+            status: { $nin: completedStatuses },
+            ...NOT_DELETED_FILTER
           };
           const dailyIssueUnreleasedCondition = {
             finalReleaseCompleted: { $ne: true },
-            status: { $nin: completedStatuses }
+            status: { $nin: completedStatuses },
+            ...NOT_DELETED_FILTER
           };
           const requestedFeatureTypes = ['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript'];
 
@@ -454,6 +462,61 @@ export default async function handler(req: any, res: any) {
           });
         }
 
+        if (action === 'deleted-items') {
+          const [products, plans, projects, amaSessions, studentMeetings, adminCalls, tarunSirMeetings, contentItems, dailyIssues, challenges] = await Promise.all([
+            ProductItemModel.find({ isDeleted: true }).lean(),
+            PlanItemModel.find({ isDeleted: true }).lean(),
+            StudentProjectModel.find({ isDeleted: true }).lean(),
+            AMASessionModel.find({ isDeleted: true }).lean(),
+            StudentMeetingModel.find({ isDeleted: true }).lean(),
+            AdminCallModel.find({ isDeleted: true }).lean(),
+            TarunSirMeetingModel.find({ isDeleted: true }).lean(),
+            ContentItemModel.find({ isDeleted: true }).lean(),
+            DailyIssueModel.find({ isDeleted: true }).lean(),
+            ChallengeModel.find({ isDeleted: true }).lean()
+          ]);
+
+          const mapRow = (collectionType: string, source: string, title: string, item: any) => ({
+            id: item.id || String(item._id),
+            collectionType,
+            source,
+            title: title || '(Untitled)',
+            product: item.product || '',
+            poc: item.poc || item.adminPoc || item.speaker || '',
+            status: item.status || '',
+            clickupStatus: item.clickupStatus || '',
+            deletedAt: item.deletedAt || item.updatedAt || '',
+            deletedBy: item.deletedBy || ''
+          });
+
+          const list = [
+            ...products.map((i: any) => {
+              const id = i.id || String(i._id);
+              const src = id.startsWith('prod-tarun-') ? 'Tarun Sir Meetings'
+                : id.startsWith('prod-ama-') ? 'Student Meetings'
+                  : id.startsWith('prod-call-') ? 'Admin Meetings'
+                    : id.startsWith('prod-breakdown-') ? 'Product Breakdown'
+                      : 'Priority Requests';
+              return mapRow('products', src, i.feature, i);
+            }),
+            ...plans.map((i: any) => mapRow('plans', 'Sprint Planning', i.task, i)),
+            ...projects.map((i: any) => mapRow('projects', 'Student Projects', i.title, i)),
+            ...amaSessions.map((i: any) => mapRow('amaSessions', 'Student Meetings (Session)', i.topic || i.cohort, i)),
+            ...studentMeetings.map((i: any) => mapRow('studentMeetings', 'Student Meetings', i.summary || i.cohort, i)),
+            ...adminCalls.map((i: any) => mapRow('adminCalls', 'Admin Meetings (Call)', i.cohortTopic, i)),
+            ...tarunSirMeetings.map((i: any) => mapRow('tarunSirMeetings', 'Tarun Sir Meetings', i.cohortTopic, i)),
+            ...contentItems.map((i: any) => mapRow('contentItems', 'Content Pipeline', i.module, i)),
+            ...dailyIssues.map((i: any) => {
+              const isReq = ['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript'].includes(i.type);
+              return mapRow('dailyIssues', isReq ? 'Requested Features' : 'Daily Needs', i.module || i.issues, i);
+            }),
+            ...challenges.map((i: any) => mapRow('challenges', 'Challenges Tracker', i.title, i))
+          ];
+
+          list.sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
+          return res.status(200).json({ success: true, data: list });
+        }
+
         if (action === 'dashboard-counts') {
           const dateRangeType = url.searchParams.get('dateRangeType') || 'all';
           const customStartDate = url.searchParams.get('startDate') || '';
@@ -461,17 +524,17 @@ export default async function handler(req: any, res: any) {
           const statusType = url.searchParams.get('statusType') || 'my';
 
           const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, speakers, productGroups, configStatuses, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, formConfigs, feedbackSubmissions] = await Promise.all([
-            ProductItemModel.find({}, 'id poc product status clickupStatus taskLink deadline productDeadline finalRelease notes finalReleaseCompleted createdAt updatedAt').lean(),
-            StudentProjectModel.find({}, 'id poc product status clickupStatus taskLink deadline productDeadline completeInfoDate title thingsWeBuild finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
-            ContentItemModel.find({}, 'id poc product status clickupStatus draftLink deadline productDeadline publishDate module subject type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
-            DailyIssueModel.find({}, 'id poc contact product status clickupStatus taskLink deadline module issues notes type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
-            StudentMeetingModel.find({}, 'id poc product status clickupStatus taskLink deadline productDeadline date cohort summary notes finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+            ProductItemModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline finalRelease notes finalReleaseCompleted createdAt updatedAt').lean(),
+            StudentProjectModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline completeInfoDate title thingsWeBuild finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+            ContentItemModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus draftLink deadline productDeadline publishDate module subject type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+            DailyIssueModel.find(NOT_DELETED_FILTER, 'id poc contact product status clickupStatus taskLink deadline module issues notes type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline date cohort summary notes finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
             ConfigSpeakerModel.find({}, 'name').lean(),
             ConfigProductGroupModel.find({}).lean(),
             ConfigStatusModel.find({}).lean(),
-            AMASessionModel.find({}, 'id date cohort topic speaker link status pinned discussion').lean(),
-            AdminCallModel.find({}, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
-            TarunSirMeetingModel.find({}, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
+            AMASessionModel.find(NOT_DELETED_FILTER, 'id date cohort topic speaker link status pinned discussion').lean(),
+            AdminCallModel.find(NOT_DELETED_FILTER, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
+            TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
             FeedbackFormConfigModel.find({}).lean(),
             FeedbackSubmissionModel.find({}).lean()
           ]);
@@ -1034,10 +1097,10 @@ export default async function handler(req: any, res: any) {
           const lastWeekEnd = toEndOfDay(lastWeekEndParam ? (parseDate(lastWeekEndParam) || defaultLastFri) : defaultLastFri);
 
           const [productsRaw, issuesRaw, projectsRaw, meetingsRaw] = await Promise.all([
-            ProductItemModel.find({}, 'id feature cohort product category status clickupStatus clickupAssignee poc taskLink productDeadline productDeadlineCompleted uiux uiuxCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted blocker').lean(),
-            DailyIssueModel.find({}, 'id module cohort product category status clickupStatus clickupAssignee poc taskLink productDeadline productDeadlineCompleted uiux uiuxCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted blocker type').lean(),
-            StudentProjectModel.find({}, 'id title product category status clickupStatus clickupAssignee poc taskLink productDeadline productDeadlineCompleted uiux uiuxCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted blocker').lean(),
-            StudentMeetingModel.find({}, 'id summary cohort product category status clickupStatus clickupAssignee poc taskLink productDeadline productDeadlineCompleted uiux uiuxCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted blocker').lean()
+            ProductItemModel.find(NOT_DELETED_FILTER, 'id feature cohort product category status clickupStatus clickupAssignee poc taskLink productDeadline productDeadlineCompleted uiux uiuxCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted blocker').lean(),
+            DailyIssueModel.find(NOT_DELETED_FILTER, 'id module cohort product category status clickupStatus clickupAssignee poc taskLink productDeadline productDeadlineCompleted uiux uiuxCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted blocker type').lean(),
+            StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product category status clickupStatus clickupAssignee poc taskLink productDeadline productDeadlineCompleted uiux uiuxCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted blocker').lean(),
+            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id summary cohort product category status clickupStatus clickupAssignee poc taskLink productDeadline productDeadlineCompleted uiux uiuxCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted blocker').lean()
           ]);
 
           const normalizedTasks: any[] = [
@@ -1747,14 +1810,14 @@ export default async function handler(req: any, res: any) {
            ];
 
           const [productsRaw, projectsRaw, amaSessionsRaw, meetingsRaw, adminCallsRaw, tarunSirMeetingsRaw, contentRaw, issuesRaw, campaignsRaw] = await Promise.all([
-            ProductItemModel.find({}).lean(),
-            StudentProjectModel.find({}).lean(),
-            AMASessionModel.find({}).lean(),
-            StudentMeetingModel.find({}).lean(),
-            AdminCallModel.find({}).lean(),
-            TarunSirMeetingModel.find({}).lean(),
-            ContentItemModel.find({}).lean(),
-            DailyIssueModel.find({}).lean(),
+            ProductItemModel.find(NOT_DELETED_FILTER).lean(),
+            StudentProjectModel.find(NOT_DELETED_FILTER).lean(),
+            AMASessionModel.find(NOT_DELETED_FILTER).lean(),
+            StudentMeetingModel.find(NOT_DELETED_FILTER).lean(),
+            AdminCallModel.find(NOT_DELETED_FILTER).lean(),
+            TarunSirMeetingModel.find(NOT_DELETED_FILTER).lean(),
+            ContentItemModel.find(NOT_DELETED_FILTER).lean(),
+            DailyIssueModel.find(NOT_DELETED_FILTER).lean(),
             isPublic ? Promise.resolve([]) : CampaignModel.find({}).lean()
           ]);
 
@@ -2118,12 +2181,12 @@ export default async function handler(req: any, res: any) {
           }
 
           const [products, projects, plans, contentItems, dailyIssues, studentMeetings] = await Promise.all([
-            ProductItemModel.find({}).lean(),
-            StudentProjectModel.find({}).lean(),
-            PlanItemModel.find({ month: monthLabel }).lean(),
-            ContentItemModel.find({}).lean(),
-            DailyIssueModel.find({}).lean(),
-            StudentMeetingModel.find({}).lean()
+            ProductItemModel.find(NOT_DELETED_FILTER).lean(),
+            StudentProjectModel.find(NOT_DELETED_FILTER).lean(),
+            PlanItemModel.find({ month: monthLabel, ...NOT_DELETED_FILTER }).lean(),
+            ContentItemModel.find(NOT_DELETED_FILTER).lean(),
+            DailyIssueModel.find(NOT_DELETED_FILTER).lean(),
+            StudentMeetingModel.find(NOT_DELETED_FILTER).lean()
           ]);
 
           const parseDateToYYYYMMDD = (dateStr: string | undefined): string => {
@@ -2299,10 +2362,10 @@ export default async function handler(req: any, res: any) {
           const isNoGroupTab = activeProduct === 'No Product Group Assigned';
 
           const dbProductFilter = exportAll
-            ? {}
+            ? NOT_DELETED_FILTER
             : isNoGroupTab
-              ? { $or: [{ product: { $exists: false } }, { product: null }, { product: '' }] }
-              : { product: activeProduct };
+              ? { $and: [NOT_DELETED_FILTER, { $or: [{ product: { $exists: false } }, { product: null }, { product: '' }] }] }
+              : { product: activeProduct, ...NOT_DELETED_FILTER };
 
           const productItems = await modelsMap['products'].find(dbProductFilter).lean();
           const studentProjects = await modelsMap['projects'].find(dbProductFilter).lean();
@@ -2311,9 +2374,9 @@ export default async function handler(req: any, res: any) {
           const dailyIssues = await modelsMap['dailyIssues'].find(dbProductFilter).lean();
 
           const [amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw] = await Promise.all([
-            modelsMap['amaSessions'].find({}, 'id').lean(),
-            modelsMap['adminCalls'].find({}, 'id').lean(),
-            modelsMap['tarunSirMeetings'].find({}, 'id').lean()
+            modelsMap['amaSessions'].find(NOT_DELETED_FILTER, 'id').lean(),
+            modelsMap['adminCalls'].find(NOT_DELETED_FILTER, 'id').lean(),
+            modelsMap['tarunSirMeetings'].find(NOT_DELETED_FILTER, 'id').lean()
           ]);
 
           const amaSessions = amaSessionsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
@@ -2533,9 +2596,15 @@ export default async function handler(req: any, res: any) {
                 priority: item.priority || '',
                 poc: item.poc || '',
                 status: item.status || '',
-                clickupStatus: hasLink ? (item.clickupStatus || item.type || '') : '',
+                coachlmsStatus: item.coachlmsStatus || '',
+                externalSource: item.externalSource || '',
+                category: item.category || '',
+                cohort: item.cohort || '',
+                clickupStatus: item.clickupStatus || '',
                 taskLink: item.taskLink || '',
                 blocker: item.blocker || '',
+                review: item.review || '',
+                reviewCompleted: !!item.reviewCompleted,
                 deadline: item.deadline || '',
                 notes: item.notes || item.issues || '',
                 product: item.product || '',
@@ -2549,7 +2618,7 @@ export default async function handler(req: any, res: any) {
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
                 blockers: item.blockers || [],
-                clickupAssignee: hasLink ? (item.clickupAssignee || '') : '',
+                clickupAssignee: item.clickupAssignee || '',
                 clickupSubtasksCount: hasLink ? (item.clickupSubtasksCount || 0) : 0,
                 committedDate: item.committedDate || '',
                 supportDocsRequired: !!item.supportDocsRequired,
@@ -2579,9 +2648,15 @@ export default async function handler(req: any, res: any) {
                 priority: item.priority || '',
                 poc: item.poc || '',
                 status: item.status || '',
-                clickupStatus: hasLink ? (item.clickupStatus || '') : '',
+                coachlmsStatus: item.coachlmsStatus || '',
+                externalSource: item.externalSource || '',
+                category: item.category || '',
+                cohort: item.cohort || '',
+                clickupStatus: item.clickupStatus || '',
                 taskLink: item.taskLink || '',
                 blocker: item.blocker || '',
+                review: item.review || '',
+                reviewCompleted: !!item.reviewCompleted,
                 deadline: item.deadline || '',
                 notes: item.notes || item.issues || '',
                 product: item.product || '',
@@ -2595,7 +2670,7 @@ export default async function handler(req: any, res: any) {
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
                 blockers: item.blockers || [],
-                clickupAssignee: hasLink ? (item.clickupAssignee || '') : '',
+                clickupAssignee: item.clickupAssignee || '',
                 clickupSubtasksCount: hasLink ? (item.clickupSubtasksCount || 0) : 0,
                 committedDate: item.committedDate || '',
                 supportDocsRequired: !!item.supportDocsRequired,
@@ -2691,11 +2766,11 @@ export default async function handler(req: any, res: any) {
             };
 
             const [productsRaw, projectsRaw, contentRaw, meetingsRaw, issuesRaw] = await Promise.all([
-              modelsMap['products'].find({}, 'id product notes status finalReleaseCompleted').lean(),
-              modelsMap['projects'].find({}, 'product status finalReleaseCompleted').lean(),
-              modelsMap['contentItems'].find({}, 'product status finalReleaseCompleted').lean(),
-              modelsMap['studentMeetings'].find({}, 'product status finalReleaseCompleted').lean(),
-              modelsMap['dailyIssues'].find({}, 'product status finalReleaseCompleted').lean()
+              modelsMap['products'].find(NOT_DELETED_FILTER, 'id product notes status finalReleaseCompleted').lean(),
+              modelsMap['projects'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted').lean(),
+              modelsMap['contentItems'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted').lean(),
+              modelsMap['studentMeetings'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted').lean(),
+              modelsMap['dailyIssues'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted').lean()
             ]);
 
             const products = productsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
@@ -2969,11 +3044,11 @@ export default async function handler(req: any, res: any) {
 
           // Fetch all assignees from the 5 main collections
           const [products, sprintPlan, projects, contentItems, dailyIssues] = await Promise.all([
-            modelsMap['products'].find({}, 'clickupAssignee clickupStatus status finalReleaseCompleted notes id taskLink').lean(),
-            modelsMap['plans'].find({}, 'clickupAssignee clickupStatus status link').lean(),
-            modelsMap['projects'].find({}, 'clickupAssignee clickupStatus status finalReleaseCompleted taskLink').lean(),
-            modelsMap['contentItems'].find({}, 'clickupAssignee clickupStatus status finalReleaseCompleted draftLink').lean(),
-            modelsMap['dailyIssues'].find({}, 'clickupAssignee clickupStatus status finalReleaseCompleted taskLink').lean()
+            modelsMap['products'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted notes id taskLink').lean(),
+            modelsMap['plans'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status link').lean(),
+            modelsMap['projects'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted taskLink').lean(),
+            modelsMap['contentItems'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted draftLink').lean(),
+            modelsMap['dailyIssues'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted taskLink').lean()
           ]);
 
           const allDocs = [
@@ -3156,8 +3231,8 @@ export default async function handler(req: any, res: any) {
           const isUnassigned = name === 'Unassigned';
           
           const queryFilter = isUnassigned
-            ? { $or: [{ clickupAssignee: { $exists: false } }, { clickupAssignee: null }, { clickupAssignee: '' }] }
-            : { clickupAssignee: new RegExp(`\\b${escapeRegex(name)}\\b`, 'i') };
+            ? { $and: [NOT_DELETED_FILTER, { $or: [{ clickupAssignee: { $exists: false } }, { clickupAssignee: null }, { clickupAssignee: '' }] }] }
+            : { clickupAssignee: new RegExp(`\\b${escapeRegex(name)}\\b`, 'i'), ...NOT_DELETED_FILTER };
 
           const [products, sprintPlan, projects, contentItems, dailyIssues] = await Promise.all([
             modelsMap['products'].find(queryFilter).lean(),
@@ -3509,7 +3584,7 @@ export default async function handler(req: any, res: any) {
           };
 
           if (type === 'challenges') {
-            const rawChallenges = await modelsMap['challenges'].find({}).lean();
+            const rawChallenges = await modelsMap['challenges'].find(NOT_DELETED_FILTER).lean();
             const filterDepartments = url.searchParams.get('departments') ? (url.searchParams.get('departments') || '').split(',') : [];
             const filterStatuses = statusesParam ? statusesParam.split(',') : [];
             const priorityParam = url.searchParams.get('priority') || '';
@@ -3562,7 +3637,7 @@ export default async function handler(req: any, res: any) {
           }
 
           if (type === 'featureRequests') {
-            const rawIssues = await modelsMap['dailyIssues'].find({}).lean();
+            const rawIssues = await modelsMap['dailyIssues'].find(NOT_DELETED_FILTER).lean();
             const productParam = url.searchParams.get('product') || '';
             const requestTypeParam = url.searchParams.get('requestType') || 'FEATURE';
 
@@ -3636,14 +3711,14 @@ export default async function handler(req: any, res: any) {
 
             // Query total counts for Bug and Improvement sub-tabs
             const [totalBugs, completedBugs, totalImprovements, completedImprovements] = await Promise.all([
-              modelsMap['dailyIssues'].countDocuments({ type: bugTypeFilter }),
-              modelsMap['dailyIssues'].countDocuments({ type: bugTypeFilter, finalReleaseCompleted: true }),
-              modelsMap['dailyIssues'].countDocuments({ type: 'Improvement' }),
-              modelsMap['dailyIssues'].countDocuments({ type: 'Improvement', finalReleaseCompleted: true })
+              modelsMap['dailyIssues'].countDocuments({ type: bugTypeFilter, ...NOT_DELETED_FILTER }),
+              modelsMap['dailyIssues'].countDocuments({ type: bugTypeFilter, finalReleaseCompleted: true, ...NOT_DELETED_FILTER }),
+              modelsMap['dailyIssues'].countDocuments({ type: 'Improvement', ...NOT_DELETED_FILTER }),
+              modelsMap['dailyIssues'].countDocuments({ type: 'Improvement', finalReleaseCompleted: true, ...NOT_DELETED_FILTER })
             ]);
 
             // Construct filter query for the requested page
-            const filterQuery: any = {};
+            const filterQuery: any = { ...NOT_DELETED_FILTER };
             if (issueTypeParam === 'Improvement') {
               filterQuery.type = 'Improvement';
             } else if (issueTypeParam === 'Bug') {
@@ -7445,6 +7520,28 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
 
       if (action === 'delete') {
         if (!id) return res.status(400).json({ success: false, error: 'ID is required for delete' });
+
+        let actorName = '';
+        if (type !== 'stickyNotes' && type !== 'comments') {
+          const reqUserId = String(req.headers['x-user-id'] || '').trim();
+          const host = req.headers.host || '';
+          const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
+          if (reqUserId) {
+            if (reqUserId.startsWith('guest-')) {
+              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
+            }
+            const actor = await ConfigSpeakerModel.findOne({ id: reqUserId }).lean() as any;
+            if (actor) actorName = actor.name || '';
+            if (actor && actor.isAdmin === false) {
+              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
+            }
+            if (!isLocalhost && !actor) {
+              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
+            }
+          } else if (!isLocalhost) {
+            return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
+          }
+        }
         
         // Use key for settings, and id for all other tables
         const query = type === 'settings' ? { key: id } : { id };
@@ -7455,7 +7552,32 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
             modelsMap['tarunSirMeetings'].updateMany({ categoryId: id }, { $set: { categoryId: '' } })
           ]);
         }
+        if (SOFT_DELETE_TYPES.has(type) && !data?.permanent) {
+          await Model.findOneAndUpdate(query, {
+            $set: {
+              isDeleted: true,
+              deletedAt: new Date().toISOString(),
+              deletedBy: actorName
+            }
+          });
+          return res.status(200).json({ success: true, softDeleted: true });
+        }
         await Model.findOneAndDelete(query);
+        return res.status(200).json({ success: true });
+      }
+
+      if (action === 'restore') {
+        if (!id) return res.status(400).json({ success: false, error: 'ID is required for restore' });
+        if (!SOFT_DELETE_TYPES.has(type)) {
+          return res.status(400).json({ success: false, error: 'Restore is not supported for this entity type' });
+        }
+        await Model.findOneAndUpdate({ id }, {
+          $set: {
+            isDeleted: false,
+            deletedAt: '',
+            deletedBy: ''
+          }
+        });
         return res.status(200).json({ success: true });
       }
 

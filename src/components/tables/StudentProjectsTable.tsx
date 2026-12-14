@@ -29,7 +29,7 @@ import {
 } from '../common/TableShared';
 
 export const StudentProjectsTable: React.FC = () => {
-  const { studentProjects, updateStudentProject, addStudentProject, deleteStudentProject, openPreviewForFeature, statuses, productItems, canUserEdit, currentUser, confirm, formConfigs } = useDashboard();
+  const { studentProjects, updateStudentProject, addStudentProject, deleteStudentProject, openPreviewForFeature, statuses, productItems, canUserDelete, currentUser, confirm, formConfigs } = useDashboard();
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [drawerItemId, setDrawerItemId] = useState<string | null>(null);
@@ -503,7 +503,7 @@ export const StudentProjectsTable: React.FC = () => {
                           </button>
                         );
                       })()}
-                      {canUserEdit && (
+                      {canUserDelete && (
                         <button 
                           onClick={async (e) => {
                             e.stopPropagation();

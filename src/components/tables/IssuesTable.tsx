@@ -22,7 +22,7 @@ import {
 } from '../common/TableShared';
 
 export const IssuesTable: React.FC = () => {
-  const { dailyIssues, addDailyIssue, deleteDailyIssue, statuses, setPreviewProductId, previewProductId, currentUser, confirm, fetchPaginatedMeetingsData } = useDashboard();
+  const { dailyIssues, addDailyIssue, deleteDailyIssue, statuses, setPreviewProductId, previewProductId, currentUser, confirm, fetchPaginatedMeetingsData, canUserDelete } = useDashboard();
   const [subTab, setSubTab] = useState<'Bug' | 'Improvement'>('Bug');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPriority, setFilterPriority] = useState('All');
@@ -385,18 +385,20 @@ export const IssuesTable: React.FC = () => {
           {renderDateCell(item, 'finalRelease', ['deadline', 'uiux', 'productDeadline', 'createdAt'])}
         </td>
         <td>
-          <button 
-            onClick={async (e) => {
-              e.stopPropagation();
-              if (await confirm("Are you sure you want to delete this daily need?", "Delete Daily Need")) {
-                await deleteDailyIssue(item.id);
-                loadData();
-              }
-            }} 
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center' }}
-          >
-            <Trash2 size={14} />
-          </button>
+          {canUserDelete && (
+            <button 
+              onClick={async (e) => {
+                e.stopPropagation();
+                if (await confirm("Are you sure you want to delete this daily need?", "Delete Daily Need")) {
+                  await deleteDailyIssue(item.id);
+                  loadData();
+                }
+              }} 
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center' }}
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
         </td>
       </tr>
     );

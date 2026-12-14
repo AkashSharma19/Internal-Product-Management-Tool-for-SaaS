@@ -290,7 +290,7 @@ const SpeakersSection: React.FC = () => {
                         ON
                       </span>
                       <span style={{ color: 'var(--text-secondary)' }}>
-                        Grants write access to add, edit, or delete items across all workspace modules.
+                        Grants write access to add and edit items across workspace modules (delete is restricted to Admins).
                       </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
@@ -354,7 +354,7 @@ const SpeakersSection: React.FC = () => {
                         ON
                       </span>
                       <span style={{ color: 'var(--text-secondary)' }}>
-                        Full admin access: add/delete team members, toggle permissions, and manage configs.
+                        Full admin access: add/delete team members, delete workspace items, toggle permissions, and manage configs.
                       </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>

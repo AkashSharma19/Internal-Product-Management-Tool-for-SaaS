@@ -28,6 +28,7 @@ import { TeamView } from './components/TeamView';
 import { StickyNotesBot } from './components/StickyNotesBot';
 import { ReleaseNotes } from './components/ReleaseNotes';
 import { CampaignBuilder } from './components/CampaignBuilder';
+import { DeletedTasksView } from './components/DeletedTasksView';
 import { ALL_APP_TAB_IDS, canUserAccessTab } from './constants/tabs';
 import {
   LayoutDashboard,
@@ -61,7 +62,8 @@ import {
   Rocket,
   BookMarked,
   Presentation,
-  Megaphone
+  Megaphone,
+  Trash2
 } from 'lucide-react';
 
 import { isAudioMuted, toggleAudioMute, playPopSound } from './utils/audio';
@@ -2019,6 +2021,7 @@ const DashboardContent: React.FC = () => {
     {
       title: "System Settings",
       items: [
+        { id: 'deleted', label: 'Deleted', icon: <Trash2 size={18} /> },
         { id: 'config', label: 'Configuration', icon: <Settings size={18} /> },
       ]
     }
@@ -2072,6 +2075,8 @@ const DashboardContent: React.FC = () => {
         return <AdoptionTable />;
       case 'campaigns':
         return <CampaignBuilder />;
+      case 'deleted':
+        return <DeletedTasksView />;
       case 'config':
         return <ConfigSection />;
       default:

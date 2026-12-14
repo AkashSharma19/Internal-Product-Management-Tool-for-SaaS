@@ -27,7 +27,7 @@ import {
 } from '../common/TableShared';
 
 export const ProductTable: React.FC = () => {
-  const { productItems, addProductItem, updateProductItem, deleteProductItem, setPreviewProductId, statuses, canUserEdit, currentUser, confirm } = useDashboard();
+  const { productItems, addProductItem, updateProductItem, deleteProductItem, setPreviewProductId, statuses, canUserEdit, canUserDelete, currentUser, confirm } = useDashboard();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPriority, setFilterPriority] = useState('All');
   const [filterStatuses, setFilterStatuses] = useState<string[]>([]);
@@ -414,7 +414,7 @@ export const ProductTable: React.FC = () => {
                   </td>
 
                   <td>
-                    {canUserEdit && (
+                    {canUserDelete && (
                       <button 
                         onClick={async (e) => {
                           e.stopPropagation();

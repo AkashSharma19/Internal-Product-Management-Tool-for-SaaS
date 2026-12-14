@@ -42,6 +42,7 @@ export const ProductWiseSheet: React.FC = () => {
     statuses,
     speakers,
     currentUser,
+    canUserDelete,
     confirm,
     alert,
     comments,
@@ -146,48 +147,13 @@ export const ProductWiseSheet: React.FC = () => {
         } else if (item.sourceLabel === 'Student Projects') {
           openPreview = () => openPreviewRef.current(item.feature, item);
         } else if (item.sourceLabel === 'Content Pipeline') {
-          openPreview = () => openPreviewRef.current(item.feature, {
-            description: item.description,
-            status: item.status,
-            clickupStatus: item.clickupStatus,
-            priority: item.priority,
-            poc: item.poc,
-            product: item.product,
-            productDeadline: item.productDeadline,
-            uiux: item.uiux,
-            deadline: item.deadline,
-            finalRelease: item.finalRelease,
-            productDeadlineCompleted: item.productDeadlineCompleted,
-            uiuxCompleted: item.uiuxCompleted,
-            deadlineCompleted: item.deadlineCompleted,
-            finalReleaseCompleted: item.finalReleaseCompleted,
-          });
+          openPreview = () => setPreviewProductIdRef.current(item.sourceId);
         } else if (item.sourceLabel === 'Student Meetings') {
           openPreview = () => openPreviewRef.current(item.module || item.feature, item);
         } else if (item.sourceLabel === 'Daily Issues') {
-          openPreview = () => openPreviewRef.current(item.module || item.feature, {
-            description: item.description,
-            product: item.product,
-            module: item.module,
-            notes: item.notes,
-            clickupStatus: item.clickupStatus,
-            productDeadlineCompleted: item.productDeadlineCompleted,
-            uiuxCompleted: item.uiuxCompleted,
-            deadlineCompleted: item.deadlineCompleted,
-            finalReleaseCompleted: item.finalReleaseCompleted,
-          });
+          openPreview = () => setPreviewProductIdRef.current(item.sourceId);
         } else if (item.sourceLabel === 'Feature Request') {
-          openPreview = () => openPreviewRef.current(item.module || item.feature, {
-            description: item.description,
-            product: item.product,
-            module: item.module,
-            notes: item.notes,
-            clickupStatus: item.clickupStatus,
-            productDeadlineCompleted: item.productDeadlineCompleted,
-            uiuxCompleted: item.uiuxCompleted,
-            deadlineCompleted: item.deadlineCompleted,
-            finalReleaseCompleted: item.finalReleaseCompleted,
-          });
+          openPreview = () => setPreviewProductIdRef.current(item.sourceId);
         }
 
         return {
@@ -761,31 +727,38 @@ export const ProductWiseSheet: React.FC = () => {
                           </div>
                         </td>
                         <td>
-                          {item.status ? (() => {
-                            const matched = statuses.find(s => s.label === item.status);
-                            if (matched) {
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', alignItems: 'flex-start' }}>
+                            {item.status ? (() => {
+                              const matched = statuses.find(s => s.label === item.status);
+                              if (matched) {
+                                return (
+                                  <span className="badge" style={{
+                                    backgroundColor: `${matched.color}14`,
+                                    color: matched.color,
+                                    borderColor: `${matched.color}33`,
+                                    borderStyle: 'solid',
+                                    borderWidth: '1px'
+                                  }}>
+                                    {item.status}
+                                  </span>
+                                );
+                              }
                               return (
-                                <span className="badge" style={{
-                                  backgroundColor: `${matched.color}14`,
-                                  color: matched.color,
-                                  borderColor: `${matched.color}33`,
-                                  borderStyle: 'solid',
-                                  borderWidth: '1px'
-                                }}>
+                                <span className={`badge ${
+                                  item.status === 'On Hold' ? 'status-hold' :
+                                  item.status === 'In Progress' ? 'status-progress' :
+                                  item.status === 'Ongoing' ? 'status-ongoing' : 'status-completed'
+                                }`}>
                                   {item.status}
                                 </span>
                               );
-                            }
-                            return (
-                              <span className={`badge ${
-                                item.status === 'On Hold' ? 'status-hold' :
-                                item.status === 'In Progress' ? 'status-progress' :
-                                item.status === 'Ongoing' ? 'status-ongoing' : 'status-completed'
-                              }`}>
-                                {item.status}
+                            })() : '—'}
+                            {(item as any).coachlmsStatus && (
+                              <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                Coach LMS: {(item as any).coachlmsStatus}
                               </span>
-                            );
-                          })() : '—'}
+                            )}
+                          </div>
                         </td>
                         <td>
                           {item.clickupStatus ? (
@@ -840,7 +813,7 @@ export const ProductWiseSheet: React.FC = () => {
                           ) : '—'}
                         </td>
                         <td>
-                          {item.canDelete && (
+                          {canUserDelete && item.canDelete && (
                             <button 
                               onClick={async (e) => {
                                 e.stopPropagation();

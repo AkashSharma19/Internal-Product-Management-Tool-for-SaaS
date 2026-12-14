@@ -279,7 +279,7 @@ export const PlanTable: React.FC = () => {
     studentMeetings, updateStudentMeeting,
     dailyIssues, updateDailyIssue,
     productGroups: configProductGroups,
-    openPreviewForFeature, canUserEdit, confirm, comments, lastOpenedMap,
+    openPreviewForFeature, canUserEdit, canUserDelete, confirm, comments, lastOpenedMap,
     isLoadingSprint, fetchSprintData
   } = useDashboard();
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
@@ -1980,7 +1980,7 @@ export const PlanTable: React.FC = () => {
                                                 <ExternalLink size={12} />
                                               </a>
                                             )}
-                                            {canUserEdit && (
+                                            {canUserDelete && (
                                               <button
                                                 onClick={async () => {
                                                   if (await confirm('Are you sure you want to delete this sprint task?', 'Delete Sprint Task')) {

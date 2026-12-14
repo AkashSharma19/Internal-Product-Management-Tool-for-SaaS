@@ -23,7 +23,7 @@ import {
 export const ContentTable: React.FC = () => {
   const { 
     contentItems, addContentItem, deleteContentItem, 
-    setPreviewProductId, statuses: configStatuses, currentUser, confirm
+    setPreviewProductId, statuses: configStatuses, currentUser, confirm, canUserDelete
   } = useDashboard();
   const contentStatuses = configStatuses;
   const statusOptions = contentStatuses.length > 0 
@@ -309,17 +309,19 @@ export const ContentTable: React.FC = () => {
 
                   {/* Actions */}
                   <td>
-                    <button 
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        if (await confirm("Are you sure you want to delete this content item?", "Delete Content Item")) {
-                          deleteContentItem(item.id);
-                        }
-                      }} 
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center' }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
+                    {canUserDelete && (
+                      <button 
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          if (await confirm("Are you sure you want to delete this content item?", "Delete Content Item")) {
+                            deleteContentItem(item.id);
+                          }
+                        }} 
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', display: 'flex', alignItems: 'center' }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
