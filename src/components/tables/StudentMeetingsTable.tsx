@@ -1642,13 +1642,6 @@ export const StudentMeetingsTable: React.FC = () => {
                                           </td>
                                           <td>{feat.product || '—'}</td>
                                           <td>
-                                            {feat.priority ? (
-                                              <span className={`badge badge-${feat.priority.toLowerCase()}`}>
-                                                {feat.priority}
-                                              </span>
-                                            ) : '—'}
-                                          </td>
-                                          <td>
                                             {feat.status ? (
                                               <span className={`badge ${
                                                 feat.status === 'On Hold' ? 'status-hold' :
