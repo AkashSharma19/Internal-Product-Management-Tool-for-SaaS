@@ -704,23 +704,79 @@ export const formatToDatetimeLocalValue = (dateStr: string): string => {
   return dateStr;
 };
 
-export const getDateDiffDays = (dateStr1: string | undefined, dateStr2: string | undefined): string => {
-  if (!dateStr1 || !dateStr2) return '';
+export interface HolidayEntry {
+  date: string; // YYYY-MM-DD
+  name?: string;
+}
+
+let configuredWorkingDaysSet: Set<number> = new Set([1, 2, 3, 4, 5]);
+let configuredHolidaysSet: Set<string> = new Set();
+let configuredWorkingHoursPerDay: number = 8;
+
+export const setWorkingScheduleConfig = (
+  workingDays: number[],
+  holidays: HolidayEntry[],
+  workingHoursPerDay: number = 8
+) => {
+  configuredWorkingDaysSet = new Set(Array.isArray(workingDays) ? workingDays : [1, 2, 3, 4, 5]);
+  configuredHolidaysSet = new Set(
+    (Array.isArray(holidays) ? holidays : [])
+      .map(h => parseDateToYYYYMMDD(h?.date))
+      .filter(Boolean)
+  );
+  configuredWorkingHoursPerDay = Number.isFinite(workingHoursPerDay) && workingHoursPerDay > 0
+    ? workingHoursPerDay
+    : 8;
+};
+
+const toIsoYMD = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const countWorkingDays = (start: Date, end: Date): number => {
+  let count = 0;
+  const cursor = new Date(start.getTime());
+  cursor.setDate(cursor.getDate() + 1);
+  let guard = 0;
+  while (cursor <= end && guard < 3650) {
+    if (configuredWorkingDaysSet.has(cursor.getDay()) && !configuredHolidaysSet.has(toIsoYMD(cursor))) {
+      count++;
+    }
+    cursor.setDate(cursor.getDate() + 1);
+    guard++;
+  }
+  return count;
+};
+
+export const getWorkingDaysDiffCount = (dateStr1: string | undefined, dateStr2: string | undefined): number | null => {
+  if (!dateStr1 || !dateStr2) return null;
   try {
-    const d1 = new Date(dateStr1);
-    const d2 = new Date(dateStr2);
-    if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return '';
-    
+    const iso1 = parseDateToYYYYMMDD(dateStr1);
+    const iso2 = parseDateToYYYYMMDD(dateStr2);
+    const d1 = iso1 ? new Date(`${iso1}T12:00:00`) : new Date(dateStr1);
+    const d2 = iso2 ? new Date(`${iso2}T12:00:00`) : new Date(dateStr2);
+    if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return null;
+
     d1.setHours(12, 0, 0, 0);
     d2.setHours(12, 0, 0, 0);
-    
-    const diffTime = d2.getTime() - d1.getTime();
-    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
-    
-    return diffDays >= 0 ? `+${diffDays}d` : `${diffDays}d`;
+
+    if (toIsoYMD(d1) === toIsoYMD(d2)) return 0;
+    if (d2 > d1) return countWorkingDays(d1, d2);
+    return -countWorkingDays(d2, d1);
   } catch (e) {
-    return '';
+    return null;
   }
+};
+
+export const getWorkingHoursBetween = (dateStr1: string | undefined, dateStr2: string | undefined): number | null => {
+  const days = getWorkingDaysDiffCount(dateStr1, dateStr2);
+  if (days === null) return null;
+  return Math.round(days * configuredWorkingHoursPerDay * 10) / 10;
+};
+
+export const getDateDiffDays = (dateStr1: string | undefined, dateStr2: string | undefined): string => {
+  const diffDays = getWorkingDaysDiffCount(dateStr1, dateStr2);
+  if (diffDays === null) return '';
+  return diffDays >= 0 ? `+${diffDays}d` : `${diffDays}d`;
 };
 
 export const isDateOverdue = (dateStr: string | undefined, isCompleted: boolean | undefined): boolean => {

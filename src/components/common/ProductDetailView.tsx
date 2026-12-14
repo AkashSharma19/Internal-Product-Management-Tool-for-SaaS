@@ -45,6 +45,8 @@ import {
   extractClickupTaskId,
   formatDateToShortPattern,
   getDateDiffDays,
+  getWorkingDaysDiffCount,
+  getWorkingHoursBetween,
   isCompletedStatus,
   isDateOverdue
 } from './tableUtils';
@@ -64,7 +66,7 @@ export interface ProductDetailViewProps {
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBack, onUpdate }) => {
-  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm } = useDashboard();
+  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm, workingDays, holidays, workingHoursPerDay } = useDashboard();
   const isDailyNeed = activeTab === 'issues' || dailyIssues.some(d => d.id === item.id);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -1112,7 +1114,36 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
 
             {/* HORIZONTAL TIMELINE FOR MILESTONES */}
             <div className="premium-timeline-container" style={{ position: 'relative', zIndex: steps.some(s => s.isEditing) ? 50 : 20 }}>
-              <h4 className="premium-timeline-title">Milestone Checkpoints</h4>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
+                <h4 className="premium-timeline-title" style={{ margin: 0 }}>Milestone Checkpoints</h4>
+                {(() => {
+                  void workingDays;
+                  void holidays;
+                  const latestMilestone = item.finalRelease || item.committedDate || item.deadline || item.review || item.uiux || item.productDeadline;
+                  const totalDays = item.createdAt && latestMilestone ? getWorkingDaysDiffCount(item.createdAt, latestMilestone) : null;
+                  const totalHours = item.createdAt && latestMilestone ? getWorkingHoursBetween(item.createdAt, latestMilestone) : null;
+                  if (totalHours === null || totalDays === null) return null;
+                  return (
+                    <span
+                      title={`Calculated from Created (${formatDateToShortPattern(item.createdAt || '')}) to ${formatDateToShortPattern(latestMilestone || '')} excluding non-working days & holidays`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        backgroundColor: 'var(--primary-glow)',
+                        color: 'var(--primary)',
+                        border: '1px solid rgba(99, 102, 241, 0.25)'
+                      }}
+                    >
+                      Total Working Hours: {totalHours}h ({totalDays}d × {workingHoursPerDay}h)
+                    </span>
+                  );
+                })()}
+              </div>
               <div className="premium-timeline-track-wrapper">
                 <div className="premium-timeline-line-connector">
                   <div

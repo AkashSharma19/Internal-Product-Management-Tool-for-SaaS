@@ -4,6 +4,7 @@ import { TabContainer } from './TabContainer';
 import { stripHtml } from '../utils/text';
 import { Video, PhoneCall, Crown, ChevronLeft, ChevronRight, Star, Table2, LayoutGrid, FileText } from 'lucide-react';
 import { WeeklyReportModal } from './WeeklyReportModal';
+import { getDateDiffDays } from './common/tableUtils';
 const isSameStatus = (s1: string | undefined, s2: string | undefined) => {
   if (!s1 || !s2) return false;
   return s1.toLowerCase().trim() === s2.toLowerCase().trim();
@@ -88,25 +89,6 @@ const getDateSpanStyle = (dateStr: string | undefined, isCompleted: boolean | un
     }
   } catch (e) {}
   return {};
-};
-
-const getDateDiffDays = (dateStr1: string | undefined, dateStr2: string | undefined): string => {
-  if (!dateStr1 || !dateStr2) return '';
-  try {
-    const d1 = new Date(parseDateToYYYYMMDD(dateStr1));
-    const d2 = new Date(parseDateToYYYYMMDD(dateStr2));
-    if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return '';
-    
-    d1.setHours(12, 0, 0, 0);
-    d2.setHours(12, 0, 0, 0);
-    
-    const diffTime = d2.getTime() - d1.getTime();
-    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
-    
-    return diffDays >= 0 ? `+${diffDays}d` : `${diffDays}d`;
-  } catch (e) {
-    return '';
-  }
 };
 
 const formatDateToUserPattern = (dateStr: string | undefined): string => {

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { AlertCircle, CheckCircle, Info } from 'lucide-react';
 import { triggerReleaseConfetti } from '../utils/confetti';
+import { setWorkingScheduleConfig, type HolidayEntry } from '../components/common/tableUtils';
 import type { 
   ProductItem, 
   PlanItem, 
@@ -230,6 +231,12 @@ interface DashboardContextType {
   updateSharableCalendarSources: (val: string) => void;
   sharableCalendarStages: string;
   updateSharableCalendarStages: (val: string) => void;
+  workingDays: number[];
+  updateWorkingDays: (days: number[]) => void;
+  holidays: HolidayEntry[];
+  updateHolidays: (list: HolidayEntry[]) => void;
+  workingHoursPerDay: number;
+  updateWorkingHoursPerDay: (hrs: number) => void;
 
   // Email Digest Settings
   digestRecipient: string;
@@ -874,6 +881,40 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [sharableCalendarStages, setSharableCalendarStages] = useState<string>(() => {
     return localStorage.getItem('config-sharable-calendar-stages') || 'Specs,UI/UX,Review,Dev,Release';
   });
+
+  const [workingDays, setWorkingDays] = useState<number[]>(() => {
+    try {
+      const saved = localStorage.getItem('config-working-days');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [1, 2, 3, 4, 5];
+  });
+
+  const [holidays, setHolidays] = useState<HolidayEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem('config-holidays');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const [workingHoursPerDay, setWorkingHoursPerDay] = useState<number>(() => {
+    const saved = parseFloat(localStorage.getItem('config-working-hours-per-day') || '');
+    return Number.isFinite(saved) && saved > 0 ? saved : 8;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('config-working-days', JSON.stringify(workingDays));
+    localStorage.setItem('config-holidays', JSON.stringify(holidays));
+    localStorage.setItem('config-working-hours-per-day', String(workingHoursPerDay));
+    setWorkingScheduleConfig(workingDays, holidays, workingHoursPerDay);
+  }, [workingDays, holidays, workingHoursPerDay]);
 
   const [digestRecipient, setDigestRecipient] = useState<string>(() => {
     return localStorage.getItem('config-digest-recipient') || '';
@@ -1963,6 +2004,28 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const calStagesSetting = db.settings.find((s: any) => s.key === 'sharableCalendarStages');
           if (calStagesSetting) setSharableCalendarStages(calStagesSetting.value || 'Specs,UI/UX,Review,Dev,Release');
 
+          const workingDaysSetting = db.settings.find((s: any) => s.key === 'workingDays');
+          if (workingDaysSetting) {
+            try {
+              const parsed = JSON.parse(workingDaysSetting.value || '[]');
+              if (Array.isArray(parsed)) setWorkingDays(parsed);
+            } catch {}
+          }
+
+          const holidaysSetting = db.settings.find((s: any) => s.key === 'holidays');
+          if (holidaysSetting) {
+            try {
+              const parsed = JSON.parse(holidaysSetting.value || '[]');
+              if (Array.isArray(parsed)) setHolidays(parsed);
+            } catch {}
+          }
+
+          const workingHoursSetting = db.settings.find((s: any) => s.key === 'workingHoursPerDay');
+          if (workingHoursSetting) {
+            const parsed = parseFloat(workingHoursSetting.value || '');
+            if (Number.isFinite(parsed) && parsed > 0) setWorkingHoursPerDay(parsed);
+          }
+
           const recipientSetting = db.settings.find((s: any) => s.key === 'digestRecipient');
           if (recipientSetting) setDigestRecipient(recipientSetting.value || '');
 
@@ -2177,6 +2240,27 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const updateSharableCalendarStages = (val: string) => {
     setSharableCalendarStages(val);
     persistChange('update', 'settings', 'sharableCalendarStages', { id: 'sharableCalendarStages', key: 'sharableCalendarStages', value: val });
+  };
+
+  const updateWorkingDays = (days: number[]) => {
+    const clean = Array.from(new Set(days)).filter(d => d >= 0 && d <= 6).sort((a, b) => a - b);
+    setWorkingDays(clean);
+    setWorkingScheduleConfig(clean, holidays, workingHoursPerDay);
+    persistChange('update', 'settings', 'workingDays', { id: 'workingDays', key: 'workingDays', value: JSON.stringify(clean) });
+  };
+
+  const updateHolidays = (list: HolidayEntry[]) => {
+    const clean = [...list].sort((a, b) => a.date.localeCompare(b.date));
+    setHolidays(clean);
+    setWorkingScheduleConfig(workingDays, clean, workingHoursPerDay);
+    persistChange('update', 'settings', 'holidays', { id: 'holidays', key: 'holidays', value: JSON.stringify(clean) });
+  };
+
+  const updateWorkingHoursPerDay = (hrs: number) => {
+    const clean = Number.isFinite(hrs) && hrs > 0 ? Math.min(24, hrs) : 8;
+    setWorkingHoursPerDay(clean);
+    setWorkingScheduleConfig(workingDays, holidays, clean);
+    persistChange('update', 'settings', 'workingHoursPerDay', { id: 'workingHoursPerDay', key: 'workingHoursPerDay', value: String(clean) });
   };
 
   const updateDigestRecipient = (val: string) => {
@@ -3431,6 +3515,9 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       googleAllowedDomains, setGoogleAllowedDomains: updateGoogleAllowedDomains,
       sharableCalendarSources, updateSharableCalendarSources,
       sharableCalendarStages, updateSharableCalendarStages,
+      workingDays, updateWorkingDays,
+      holidays, updateHolidays,
+      workingHoursPerDay, updateWorkingHoursPerDay,
       currentUser, canUserEdit, canUserDelete, loginUser, loginUserByEmail, logoutUser,
       isLoading, syncStatus, lastSyncError,
       confirm,

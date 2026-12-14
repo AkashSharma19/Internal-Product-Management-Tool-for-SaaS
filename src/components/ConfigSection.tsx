@@ -5750,7 +5750,265 @@ const GroupsAndStatusesSection: React.FC = () => {
 };
 
 
-type ConfigTab = 'speakers' | 'groups' | 'statuses' | 'programs' | 'integrations' | 'forms' | 'calendar';
+const WEEKDAY_OPTIONS = [
+  { day: 0, short: 'Sun', full: 'Sunday' },
+  { day: 1, short: 'Mon', full: 'Monday' },
+  { day: 2, short: 'Tue', full: 'Tuesday' },
+  { day: 3, short: 'Wed', full: 'Wednesday' },
+  { day: 4, short: 'Thu', full: 'Thursday' },
+  { day: 5, short: 'Fri', full: 'Friday' },
+  { day: 6, short: 'Sat', full: 'Saturday' },
+];
+
+const WorkingScheduleSection: React.FC = () => {
+  const { workingDays, updateWorkingDays, holidays, updateHolidays, workingHoursPerDay, updateWorkingHoursPerDay, currentUser } = useDashboard();
+  const isAdmin = currentUser ? (currentUser.isAdmin !== false) : true;
+  const [newDate, setNewDate] = useState('');
+  const [newName, setNewName] = useState('');
+
+  const toggleDay = (day: number) => {
+    if (!isAdmin) return;
+    if (workingDays.includes(day)) {
+      updateWorkingDays(workingDays.filter(d => d !== day));
+    } else {
+      updateWorkingDays([...workingDays, day]);
+    }
+  };
+
+  const handleAddHoliday = () => {
+    if (!isAdmin || !newDate) return;
+    const filtered = holidays.filter(h => h.date !== newDate);
+    updateHolidays([...filtered, { date: newDate, name: newName.trim() || 'Holiday' }]);
+    setNewDate('');
+    setNewName('');
+  };
+
+  const handleRemoveHoliday = (dateStr: string) => {
+    if (!isAdmin) return;
+    updateHolidays(holidays.filter(h => h.date !== dateStr));
+  };
+
+  const formatHolidayDate = (iso: string) => {
+    const d = new Date(`${iso}T12:00:00`);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+  };
+
+  return (
+    <SectionCard
+      icon={<Calendar size={16} />}
+      title="Working Days & Holidays"
+      subtitle="Non-working weekdays and holidays are excluded from +days duration badges across all pages"
+    >
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem', alignItems: 'start' }}>
+        {/* Working Days Card */}
+        <div style={{
+          border: '1px solid var(--border)',
+          borderRadius: '10px',
+          padding: '1.15rem',
+          backgroundColor: 'var(--background)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div>
+              <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>Weekly Working Days</div>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                Select which days of the week count toward milestone durations.
+              </div>
+            </div>
+            {isAdmin && (
+              <div style={{ display: 'flex', gap: '0.35rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                  onClick={() => updateWorkingDays([1, 2, 3, 4, 5])}
+                >
+                  Mon–Fri
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                  onClick={() => updateWorkingDays([1, 2, 3, 4, 5, 6])}
+                >
+                  Mon–Sat
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+            {WEEKDAY_OPTIONS.map(w => {
+              const active = workingDays.includes(w.day);
+              return (
+                <button
+                  key={w.day}
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => toggleDay(w.day)}
+                  title={w.full}
+                  style={{
+                    minWidth: '52px',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: isAdmin ? 'pointer' : 'not-allowed',
+                    border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                    backgroundColor: active ? 'var(--primary)' : 'var(--panel-bg)',
+                    color: active ? '#ffffff' : 'var(--text-muted)',
+                    opacity: isAdmin ? 1 : 0.75,
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  {w.short}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{
+            marginTop: '1rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            padding: '0.65rem 0.8rem',
+            borderRadius: '8px',
+            backgroundColor: 'var(--panel-bg)',
+            border: '1px solid var(--border)'
+          }}>
+            <div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>Working Hours / Day</div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Used to calculate total working hours on feature previews.</div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <input
+                type="number"
+                min={0.5}
+                max={24}
+                step={0.5}
+                disabled={!isAdmin}
+                className="config-input"
+                value={workingHoursPerDay}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (Number.isFinite(val) && val > 0) updateWorkingHoursPerDay(val);
+                }}
+                style={{ width: '76px', textAlign: 'center', fontWeight: 700 }}
+              />
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 600 }}>hrs</span>
+            </div>
+          </div>
+
+          <div style={{
+            marginTop: '0.75rem',
+            padding: '0.65rem 0.8rem',
+            borderRadius: '8px',
+            backgroundColor: 'var(--background-alt)',
+            border: '1px solid var(--border-light)',
+            fontSize: '0.74rem',
+            color: 'var(--text-secondary)',
+            lineHeight: 1.45
+          }}>
+            <strong>{workingDays.length} working days/week · {workingHoursPerDay}h/day</strong> active ({WEEKDAY_OPTIONS.filter(w => workingDays.includes(w.day)).map(w => w.short).join(', ') || 'None'}). All <code>+Nd</code> badges skip non-working days and holidays.
+          </div>
+        </div>
+
+        {/* Holidays Card */}
+        <div style={{
+          border: '1px solid var(--border)',
+          borderRadius: '10px',
+          padding: '1.15rem',
+          backgroundColor: 'var(--background)'
+        }}>
+          <div style={{ marginBottom: '0.75rem' }}>
+            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              Holidays ({holidays.length})
+            </div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+              Add company holidays or non-working dates to exclude from day counts.
+            </div>
+          </div>
+
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.9rem', flexWrap: 'wrap' }}>
+              <input
+                type="date"
+                className="config-input"
+                value={newDate}
+                onChange={(e) => setNewDate(e.target.value)}
+                style={{ width: '150px' }}
+              />
+              <input
+                type="text"
+                className="config-input"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Holiday name (e.g. Diwali)…"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddHoliday();
+                }}
+                style={{ flex: 1, minWidth: '150px' }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!newDate}
+                onClick={handleAddHoliday}
+                style={{ height: '34px' }}
+              >
+                <Plus size={14} /> Add
+              </button>
+            </div>
+          )}
+
+          {holidays.length === 0 ? (
+            <div style={{
+              padding: '1.5rem 1rem',
+              textAlign: 'center',
+              color: 'var(--text-muted)',
+              fontSize: '0.78rem',
+              border: '1px dashed var(--border)',
+              borderRadius: '8px'
+            }}>
+              No holidays configured yet.
+            </div>
+          ) : (
+            <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '8px' }}>
+              <table className="grid-table" style={{ width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Holiday Name</th>
+                    {isAdmin && <th style={{ width: 52, textAlign: 'right' }}></th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {holidays.map(h => (
+                    <tr key={h.date}>
+                      <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{formatHolidayDate(h.date)}</td>
+                      <td style={{ color: 'var(--text-secondary)' }}>{h.name || 'Holiday'}</td>
+                      {isAdmin && (
+                        <td style={{ textAlign: 'right' }}>
+                          <IconBtn onClick={() => handleRemoveHoliday(h.date)} danger title="Remove holiday">
+                            <Trash2 size={13} />
+                          </IconBtn>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </SectionCard>
+  );
+};
+
+type ConfigTab = 'speakers' | 'groups' | 'statuses' | 'programs' | 'integrations' | 'forms' | 'calendar' | 'schedule';
 
 const CONFIG_TABS: { id: ConfigTab; label: string; icon: React.ReactNode }[] = [
   { id: 'speakers', label: 'POC Owners / Speakers', icon: <Users size={15} /> },
@@ -5759,6 +6017,7 @@ const CONFIG_TABS: { id: ConfigTab; label: string; icon: React.ReactNode }[] = [
   { id: 'integrations', label: 'Integrations',       icon: <Link size={15} /> },
   { id: 'forms',    label: 'Form Builder',           icon: <ClipboardList size={15} /> },
   { id: 'calendar', label: 'Sharable Calendar',      icon: <Calendar size={15} /> },
+  { id: 'schedule', label: 'Working Days & Holidays', icon: <Calendar size={15} /> },
 ];
 
 const LockedIntegrationsView: React.FC = () => {
@@ -5873,6 +6132,7 @@ export const ConfigSection: React.FC = () => {
           )}
           {activeTab === 'forms' && <FormBuilderSection />}
           {activeTab === 'calendar' && <CalendarConfigSection />}
+          {activeTab === 'schedule' && <WorkingScheduleSection />}
         </div>
       </div>
     </div>
