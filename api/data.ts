@@ -81,9 +81,10 @@ const SOFT_DELETE_TYPES = new Set([
 const NOT_DELETED_FILTER = { isDeleted: { $ne: true } };
 
 // --- Date helper function ---
-const parseDate = (dateStr: string): Date | null => {
+const parseDate = (dateStr: unknown): Date | null => {
   if (!dateStr) return null;
-  const cleaned = dateStr.trim();
+  if (dateStr instanceof Date) return isNaN(dateStr.getTime()) ? null : new Date(dateStr.getTime());
+  const cleaned = String(dateStr).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(cleaned)) {
     const d = new Date(cleaned.slice(0, 10));
     return isNaN(d.getTime()) ? null : d;
@@ -515,6 +516,488 @@ export default async function handler(req: any, res: any) {
 
           list.sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
           return res.status(200).json({ success: true, data: list });
+        }
+
+        if (action === 'analytics-data' || action === 'analytics-list') {
+          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, rawSettings] = await Promise.all([
+            ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate notes').lean(),
+            StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate').lean(),
+            ContentItemModel.find(NOT_DELETED_FILTER, 'id module product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted publishDate committedDate').lean(),
+            DailyIssueModel.find(NOT_DELETED_FILTER, 'id module issues product poc clickupAssignee status clickupStatus coachlmsStatus priority raisedByTarunSir blocker blockers type createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate').lean(),
+            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id summary cohort product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate').lean(),
+            AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
+            AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
+            TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
+            GlobalSettingsModel.find({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay'] } }).lean()
+          ]);
+          const amaIdSet = new Set(amaSessionsRaw.map((a: any) => a.id || String(a._id)));
+          const callIdSet = new Set(adminCallsRaw.map((c: any) => c.id || String(c._id)));
+          const tarunIdSet = new Set(tarunSirMeetingsRaw.map((t: any) => t.id || String(t._id)));
+
+          let workingDaysList: number[] = [1, 2, 3, 4, 5];
+          let holidayDatesSet = new Set<string>();
+          let workingHoursPerDayVal = 8;
+          (rawSettings as any[]).forEach(s => {
+            if (s.key === 'workingDays') {
+              try {
+                const parsed = JSON.parse(s.value || '[]');
+                if (Array.isArray(parsed)) workingDaysList = parsed;
+              } catch {}
+            } else if (s.key === 'holidays') {
+              try {
+                const parsed = JSON.parse(s.value || '[]');
+                if (Array.isArray(parsed)) {
+                  parsed.forEach((h: any) => {
+                    if (h?.date) holidayDatesSet.add(String(h.date).slice(0, 10));
+                  });
+                }
+              } catch {}
+            } else if (s.key === 'workingHoursPerDay') {
+              const parsed = parseFloat(s.value || '');
+              if (Number.isFinite(parsed) && parsed > 0) workingHoursPerDayVal = parsed;
+            }
+          });
+          const workingDaysSet = new Set(workingDaysList);
+
+          const toIsoYMD = (d: Date): string =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+          const toIsoStringDate = (val?: string): string => {
+            if (!val) return '';
+            const d = parseDate(val);
+            return d ? toIsoYMD(d) : '';
+          };
+
+          const getWorkingDaysDiffServer = (s1?: string, s2?: string): number | null => {
+            if (!s1 || !s2) return null;
+            const d1 = parseDate(s1);
+            const d2 = parseDate(s2);
+            if (!d1 || !d2) return null;
+            d1.setHours(12, 0, 0, 0);
+            d2.setHours(12, 0, 0, 0);
+            if (toIsoYMD(d1) === toIsoYMD(d2)) return 0;
+            const forward = d2 > d1;
+            const start = forward ? d1 : d2;
+            const end = forward ? d2 : d1;
+            let count = 0;
+            const cursor = new Date(start.getTime());
+            cursor.setDate(cursor.getDate() + 1);
+            let guard = 0;
+            while (cursor <= end && guard < 3650) {
+              if (workingDaysSet.has(cursor.getDay()) && !holidayDatesSet.has(toIsoYMD(cursor))) {
+                count++;
+              }
+              cursor.setDate(cursor.getDate() + 1);
+              guard++;
+            }
+            return forward ? count : -count;
+          };
+
+          const mapAnalyticsItem = (source: string, title: string, item: any) => ({
+            id: item.id || String(item._id),
+            title: title || '',
+            source,
+            product: item.product || '',
+            poc: item.poc || '',
+            clickupAssignee: item.clickupAssignee || '',
+            status: item.status || '',
+            clickupStatus: item.clickupStatus || '',
+            priority: item.priority || '',
+            raisedByTarunSir: !!item.raisedByTarunSir,
+            hasBlocker: Boolean((item.blocker && String(item.blocker).trim()) || (Array.isArray(item.blockers) && item.blockers.some((b: any) => !b.resolved))),
+            createdAt: item.createdAt || '',
+            productDeadline: item.productDeadline || '',
+            productDeadlineCompleted: !!item.productDeadlineCompleted,
+            uiux: item.uiux || '',
+            uiuxCompleted: !!item.uiuxCompleted,
+            review: item.review || '',
+            reviewCompleted: !!item.reviewCompleted,
+            deadline: item.deadline || '',
+            deadlineCompleted: !!item.deadlineCompleted,
+            finalRelease: item.finalRelease || item.publishDate || '',
+            finalReleaseCompleted: !!item.finalReleaseCompleted,
+            committedDate: item.committedDate || ''
+          });
+
+          const requestedFeatureTypes = ['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript'];
+          const allItems = [
+            ...productsRaw
+              .filter((p: any) => {
+                const id = String(p.id || p._id);
+                if (id.startsWith('prod-temp-')) return false;
+                if (id.startsWith('prod-ama-')) {
+                  const m = p.notes && String(p.notes).match(/AMA Session ID:\s*([^\s,;\]]+)/);
+                  if (!m || !m[1] || !amaIdSet.has(m[1])) return false;
+                }
+                if (id.startsWith('prod-call-')) {
+                  const m = p.notes && String(p.notes).match(/Admin Call ID:\s*([^\s,;\]]+)/);
+                  if (!m || !m[1] || !callIdSet.has(m[1])) return false;
+                }
+                if (id.startsWith('prod-tarun-')) {
+                  const m = p.notes && String(p.notes).match(/Tarun Sir Meeting ID:\s*([^\s,;\]]+)/);
+                  if (!m || !m[1] || !tarunIdSet.has(m[1])) return false;
+                }
+                return true;
+              })
+              .map((p: any) => {
+                const id = String(p.id || p._id);
+                const src = id.startsWith('prod-tarun-') ? 'Tarun Sir Meetings'
+                  : id.startsWith('prod-ama-') ? 'Student Meetings'
+                    : id.startsWith('prod-call-') ? 'Admin Meetings'
+                      : id.startsWith('prod-breakdown-') ? 'Product Breakdown'
+                        : 'Priority Requests';
+                return mapAnalyticsItem(src, p.feature, p);
+              }),
+            ...projectsRaw.map((p: any) => mapAnalyticsItem('Student Projects', p.title, p)),
+            ...contentRaw.map((c: any) => mapAnalyticsItem('Content Pipeline', c.module, c)),
+            ...issuesRaw.map((i: any) => mapAnalyticsItem(
+              requestedFeatureTypes.includes(i.type) ? 'Requested Features' : 'Daily Needs',
+              i.module || i.issues,
+              i
+            )),
+            ...meetingsRaw.map((m: any) => mapAnalyticsItem('Student Meetings', m.summary || m.cohort, m))
+          ];
+
+          const sourcesList = Array.from(new Set(allItems.map(i => i.source).filter(Boolean))).sort();
+
+          // Apply top-bar filters
+          const datePreset = url.searchParams.get('datePreset') || 'all';
+          const productFilter = url.searchParams.get('product') || 'All';
+          const sourceFilter = url.searchParams.get('source') || 'All';
+          const superPriorityOnly = url.searchParams.get('superPriority') === 'true';
+          const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+
+          const now = new Date();
+          let dateCutoffIso = '';
+          if (datePreset === '7d') {
+            const d = new Date(now);
+            d.setDate(d.getDate() - 7);
+            dateCutoffIso = toIsoYMD(d);
+          } else if (datePreset === '30d') {
+            const d = new Date(now);
+            d.setDate(d.getDate() - 30);
+            dateCutoffIso = toIsoYMD(d);
+          } else if (datePreset === '90d') {
+            const d = new Date(now);
+            d.setDate(d.getDate() - 90);
+            dateCutoffIso = toIsoYMD(d);
+          } else if (datePreset === 'this-month') {
+            dateCutoffIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+          }
+
+          const todayIso = toIsoYMD(now);
+          const isReleased = (item: any) => {
+            if (item.finalReleaseCompleted) return true;
+            const s = (item.status || '').trim().toLowerCase();
+            return ['completed', 'delivered', 'done', 'closed', 'released'].includes(s);
+          };
+          const isOverdue = (item: any) => {
+            if (isReleased(item)) return false;
+            const checks: Array<[string, boolean]> = [
+              [item.productDeadline, item.productDeadlineCompleted],
+              [item.uiux, item.uiuxCompleted],
+              [item.review, item.reviewCompleted],
+              [item.deadline, item.deadlineCompleted],
+              [item.finalRelease, item.finalReleaseCompleted]
+            ];
+            return checks.some(([d, done]) => {
+              if (!d || done) return false;
+              const iso = toIsoStringDate(d);
+              return Boolean(iso && iso < todayIso);
+            });
+          };
+
+          const filtered = allItems.filter(item => {
+            if (productFilter !== 'All' && (item.product || 'No Product Group') !== productFilter) return false;
+            if (sourceFilter !== 'All' && item.source !== sourceFilter) return false;
+            if (superPriorityOnly && !item.raisedByTarunSir) return false;
+            if (search && !item.title.toLowerCase().includes(search) && !item.poc.toLowerCase().includes(search) && !item.clickupAssignee.toLowerCase().includes(search)) {
+              return false;
+            }
+            if (dateCutoffIso) {
+              const createdIso = toIsoStringDate(item.createdAt);
+              const releaseIso = toIsoStringDate(item.finalRelease);
+              const relevantIso = releaseIso || createdIso;
+              if (!relevantIso || relevantIso < dateCutoffIso) return false;
+            }
+            return true;
+          });
+
+          if (action === 'analytics-list') {
+            const bucket = url.searchParams.get('bucket') || 'all';
+            const rowProduct = url.searchParams.get('rowProduct') || '';
+            const rowSource = url.searchParams.get('rowSource') || '';
+            const rowAssignee = url.searchParams.get('rowAssignee') || '';
+            const rowClickupStatus = url.searchParams.get('rowClickupStatus') || '';
+            const stageIndexStr = url.searchParams.get('stageIndex');
+            const weekStart = url.searchParams.get('weekStart') || '';
+            const weekEnd = url.searchParams.get('weekEnd') || '';
+            const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
+            const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '25', 10)));
+
+            const matching = filtered.filter(item => {
+              if (rowProduct && (item.product || 'No Product Group') !== rowProduct) return false;
+              if (rowSource && item.source !== rowSource) return false;
+              if (rowAssignee) {
+                const rawAssignees = (item.clickupAssignee || item.poc || '').trim();
+                const parts = rawAssignees
+                  ? rawAssignees.split(',').map((s: string) => s.trim()).filter(Boolean)
+                  : ['Unassigned'];
+                if (!parts.includes(rowAssignee)) return false;
+              }
+              if (rowClickupStatus) {
+                if (isReleased(item)) return false;
+                const cuKey = (item.clickupStatus || '').trim().toUpperCase() || 'NO CLICKUP STATUS';
+                if (cuKey !== rowClickupStatus) return false;
+              }
+
+              if (bucket === 'active') return !isReleased(item);
+              if (bucket === 'released') return isReleased(item);
+              if (bucket === 'overdue') return isOverdue(item);
+              if (bucket === 'blockers') return !isReleased(item) && item.hasBlocker;
+              if (bucket === 'on-time') {
+                if (!isReleased(item) || !item.finalRelease || !item.committedDate) return false;
+                const rIso = toIsoStringDate(item.finalRelease);
+                const cIso = toIsoStringDate(item.committedDate);
+                return Boolean(rIso && cIso && rIso <= cIso);
+              }
+              if (bucket === 'cycle') {
+                const endDate = item.finalRelease || item.committedDate;
+                if (!item.createdAt || !endDate) return false;
+                const d = getWorkingDaysDiffServer(item.createdAt, endDate);
+                return d !== null && d >= 0;
+              }
+              if (bucket === 'stage' && stageIndexStr !== null) {
+                const idx = parseInt(stageIndexStr, 10);
+                const pairs: Array<[string, string]> = [
+                  [item.createdAt, item.productDeadline],
+                  [item.productDeadline || item.createdAt, item.uiux],
+                  [item.uiux || item.productDeadline || item.createdAt, item.review],
+                  [item.review || item.uiux || item.productDeadline || item.createdAt, item.deadline],
+                  [item.deadline || item.review || item.uiux || item.productDeadline || item.createdAt, item.finalRelease]
+                ];
+                const pair = pairs[idx];
+                if (!pair || !pair[0] || !pair[1]) return false;
+                const d = getWorkingDaysDiffServer(pair[0], pair[1]);
+                return d !== null && d >= 0;
+              }
+              if (bucket === 'weekly-created' && weekStart && weekEnd) {
+                const cIso = toIsoStringDate(item.createdAt);
+                return Boolean(cIso && cIso >= weekStart && cIso <= weekEnd);
+              }
+              if (bucket === 'weekly-released' && weekStart && weekEnd) {
+                const rIso = isReleased(item) ? toIsoStringDate(item.finalRelease) : '';
+                return Boolean(rIso && rIso >= weekStart && rIso <= weekEnd);
+              }
+              return true;
+            });
+
+            const totalItems = matching.length;
+            const totalPages = Math.ceil(totalItems / limit) || 1;
+            const activePage = Math.min(page, totalPages);
+            const startIndex = (activePage - 1) * limit;
+            return res.status(200).json({
+              success: true,
+              data: matching.slice(startIndex, startIndex + limit),
+              totalItems,
+              totalPages,
+              page: activePage
+            });
+          }
+
+          // Compute summary for analytics-data
+          let total = 0;
+          let released = 0;
+          let active = 0;
+          let blockers = 0;
+          let overdue = 0;
+          let onTimeEligible = 0;
+          let onTimeCount = 0;
+          let cycleDaysSum = 0;
+          let cycleHoursSum = 0;
+          let cycleCount = 0;
+
+          const stageStats = [
+            { index: 0, label: 'Created → Specs', daysSum: 0, hoursSum: 0, count: 0 },
+            { index: 1, label: 'Specs → UI/UX', daysSum: 0, hoursSum: 0, count: 0 },
+            { index: 2, label: 'UI/UX → Review', daysSum: 0, hoursSum: 0, count: 0 },
+            { index: 3, label: 'Review → Dev', daysSum: 0, hoursSum: 0, count: 0 },
+            { index: 4, label: 'Dev → Release', daysSum: 0, hoursSum: 0, count: 0 }
+          ];
+
+          const byProduct = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
+          const bySource = new Map<string, { total: number; active: number; released: number; overdue: number }>();
+          const byAssignee = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
+          const byClickupStatus = new Map<string, number>();
+
+          filtered.forEach(item => {
+            total++;
+            const isRel = isReleased(item);
+            const isOvd = isOverdue(item);
+            if (isRel) released++;
+            else active++;
+            if (!isRel && item.hasBlocker) blockers++;
+            if (isOvd) overdue++;
+
+            if (isRel && item.finalRelease && item.committedDate) {
+              const relIso = toIsoStringDate(item.finalRelease);
+              const comIso = toIsoStringDate(item.committedDate);
+              if (relIso && comIso) {
+                onTimeEligible++;
+                if (relIso <= comIso) onTimeCount++;
+              }
+            }
+
+            const endDate = item.finalRelease || item.committedDate;
+            let itemCycleDays: number | null = null;
+            let itemCycleHours: number | null = null;
+            if (item.createdAt && endDate) {
+              const d = getWorkingDaysDiffServer(item.createdAt, endDate);
+              if (d !== null && d >= 0) {
+                itemCycleDays = d;
+                itemCycleHours = Math.round(d * workingHoursPerDayVal * 10) / 10;
+                cycleDaysSum += d;
+                cycleHoursSum += itemCycleHours;
+                cycleCount++;
+              }
+            }
+
+            const pairs: Array<[string, string, number]> = [
+              [item.createdAt, item.productDeadline, 0],
+              [item.productDeadline || item.createdAt, item.uiux, 1],
+              [item.uiux || item.productDeadline || item.createdAt, item.review, 2],
+              [item.review || item.uiux || item.productDeadline || item.createdAt, item.deadline, 3],
+              [item.deadline || item.review || item.uiux || item.productDeadline || item.createdAt, item.finalRelease, 4]
+            ];
+            pairs.forEach(([d1, d2, idx]) => {
+              if (!d1 || !d2) return;
+              const d = getWorkingDaysDiffServer(d1, d2);
+              if (d !== null && d >= 0) {
+                stageStats[idx].daysSum += d;
+                stageStats[idx].hoursSum += Math.round(d * workingHoursPerDayVal * 10) / 10;
+                stageStats[idx].count++;
+              }
+            });
+
+            const prodKey = item.product || 'No Product Group';
+            if (!byProduct.has(prodKey)) {
+              byProduct.set(prodKey, { total: 0, active: 0, released: 0, overdue: 0, cycleDaysSum: 0, cycleHoursSum: 0, cycleCount: 0 });
+            }
+            const pEntry = byProduct.get(prodKey)!;
+            pEntry.total++;
+            if (isRel) pEntry.released++;
+            else pEntry.active++;
+            if (isOvd) pEntry.overdue++;
+            if (itemCycleDays !== null && itemCycleHours !== null) {
+              pEntry.cycleDaysSum += itemCycleDays;
+              pEntry.cycleHoursSum += itemCycleHours;
+              pEntry.cycleCount++;
+            }
+
+            const srcKey = item.source || 'Other';
+            if (!bySource.has(srcKey)) {
+              bySource.set(srcKey, { total: 0, active: 0, released: 0, overdue: 0 });
+            }
+            const sEntry = bySource.get(srcKey)!;
+            sEntry.total++;
+            if (isRel) sEntry.released++;
+            else sEntry.active++;
+            if (isOvd) sEntry.overdue++;
+
+            const rawAssignees = (item.clickupAssignee || item.poc || '').trim();
+            const assigneeParts = rawAssignees
+              ? rawAssignees.split(',').map((s: string) => s.trim()).filter(Boolean)
+              : ['Unassigned'];
+            assigneeParts.forEach((person: string) => {
+              if (!byAssignee.has(person)) {
+                byAssignee.set(person, { total: 0, active: 0, released: 0, overdue: 0, cycleDaysSum: 0, cycleHoursSum: 0, cycleCount: 0 });
+              }
+              const aEntry = byAssignee.get(person)!;
+              aEntry.total++;
+              if (isRel) aEntry.released++;
+              else aEntry.active++;
+              if (isOvd) aEntry.overdue++;
+              if (itemCycleDays !== null && itemCycleHours !== null) {
+                aEntry.cycleDaysSum += itemCycleDays;
+                aEntry.cycleHoursSum += itemCycleHours;
+                aEntry.cycleCount++;
+              }
+            });
+
+            if (!isRel) {
+              const cuKey = (item.clickupStatus || '').trim().toUpperCase() || 'NO CLICKUP STATUS';
+              byClickupStatus.set(cuKey, (byClickupStatus.get(cuKey) || 0) + 1);
+            }
+          });
+
+          const weeklyTrend: Array<{ label: string; startIso: string; endIso: string; created: number; released: number }> = [];
+          const dow = now.getDay();
+          const diffToMon = dow === 0 ? -6 : 1 - dow;
+          const thisMon = new Date(now);
+          thisMon.setDate(now.getDate() + diffToMon);
+          thisMon.setHours(0, 0, 0, 0);
+          const shortMos = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+          for (let i = 7; i >= 0; i--) {
+            const start = new Date(thisMon);
+            start.setDate(thisMon.getDate() - i * 7);
+            const end = new Date(start);
+            end.setDate(start.getDate() + 6);
+            weeklyTrend.push({
+              label: `${start.getDate()} ${shortMos[start.getMonth()]}`,
+              startIso: toIsoYMD(start),
+              endIso: toIsoYMD(end),
+              created: 0,
+              released: 0
+            });
+          }
+
+          filtered.forEach(item => {
+            const cIso = toIsoStringDate(item.createdAt);
+            const rIso = isReleased(item) ? toIsoStringDate(item.finalRelease) : '';
+            weeklyTrend.forEach(w => {
+              if (cIso && cIso >= w.startIso && cIso <= w.endIso) w.created++;
+              if (rIso && rIso >= w.startIso && rIso <= w.endIso) w.released++;
+            });
+          });
+
+          return res.status(200).json({
+            success: true,
+            sourcesList,
+            summary: {
+              total,
+              released,
+              active,
+              blockers,
+              overdue,
+              releaseRate: total > 0 ? Math.round((released / total) * 100) : 0,
+              onTimeRate: onTimeEligible > 0 ? Math.round((onTimeCount / onTimeEligible) * 100) : null,
+              onTimeEligible,
+              avgCycleDays: cycleCount > 0 ? Math.round((cycleDaysSum / cycleCount) * 10) / 10 : null,
+              avgCycleHours: cycleCount > 0 ? Math.round((cycleHoursSum / cycleCount) * 10) / 10 : null,
+              cycleCount,
+              stageRows: stageStats.map(s => ({
+                index: s.index,
+                label: s.label,
+                count: s.count,
+                avgDays: s.count > 0 ? Math.round((s.daysSum / s.count) * 10) / 10 : null,
+                avgHours: s.count > 0 ? Math.round((s.hoursSum / s.count) * 10) / 10 : null
+              })),
+              productRows: Array.from(byProduct.entries())
+                .map(([name, val]) => ({ name, ...val }))
+                .sort((a, b) => b.total - a.total),
+              sourceRows: Array.from(bySource.entries())
+                .map(([name, val]) => ({ name, ...val }))
+                .sort((a, b) => b.total - a.total),
+              assigneeRows: Array.from(byAssignee.entries())
+                .map(([name, val]) => ({ name, ...val }))
+                .sort((a, b) => b.active - a.active || b.total - a.total),
+              clickupStatusRows: Array.from(byClickupStatus.entries())
+                .map(([status, count]) => ({ status, count }))
+                .sort((a, b) => b.count - a.count),
+              weeklyTrend
+            }
+          });
         }
 
         if (action === 'dashboard-counts') {

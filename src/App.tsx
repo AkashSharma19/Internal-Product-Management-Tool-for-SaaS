@@ -29,9 +29,11 @@ import { StickyNotesBot } from './components/StickyNotesBot';
 import { ReleaseNotes } from './components/ReleaseNotes';
 import { CampaignBuilder } from './components/CampaignBuilder';
 import { DeletedTasksView } from './components/DeletedTasksView';
+import { AnalyticsView } from './components/AnalyticsView';
 import { ALL_APP_TAB_IDS, canUserAccessTab } from './constants/tabs';
 import {
   LayoutDashboard,
+  BarChart3,
   Calendar,
   CalendarDays,
   FolderGit,
@@ -1988,6 +1990,7 @@ const DashboardContent: React.FC = () => {
       title: "Overview",
       items: [
         { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={18} /> },
+        { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={18} /> },
         { id: 'calendar', label: 'Calendar View', icon: <CalendarDays size={18} /> },
         { id: 'plan', label: 'Sprint Planning', icon: <Calendar size={18} /> },
         { id: 'release-notes', label: 'Release Notes', icon: <Rocket size={18} /> },
@@ -2037,6 +2040,8 @@ const DashboardContent: React.FC = () => {
     switch (activeTab) {
       case 'dashboard':
         return <DashboardOverview />;
+      case 'analytics':
+        return <AnalyticsView />;
       case 'calendar':
         return <CalendarView />;
       case 'release-notes':
