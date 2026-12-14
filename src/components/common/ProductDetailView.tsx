@@ -64,7 +64,7 @@ export interface ProductDetailViewProps {
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBack, onUpdate }) => {
-  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, updateDailyIssue, comments, addComment, deleteComment, confirm } = useDashboard();
+  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm } = useDashboard();
   const isDailyNeed = activeTab === 'issues' || dailyIssues.some(d => d.id === item.id);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -758,9 +758,19 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
           {canUserEdit && (
             <button
               onClick={async () => {
-                const confirmed = await confirm("Are you sure you want to delete this feature?", "Delete Feature");
+                const confirmed = await confirm("Are you sure you want to delete this item?", "Delete Item");
                 if (confirmed) {
-                  deleteProductItem(item.id);
+                  if (dailyIssues.some(d => d.id === item.id) || item.id.startsWith('issue-')) {
+                    deleteDailyIssue(item.id);
+                  } else if (isProject) {
+                    deleteStudentProject(realProjectId);
+                  } else if (contentItems.some(c => c.id === item.id) || item.id.startsWith('cont-')) {
+                    deleteContentItem(item.id);
+                  } else if (studentMeetings.some(m => m.id === item.id) || item.id.startsWith('meet-')) {
+                    deleteStudentMeeting(item.id);
+                  } else {
+                    deleteProductItem(item.id);
+                  }
                   onBack();
                 }
               }}

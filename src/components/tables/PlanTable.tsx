@@ -300,6 +300,12 @@ export const PlanTable: React.FC = () => {
   const [backlogTab, setBacklogTab] = useState<string>('All');
   const [showRollover, setShowRollover] = useState<boolean>(true);
   const [showWeeklyDocModal, setShowWeeklyDocModal] = useState<boolean>(false);
+  const [groupBy, setGroupBy] = useState<'milestone' | 'clickup'>('milestone');
+  const [expandedClickupGroups, setExpandedClickupGroups] = useState<Record<string, boolean>>({});
+  const isClickupGroupExpanded = (key: string) => expandedClickupGroups[key] !== false;
+  const toggleClickupGroup = (key: string) => {
+    setExpandedClickupGroups(prev => ({ ...prev, [key]: prev[key] === false }));
+  };
   const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({
     product: true,
     design: true,
@@ -900,6 +906,78 @@ export const PlanTable: React.FC = () => {
     return matchesSearch && matchesSuperPriority && matchesSelectedCuAssignee(r.rec.clickupAssignee || r.rec.rawItem?.clickupAssignee);
   });
 
+  const clickupGroups = useMemo(() => {
+    const byRecord = new Map<string, { item: SprintAutoItem; stages: string[] }>();
+    filteredAuto.forEach(a => {
+      const key = `${a.table}:${a.recordId}`;
+      const existing = byRecord.get(key);
+      if (!existing) {
+        byRecord.set(key, { item: a, stages: [a.dateLabel] });
+      } else {
+        if (!existing.stages.includes(a.dateLabel)) {
+          existing.stages.push(a.dateLabel);
+        }
+        if (existing.item.isCompleted && !a.isCompleted) {
+          existing.item = a;
+        }
+      }
+    });
+
+    const groups = new Map<string, {
+      key: string;
+      label: string;
+      isNoLink: boolean;
+      isNoStatus: boolean;
+      items: Array<{ item: SprintAutoItem; stages: string[] }>;
+    }>();
+
+    byRecord.forEach(entry => {
+      const a = entry.item;
+      const matchedProduct = a.rawItem?.id ? null : findMatchingProductItem(a.title);
+      const taskLink = String(a.rawItem?.taskLink || matchedProduct?.taskLink || '').trim();
+      const rawStatus = String(a.rawItem?.clickupStatus || matchedProduct?.clickupStatus || '').trim();
+
+      let key: string;
+      let label: string;
+      let isNoLink = false;
+      let isNoStatus = false;
+
+      if (!taskLink && !rawStatus) {
+        key = '__NO_CLICKUP_LINK__';
+        label = 'No ClickUp Link';
+        isNoLink = true;
+      } else if (!rawStatus) {
+        key = '__NO_CLICKUP_STATUS__';
+        label = 'No ClickUp Status';
+        isNoStatus = true;
+      } else {
+        label = rawStatus.toUpperCase();
+        key = label;
+      }
+
+      if (!groups.has(key)) {
+        groups.set(key, { key, label, isNoLink, isNoStatus, items: [] });
+      }
+      groups.get(key)!.items.push(entry);
+    });
+
+    const list = Array.from(groups.values());
+    list.forEach(g => {
+      g.items.sort((x, y) => {
+        if (x.item.isCompleted !== y.item.isCompleted) return x.item.isCompleted ? 1 : -1;
+        return parseDateToYYYYMMDD(x.item.date).localeCompare(parseDateToYYYYMMDD(y.item.date));
+      });
+    });
+
+    list.sort((a, b) => {
+      if (a.isNoLink !== b.isNoLink) return a.isNoLink ? 1 : -1;
+      if (a.isNoStatus !== b.isNoStatus) return a.isNoStatus ? 1 : -1;
+      return b.items.length - a.items.length || a.label.localeCompare(b.label);
+    });
+
+    return list;
+  }, [filteredAuto, productItems]);
+
   const hasPendingMilestone = (rec: NormalizedRecord): boolean => Boolean(
     (rec.productDeadline && !rec.productDeadlineCompleted) ||
     (rec.uiux && !rec.uiuxCompleted) ||
@@ -1067,36 +1145,36 @@ export const PlanTable: React.FC = () => {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         filterComponent={
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'nowrap' }}>
             <div className="calendar-nav-buttons" style={{ height: '32px' }}>
               <button
                 type="button"
                 className="calendar-nav-btn"
                 onClick={handlePrevMonth}
                 disabled={currentIndex <= 0}
-                style={{ height: '100%', minWidth: '30px', opacity: currentIndex <= 0 ? 0.5 : 1, cursor: currentIndex <= 0 ? 'not-allowed' : 'pointer' }}
+                style={{ height: '100%', minWidth: '24px', padding: '0 4px', opacity: currentIndex <= 0 ? 0.5 : 1, cursor: currentIndex <= 0 ? 'not-allowed' : 'pointer' }}
                 title="Previous Month"
               >
-                <ChevronLeft size={15} />
+                <ChevronLeft size={14} />
               </button>
               <button
                 type="button"
                 className="calendar-nav-btn"
                 onClick={handleToday}
-                style={{ height: '100%', minWidth: '120px', textAlign: 'center' }}
+                style={{ height: '100%', minWidth: '80px', padding: '0 6px', fontSize: '0.74rem', textAlign: 'center', whiteSpace: 'nowrap' }}
                 title="Jump to Current Month"
               >
-                {selectedMonth}
+                {selectedMonth.replace(/^([A-Za-z]{3})[a-z]+\s+/, '$1 ')}
               </button>
               <button
                 type="button"
                 className="calendar-nav-btn"
                 onClick={handleNextMonth}
                 disabled={currentIndex >= allMonths.length - 1}
-                style={{ height: '100%', minWidth: '30px', opacity: currentIndex >= allMonths.length - 1 ? 0.5 : 1, cursor: currentIndex >= allMonths.length - 1 ? 'not-allowed' : 'pointer' }}
+                style={{ height: '100%', minWidth: '24px', padding: '0 4px', opacity: currentIndex >= allMonths.length - 1 ? 0.5 : 1, cursor: currentIndex >= allMonths.length - 1 ? 'not-allowed' : 'pointer' }}
                 title="Next Month"
               >
-                <ChevronRight size={15} />
+                <ChevronRight size={14} />
               </button>
             </div>
             <div className="calendar-nav-buttons" style={{ height: '32px' }}>
@@ -1105,29 +1183,29 @@ export const PlanTable: React.FC = () => {
                 className="calendar-nav-btn"
                 onClick={handlePrevWeek}
                 disabled={currentWeekIndex <= 0}
-                style={{ height: '100%', minWidth: '30px', opacity: currentWeekIndex <= 0 ? 0.5 : 1, cursor: currentWeekIndex <= 0 ? 'not-allowed' : 'pointer' }}
+                style={{ height: '100%', minWidth: '24px', padding: '0 4px', opacity: currentWeekIndex <= 0 ? 0.5 : 1, cursor: currentWeekIndex <= 0 ? 'not-allowed' : 'pointer' }}
                 title="Previous Week"
               >
-                <ChevronLeft size={15} />
+                <ChevronLeft size={14} />
               </button>
               <button
                 type="button"
                 className="calendar-nav-btn"
                 onClick={handleWeekCenterClick}
-                style={{ height: '100%', minWidth: '145px', textAlign: 'center', padding: '0 8px' }}
+                style={{ height: '100%', minWidth: '115px', padding: '0 6px', fontSize: '0.74rem', textAlign: 'center', whiteSpace: 'nowrap' }}
                 title={selectedWeekId === 'all' ? 'Jump to Current Week' : `Show All ${selectedMonth.split(' ')[0]}`}
               >
-                {selectedWeek ? selectedWeek.label : `All ${selectedMonth.split(' ')[0]}`}
+                {selectedWeek ? selectedWeek.label : `All ${selectedMonth.slice(0, 3)}`}
               </button>
               <button
                 type="button"
                 className="calendar-nav-btn"
                 onClick={handleNextWeek}
                 disabled={currentWeekIndex >= weekFilterOptions.length - 1}
-                style={{ height: '100%', minWidth: '30px', opacity: currentWeekIndex >= weekFilterOptions.length - 1 ? 0.5 : 1, cursor: currentWeekIndex >= weekFilterOptions.length - 1 ? 'not-allowed' : 'pointer' }}
+                style={{ height: '100%', minWidth: '24px', padding: '0 4px', opacity: currentWeekIndex >= weekFilterOptions.length - 1 ? 0.5 : 1, cursor: currentWeekIndex >= weekFilterOptions.length - 1 ? 'not-allowed' : 'pointer' }}
                 title="Next Week"
               >
-                <ChevronRight size={15} />
+                <ChevronRight size={14} />
               </button>
             </div>
             <select
@@ -1136,10 +1214,11 @@ export const PlanTable: React.FC = () => {
               title="Filter by ClickUp Assignee (POC Load)"
               style={{
                 fontFamily: 'inherit',
-                fontSize: '0.78rem',
+                fontSize: '0.74rem',
                 fontWeight: 600,
                 height: '32px',
-                padding: '0 10px',
+                maxWidth: '122px',
+                padding: '0 6px',
                 borderRadius: '6px',
                 border: selectedPoc !== 'All' ? '1px solid var(--primary)' : '1px solid var(--border)',
                 backgroundColor: 'var(--panel-bg)',
@@ -1147,7 +1226,7 @@ export const PlanTable: React.FC = () => {
                 cursor: 'pointer'
               }}
             >
-              <option value="All">POC Load: All ({cuAssigneeCounts.totalActive})</option>
+              <option value="All">POC: All ({cuAssigneeCounts.totalActive})</option>
               {Object.entries(cuAssigneeCounts.map)
                 .sort((a, b) => b[1] - a[1])
                 .map(([cuName, count]) => (
@@ -1159,22 +1238,64 @@ export const PlanTable: React.FC = () => {
                 <option value="Unassigned">Unassigned ({cuAssigneeCounts.unassigned})</option>
               )}
             </select>
+            <div className="calendar-nav-buttons" style={{ height: '32px' }} title="Group Sprint View">
+              <button
+                type="button"
+                className="calendar-nav-btn"
+                onClick={() => setGroupBy('milestone')}
+                style={{
+                  height: '100%',
+                  padding: '0 8px',
+                  fontSize: '0.72rem',
+                  fontWeight: groupBy === 'milestone' ? 700 : 500,
+                  backgroundColor: groupBy === 'milestone' ? 'var(--primary)' : undefined,
+                  color: groupBy === 'milestone' ? '#fff' : undefined,
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                Milestones
+              </button>
+              <button
+                type="button"
+                className="calendar-nav-btn"
+                onClick={() => setGroupBy('clickup')}
+                style={{
+                  height: '100%',
+                  padding: '0 8px',
+                  fontSize: '0.72rem',
+                  fontWeight: groupBy === 'clickup' ? 700 : 500,
+                  backgroundColor: groupBy === 'clickup' ? 'var(--primary)' : undefined,
+                  color: groupBy === 'clickup' ? '#fff' : undefined,
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                ClickUp
+              </button>
+            </div>
             {(() => {
-              const allExpanded = Object.values(expandedStages).every(Boolean);
+              const allExpanded = groupBy === 'milestone'
+                ? Object.values(expandedStages).every(Boolean)
+                : clickupGroups.length > 0 && clickupGroups.every(g => isClickupGroupExpanded(g.key));
               return (
                 <button
                   type="button"
                   className="calendar-nav-btn"
                   onClick={() => {
                     const target = !allExpanded;
-                    setExpandedStages({
-                      product: target,
-                      design: target,
-                      review: target,
-                      dev: target,
-                      release: target,
-                      committed: target
-                    });
+                    if (groupBy === 'milestone') {
+                      setExpandedStages({
+                        product: target,
+                        design: target,
+                        review: target,
+                        dev: target,
+                        release: target,
+                        committed: target
+                      });
+                    } else {
+                      const next: Record<string, boolean> = {};
+                      clickupGroups.forEach(g => { next[g.key] = target; });
+                      setExpandedClickupGroups(next);
+                    }
                   }}
                   style={{
                     height: '32px',
@@ -1187,43 +1308,57 @@ export const PlanTable: React.FC = () => {
                     border: '1px solid var(--border)',
                     backgroundColor: 'var(--panel-bg)'
                   }}
-                  title={allExpanded ? 'Collapse All Stages' : 'Expand All Stages'}
+                  title={allExpanded ? 'Collapse All' : 'Expand All'}
                 >
                   {allExpanded ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
                 </button>
               );
             })()}
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-              <input
-                type="checkbox"
-                className="form-checkbox"
-                checked={filterSuperPriorityOnly}
-                onChange={(e) => setFilterSuperPriorityOnly(e.target.checked)}
-                style={{ cursor: 'pointer' }}
-              />
-              Super Priority Only
-            </label>
+            <button
+              type="button"
+              onClick={() => setFilterSuperPriorityOnly(prev => !prev)}
+              title="Super Priority Only"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                height: '32px',
+                padding: '0 8px',
+                borderRadius: '6px',
+                fontSize: '0.74rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                border: filterSuperPriorityOnly ? '1px solid #f59e0b' : '1px solid var(--border)',
+                backgroundColor: filterSuperPriorityOnly ? 'rgba(245, 158, 11, 0.14)' : 'var(--panel-bg)',
+                color: filterSuperPriorityOnly ? '#b45309' : 'var(--text-secondary)'
+              }}
+            >
+              <Sparkles size={12} />
+              <span>Super</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowWeeklyDocModal(true)}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.35rem',
-                fontSize: '0.78rem',
+                gap: '0.3rem',
+                fontSize: '0.74rem',
                 color: '#fff',
                 backgroundColor: 'var(--primary)',
                 border: '1px solid var(--primary)',
-                padding: '0 10px',
+                padding: '0 9px',
                 borderRadius: '6px',
                 fontWeight: 600,
                 cursor: 'pointer',
-                height: '32px'
+                height: '32px',
+                whiteSpace: 'nowrap'
               }}
               title="Export Weekly Update Doc for this Sprint"
             >
               <FileText size={13} />
-              <span>Weekly Doc</span>
+              <span>Doc</span>
             </button>
           </div>
         }
@@ -1357,7 +1492,219 @@ export const PlanTable: React.FC = () => {
                   </div>
                 )}
 
-                {stageDefinitions.map(stage => {
+                {groupBy === 'clickup' ? (
+                  clickupGroups.length === 0 ? (
+                    <div style={{
+                      textAlign: 'center',
+                      padding: '2rem 1rem',
+                      color: 'var(--text-muted)',
+                      fontSize: '0.8rem'
+                    }}>
+                      No tasks scheduled for {selectedWeek ? selectedWeek.shortLabel : selectedMonth}
+                    </div>
+                  ) : (
+                    clickupGroups.map(grp => {
+                      const isExpanded = isClickupGroupExpanded(grp.key);
+                      const completedCount = grp.items.filter(x => x.item.isCompleted).length;
+                      const totalCount = grp.items.length;
+
+                      return (
+                        <div
+                          key={grp.key}
+                          style={{
+                            backgroundColor: 'var(--panel-bg)',
+                            border: 'none',
+                            borderBottom: '1px solid var(--border)',
+                            borderRadius: 0,
+                            overflow: 'hidden',
+                            flexShrink: 0
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleClickupGroup(grp.key)}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '0.65rem 0.9rem',
+                              backgroundColor: 'var(--background-alt)',
+                              border: 'none',
+                              borderBottom: isExpanded ? '1px solid var(--border-light)' : 'none',
+                              cursor: 'pointer',
+                              color: 'var(--text-primary)'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              {grp.isNoLink || grp.isNoStatus ? (
+                                <span style={{
+                                  fontSize: '0.78rem',
+                                  fontWeight: 700,
+                                  color: 'var(--text-muted)'
+                                }}>
+                                  {grp.label}
+                                </span>
+                              ) : (
+                                <span style={{
+                                  ...getClickupBadgeStyle(grp.label),
+                                  fontSize: '0.68rem',
+                                  padding: '2px 8px',
+                                  borderRadius: '4px',
+                                  textTransform: 'uppercase',
+                                  fontWeight: 750
+                                }}>
+                                  {grp.label}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              <span
+                                style={{
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: '999px',
+                                  backgroundColor: 'var(--panel-bg)',
+                                  color: 'var(--text-secondary)',
+                                  border: '1px solid var(--border)'
+                                }}
+                              >
+                                {completedCount}/{totalCount}
+                              </span>
+                              {isExpanded ? <ChevronUp size={15} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={15} style={{ color: 'var(--text-muted)' }} />}
+                            </div>
+                          </button>
+
+                          {isExpanded && (
+                            <div className="table-responsive" style={{ overflowX: 'hidden' }}>
+                              <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', fontFamily: 'inherit' }}>
+                                <thead>
+                                  <tr>
+                                    <th style={{ textAlign: 'left', padding: '6px 6px', width: '50%' }}>Task</th>
+                                    <th style={{ textAlign: 'left', padding: '6px 4px', width: '14%' }}>Stage</th>
+                                    <th style={{ textAlign: 'left', padding: '6px 4px', width: '12%' }}>Source</th>
+                                    <th style={{ textAlign: 'left', padding: '6px 4px', width: '11%' }}>Date</th>
+                                    <th style={{ textAlign: 'left', padding: '6px 4px', width: '13%' }}>POC</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {grp.items.map(({ item: a, stages }) => {
+                                    const clr = sourceColors[a.source] || { bg: 'var(--panel-bg)', color: 'var(--text-secondary)' };
+                                    const matchedProduct = a.rawItem?.id ? null : findMatchingProductItem(a.title);
+                                    const baseId = a.rawItem?.id || matchedProduct?.id;
+                                    const unreadCount = getUnreadCount(baseId);
+                                    const clickupAssignee = a.clickupAssignee || a.rawItem?.clickupAssignee || matchedProduct?.clickupAssignee;
+                                    const dynamicStyle = getDateSpanStyle(a.date, a.isCompleted);
+                                    const hasHighlight = Object.keys(dynamicStyle).length > 0;
+
+                                    return (
+                                      <tr
+                                        key={`${grp.key}-${a.table}-${a.recordId}`}
+                                        style={{
+                                          cursor: 'pointer',
+                                          opacity: a.isCompleted ? 0.65 : 1
+                                        }}
+                                        onClick={() => {
+                                          if (a.rawItem) {
+                                            openPreviewForFeature(a.title || a.rawItem.feature || a.rawItem.module, {
+                                              ...a.rawItem,
+                                              status: (a.status || a.rawItem.status) as any,
+                                              priority: (a.priority || a.rawItem.priority) as any,
+                                              poc: a.poc || a.rawItem.poc,
+                                            });
+                                          } else {
+                                            openPreviewForFeature(a.title, {
+                                              status: a.status as any,
+                                              priority: a.priority as any,
+                                              poc: a.poc
+                                            });
+                                          }
+                                        }}
+                                      >
+                                        <td style={{ padding: '6px 6px', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', overflow: 'hidden' }} title={a.title}>
+                                          <div style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: 1.35 }}>
+                                            {a.title}
+                                          </div>
+                                          {(a.rawItem?.raisedByTarunSir || unreadCount > 0) && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                                              {a.rawItem?.raisedByTarunSir && (
+                                                <span className="badge-super-priority" style={{ fontSize: '0.58rem', padding: '1px 4px', gap: '2px', display: 'inline-flex', alignItems: 'center' }}>
+                                                  <Sparkles size={8} /> Super
+                                                </span>
+                                              )}
+                                              {unreadCount > 0 && (
+                                                <span
+                                                  style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '3px',
+                                                    backgroundColor: 'var(--danger-bg, rgba(239, 68, 68, 0.12))',
+                                                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                                                    color: 'var(--danger, #ef4444)',
+                                                    fontSize: '0.625rem',
+                                                    fontWeight: 800,
+                                                    padding: '1px 5px',
+                                                    borderRadius: '6px',
+                                                    lineHeight: 1
+                                                  }}
+                                                  title={`${unreadCount} unread comments`}
+                                                >
+                                                  <MessageSquare size={9} fill="var(--danger, #ef4444)" />
+                                                  {unreadCount}
+                                                </span>
+                                              )}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '6px 4px', overflow: 'hidden', color: 'var(--text-secondary)', fontSize: '0.72rem', fontWeight: 600 }}>
+                                          <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={stages.join(', ')}>
+                                            {stages.join(', ')}
+                                          </div>
+                                        </td>
+                                        <td style={{ padding: '6px 4px', overflow: 'hidden' }}>
+                                          <span style={{
+                                            background: clr.bg, color: clr.color,
+                                            border: `1px solid ${clr.color}44`,
+                                            borderRadius: '10px', padding: '1px 6px',
+                                            fontSize: '0.64rem', fontWeight: 700, whiteSpace: 'nowrap',
+                                            display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis'
+                                          }} title={a.source}>{a.source}</span>
+                                        </td>
+                                        <td style={{ padding: '6px 4px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+                                          <span style={{
+                                            background: hasHighlight ? dynamicStyle.backgroundColor : 'transparent',
+                                            color: hasHighlight ? dynamicStyle.color : 'var(--text-secondary)',
+                                            borderRadius: '6px',
+                                            padding: hasHighlight ? '1px 5px' : '0',
+                                            fontSize: '0.7rem',
+                                            fontWeight: 600
+                                          }}>
+                                            {(() => {
+                                              const iso = parseDateToYYYYMMDD(a.date);
+                                              if (!iso) return formatDateToUserPattern(a.date);
+                                              const [y, m, d] = iso.split('-').map(Number);
+                                              const mos = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                                              return d && m && y ? `${d} ${mos[m - 1]} ${y}` : formatDateToUserPattern(a.date);
+                                            })()}
+                                          </span>
+                                        </td>
+                                        <td style={{ padding: '6px 4px', color: 'var(--text-muted)', overflow: 'hidden' }}>
+                                          <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.poc || '—'}</div>
+                                          {renderCuAssignee(clickupAssignee)}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )
+                ) : stageDefinitions.map(stage => {
                   const manualColItems = filteredPlan.filter(item => stage.statuses.includes(item.status));
                   const autoColItems = filteredAuto.filter(a => a.column === stage.id);
 

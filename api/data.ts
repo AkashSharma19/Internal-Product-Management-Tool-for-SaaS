@@ -1163,6 +1163,12 @@ export default async function handler(req: any, res: any) {
 
               if (inCurrentWeek) {
                 hasAnyDateInWindow = true;
+                let deliverableStatus = item.status || item.clickupStatus || 'In Progress';
+                if (item.finalReleaseCompleted && (t.track === 'Release' || t.track === 'Dev')) {
+                  deliverableStatus = 'Done & Released';
+                } else if (item[t.completedField] || isDoneStatus(item.status)) {
+                  deliverableStatus = 'Done';
+                }
                 currentWeekDeliverables.push({
                   id: item.id,
                   track: t.track,
@@ -1171,6 +1177,7 @@ export default async function handler(req: any, res: any) {
                   assignee: item.assignee,
                   taskLink: item.taskLink || '',
                   completionBy: formatShortDate(rawDate),
+                  status: deliverableStatus,
                   rawDate: parsed.toISOString(),
                   completed: !!item[t.completedField]
                 });

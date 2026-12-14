@@ -17,6 +17,7 @@ interface ReportDeliverable {
   assignee: string;
   taskLink?: string;
   completionBy: string;
+  status?: string;
   completed?: boolean;
 }
 
@@ -165,10 +166,21 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
         ? rows.join('')
         : `<tr><td colspan="${colCount}" style="${cellStyle}">No items</td></tr>`;
 
-    const renderClickupCell = (taskLink?: string) => {
-      const clean = (taskLink || '').trim();
-      if (!clean) return `<td style="${cellStyle}"></td>`;
-      return `<td style="${cellStyle}"><a href="${escapeHtml(clean)}" target="_blank" rel="noopener noreferrer">ClickUp</a></td>`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const getProductShipTab = (id: string) => {
+      if (id.startsWith('issue-') || id.startsWith('productship:')) return 'issues';
+      if (id.startsWith('proj-')) return 'projects';
+      if (id.startsWith('cont-')) return 'content';
+      if (id.startsWith('meet-')) return 'meetings';
+      return 'product';
+    };
+
+    const renderProductShipCell = (id?: string) => {
+      const cleanId = (id || '').trim();
+      if (!cleanId) return `<td style="${cellStyle}"></td>`;
+      const tab = getProductShipTab(cleanId);
+      const url = `${origin}/?tab=${encodeURIComponent(tab)}&task=${encodeURIComponent(cleanId)}`;
+      return `<td style="${cellStyle}"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">View Details</a></td>`;
     };
 
     const deliverablesRows = data.currentWeekDeliverables.map(
@@ -179,7 +191,8 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
           <td style="${cellStyle}">${escapeHtml(r.from)}</td>
           <td style="${cellStyle}">${escapeHtml(r.assignee)}</td>
           <td style="${cellStyle}">${escapeHtml(r.completionBy)}</td>
-          ${renderClickupCell(r.taskLink)}
+          <td style="${cellStyle}">${escapeHtml(r.status || (r.completed ? 'Done' : ''))}</td>
+          ${renderProductShipCell(r.id)}
         </tr>`
     );
 
@@ -191,7 +204,7 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
           <td style="${cellStyle}">${escapeHtml(r.from)}</td>
           <td style="${cellStyle}">${escapeHtml(r.assignee)}</td>
           <td style="${cellStyle}">${escapeHtml(r.completionBy)}</td>
-          ${renderClickupCell(r.taskLink)}
+          ${renderProductShipCell(r.id)}
         </tr>`
     );
 
@@ -204,7 +217,7 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
           <td style="${cellStyle}">${escapeHtml(r.assignee)}</td>
           <td style="${cellStyle}">${escapeHtml(r.completionBy)}</td>
           <td style="${cellStyle}">${escapeHtml(r.status)}</td>
-          ${renderClickupCell(r.taskLink)}
+          ${renderProductShipCell(r.id)}
         </tr>`
     );
 
@@ -222,10 +235,11 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
               <th style="${cellStyle}">From</th>
               <th style="${cellStyle}">Assignee</th>
               <th style="${cellStyle}">Completion By</th>
-              <th style="${cellStyle}">ClickUp</th>
+              <th style="${cellStyle}">Status</th>
+              <th style="${cellStyle}">ProductShip</th>
             </tr>
           </thead>
-          <tbody>${renderRows(deliverablesRows, 6)}</tbody>
+          <tbody>${renderRows(deliverablesRows, 7)}</tbody>
         </table>
 
         <p style="margin:18px 0 4px 0;">Backlogs</p>
@@ -237,7 +251,7 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
               <th style="${cellStyle}">From</th>
               <th style="${cellStyle}">Assignee</th>
               <th style="${cellStyle}">Completion By</th>
-              <th style="${cellStyle}">ClickUp</th>
+              <th style="${cellStyle}">ProductShip</th>
             </tr>
           </thead>
           <tbody>${renderRows(backlogRows, 6)}</tbody>
@@ -253,7 +267,7 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
               <th style="${cellStyle}">Assignee</th>
               <th style="${cellStyle}">Completion By</th>
               <th style="${cellStyle}">Status</th>
-              <th style="${cellStyle}">ClickUp</th>
+              <th style="${cellStyle}">ProductShip</th>
             </tr>
           </thead>
           <tbody>${renderRows(lastWeekRows, 7)}</tbody>
