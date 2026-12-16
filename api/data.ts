@@ -519,7 +519,7 @@ export default async function handler(req: any, res: any) {
         }
 
         if (action === 'analytics-data' || action === 'analytics-list') {
-          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, rawSettings] = await Promise.all([
+          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, rawSettings, campaignsRaw] = await Promise.all([
             ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate notes').lean(),
             StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate').lean(),
             ContentItemModel.find(NOT_DELETED_FILTER, 'id module product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted publishDate committedDate').lean(),
@@ -528,7 +528,8 @@ export default async function handler(req: any, res: any) {
             AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
             AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            GlobalSettingsModel.find({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay'] } }).lean()
+            GlobalSettingsModel.find({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay'] } }).lean(),
+            CampaignModel.find({}, 'id name ownerName sentTo recipientProgress sentDate trackingDays viewsCount viewsUpdatedAt').lean()
           ]);
           const amaIdSet = new Set(amaSessionsRaw.map((a: any) => a.id || String(a._id)));
           const callIdSet = new Set(adminCallsRaw.map((c: any) => c.id || String(c._id)));
@@ -725,6 +726,9 @@ export default async function handler(req: any, res: any) {
 
           if (action === 'analytics-list') {
             const bucket = url.searchParams.get('bucket') || 'all';
+            const ageRange = url.searchParams.get('ageRange') || '';
+            const campaignFilter = url.searchParams.get('campaignFilter') || '';
+            const campaignRecipient = url.searchParams.get('campaignRecipient') || '';
             const rowProduct = url.searchParams.get('rowProduct') || '';
             const rowSource = url.searchParams.get('rowSource') || '';
             const rowAssignee = url.searchParams.get('rowAssignee') || '';
@@ -734,6 +738,57 @@ export default async function handler(req: any, res: any) {
             const weekEnd = url.searchParams.get('weekEnd') || '';
             const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
             const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '25', 10)));
+
+            if (bucket === 'campaigns') {
+              const filteredCampaigns = (campaignsRaw as any[]).filter(c => {
+                if (search) {
+                  const hay = [c.name, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
+                  if (!hay.includes(search)) return false;
+                }
+                if (campaignRecipient) {
+                  const recs = Array.isArray(c.sentTo) ? c.sentTo : [];
+                  if (!recs.some((r: string) => r.toLowerCase() === campaignRecipient.toLowerCase())) return false;
+                }
+                if (campaignFilter === 'tracking-active' || campaignFilter === 'tracking-completed') {
+                  const sentIso = toIsoStringDate(c.sentDate);
+                  if (!sentIso) return false;
+                  const sDate = parseDate(sentIso);
+                  if (!sDate) return false;
+                  const days = Math.max(1, Number(c.trackingDays) || 7);
+                  const elapsed = Math.floor((now.getTime() - sDate.getTime()) / 86_400_000) + 1;
+                  const isActiveWindow = elapsed >= 1 && elapsed <= days;
+                  if (campaignFilter === 'tracking-active' && !isActiveWindow) return false;
+                  if (campaignFilter === 'tracking-completed' && elapsed <= days) return false;
+                }
+                return true;
+              }).map(c => {
+                const recs: string[] = Array.isArray(c.sentTo) ? c.sentTo : [];
+                const prog: any[] = Array.isArray(c.recipientProgress) ? c.recipientProgress : [];
+                const doneCount = recs.filter(r => prog.find(p => p?.recipient?.toLowerCase() === r.toLowerCase())?.done).length;
+                return {
+                  id: c.id,
+                  feature: c.name,
+                  source: `Campaign (${doneCount}/${recs.length} done)`,
+                  product: recs.join(', ') || 'No recipients',
+                  status: c.viewsCount ? `${c.viewsCount} views` : '0 views',
+                  clickupStatus: c.sentDate ? `Sent ${toIsoStringDate(c.sentDate)}` : 'Not sent',
+                  poc: c.ownerName || '—',
+                  clickupAssignee: '',
+                  finalRelease: c.trackingDays ? `${c.trackingDays}d window` : '7d window'
+                };
+              });
+              const totalItems = filteredCampaigns.length;
+              const totalPages = Math.ceil(totalItems / limit) || 1;
+              const activePage = Math.min(page, totalPages);
+              const startIndex = (activePage - 1) * limit;
+              return res.status(200).json({
+                success: true,
+                data: filteredCampaigns.slice(startIndex, startIndex + limit),
+                totalItems,
+                totalPages,
+                page: activePage
+              });
+            }
 
             const matching = filtered.filter(item => {
               if (rowProduct && (item.product || 'No Product Group') !== rowProduct) return false;
@@ -789,6 +844,16 @@ export default async function handler(req: any, res: any) {
                 const rIso = isReleased(item) ? toIsoStringDate(item.finalRelease) : '';
                 return Boolean(rIso && rIso >= weekStart && rIso <= weekEnd);
               }
+              if (bucket === 'aging' && ageRange) {
+                if (isReleased(item) || !item.createdAt) return false;
+                const d = getWorkingDaysDiffServer(item.createdAt, todayIso);
+                if (d === null || d < 0) return false;
+                if (ageRange === '0-7d') return d <= 7;
+                if (ageRange === '8-14d') return d >= 8 && d <= 14;
+                if (ageRange === '15-30d') return d >= 15 && d <= 30;
+                if (ageRange === '30d+') return d > 30;
+                return false;
+              }
               return true;
             });
 
@@ -829,6 +894,7 @@ export default async function handler(req: any, res: any) {
           const bySource = new Map<string, { total: number; active: number; released: number; overdue: number }>();
           const byAssignee = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
           const byClickupStatus = new Map<string, number>();
+          const agingCounts = { '0-7d': 0, '8-14d': 0, '15-30d': 0, '30d+': 0 };
 
           filtered.forEach(item => {
             total++;
@@ -927,6 +993,15 @@ export default async function handler(req: any, res: any) {
             if (!isRel) {
               const cuKey = (item.clickupStatus || '').trim().toUpperCase() || 'NO CLICKUP STATUS';
               byClickupStatus.set(cuKey, (byClickupStatus.get(cuKey) || 0) + 1);
+              if (item.createdAt) {
+                const ageDays = getWorkingDaysDiffServer(item.createdAt, todayIso);
+                if (ageDays !== null && ageDays >= 0) {
+                  if (ageDays <= 7) agingCounts['0-7d']++;
+                  else if (ageDays <= 14) agingCounts['8-14d']++;
+                  else if (ageDays <= 30) agingCounts['15-30d']++;
+                  else agingCounts['30d+']++;
+                }
+              }
             }
           });
 
@@ -960,6 +1035,72 @@ export default async function handler(req: any, res: any) {
               if (rIso && rIso >= w.startIso && rIso <= w.endIso) w.released++;
             });
           });
+
+          const agingRows = [
+            { key: '0-7d', label: '0–7 working days', count: agingCounts['0-7d'] },
+            { key: '8-14d', label: '8–14 working days', count: agingCounts['8-14d'] },
+            { key: '15-30d', label: '15–30 working days', count: agingCounts['15-30d'] },
+            { key: '30d+', label: '30+ working days (Stale)', count: agingCounts['30d+'] }
+          ];
+
+          let totalCampaigns = 0;
+          let trackingActiveCount = 0;
+          let trackingCompletedCount = 0;
+          let totalCampaignViews = 0;
+          let totalRecipientsDone = 0;
+          let totalRecipientsTotal = 0;
+          const byRecipientMap = new Map<string, { campaigns: number; done: number; left: number; views: number }>();
+
+          (campaignsRaw as any[]).forEach(c => {
+            if (search) {
+              const hay = [c.name, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
+              if (!hay.includes(search)) return;
+            }
+            totalCampaigns++;
+            totalCampaignViews += Number(c.viewsCount) || 0;
+            const sentIso = toIsoStringDate(c.sentDate);
+            if (sentIso) {
+              const sDate = parseDate(sentIso);
+              if (sDate) {
+                const days = Math.max(1, Number(c.trackingDays) || 7);
+                const elapsed = Math.floor((now.getTime() - sDate.getTime()) / 86_400_000) + 1;
+                if (elapsed >= 1 && elapsed <= days) trackingActiveCount++;
+                else if (elapsed > days) trackingCompletedCount++;
+              }
+            }
+            const recs: string[] = Array.isArray(c.sentTo) ? c.sentTo : [];
+            const prog: any[] = Array.isArray(c.recipientProgress) ? c.recipientProgress : [];
+            const progMap = new Map<string, any>();
+            prog.forEach(p => { if (p?.recipient) progMap.set(String(p.recipient).toLowerCase(), p); });
+            recs.forEach(r => {
+              const key = r.trim();
+              if (!key) return;
+              const entry = byRecipientMap.get(key) || { campaigns: 0, done: 0, left: 0, views: 0 };
+              entry.campaigns++;
+              const p = progMap.get(key.toLowerCase());
+              if (p?.done) {
+                entry.done++;
+                totalRecipientsDone++;
+              } else {
+                entry.left++;
+              }
+              totalRecipientsTotal++;
+              if (p?.viewsCount) entry.views += Number(p.viewsCount) || 0;
+              byRecipientMap.set(key, entry);
+            });
+          });
+
+          const campaignAnalytics = {
+            totalCampaigns,
+            trackingActiveCount,
+            trackingCompletedCount,
+            totalViews: totalCampaignViews,
+            totalRecipientsDone,
+            totalRecipientsTotal,
+            byRecipient: Array.from(byRecipientMap.entries())
+              .map(([recipient, val]) => ({ recipient, ...val }))
+              .sort((a, b) => b.campaigns - a.campaigns || a.recipient.localeCompare(b.recipient))
+          };
 
           return res.status(200).json({
             success: true,
@@ -995,7 +1136,9 @@ export default async function handler(req: any, res: any) {
               clickupStatusRows: Array.from(byClickupStatus.entries())
                 .map(([status, count]) => ({ status, count }))
                 .sort((a, b) => b.count - a.count),
-              weeklyTrend
+              weeklyTrend,
+              agingRows,
+              campaignAnalytics
             }
           });
         }

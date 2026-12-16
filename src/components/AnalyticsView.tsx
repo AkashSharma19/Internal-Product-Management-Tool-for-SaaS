@@ -32,9 +32,18 @@ interface AnalyticsSummary {
   stageRows: Array<{ index: number; label: string; count: number; avgDays: number | null; avgHours: number | null }>;
   productRows: Array<{ name: string; total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>;
   sourceRows: Array<{ name: string; total: number; active: number; released: number; overdue: number }>;
-  assigneeRows: Array<{ name: string; total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>;
   clickupStatusRows: Array<{ status: string; count: number }>;
   weeklyTrend: Array<{ label: string; startIso: string; endIso: string; created: number; released: number }>;
+  agingRows?: Array<{ key: string; label: string; count: number }>;
+  campaignAnalytics?: {
+    totalCampaigns: number;
+    trackingActiveCount: number;
+    trackingCompletedCount: number;
+    totalViews: number;
+    totalRecipientsDone: number;
+    totalRecipientsTotal: number;
+    byRecipient: Array<{ recipient: string; campaigns: number; done: number; left: number; views: number }>;
+  };
 }
 
 interface DrilldownConfig {
@@ -47,6 +56,9 @@ interface DrilldownConfig {
   stageIndex?: number;
   weekStart?: string;
   weekEnd?: string;
+  ageRange?: string;
+  campaignFilter?: string;
+  campaignRecipient?: string;
 }
 
 interface DrilldownTaskItem {
@@ -141,6 +153,9 @@ export const AnalyticsView: React.FC = () => {
       if (cfg.stageIndex !== undefined) params.set('stageIndex', String(cfg.stageIndex));
       if (cfg.weekStart) params.set('weekStart', cfg.weekStart);
       if (cfg.weekEnd) params.set('weekEnd', cfg.weekEnd);
+      if (cfg.ageRange) params.set('ageRange', cfg.ageRange);
+      if (cfg.campaignFilter) params.set('campaignFilter', cfg.campaignFilter);
+      if (cfg.campaignRecipient) params.set('campaignRecipient', cfg.campaignRecipient);
 
       const res = await fetch(`/api/data?${params.toString()}`, { headers });
       const json = await res.json();
@@ -471,36 +486,173 @@ export const AnalyticsView: React.FC = () => {
                   </span>
                 </div>
               </div>
-              <div style={{ padding: '1rem 0.9rem 0.75rem 0.9rem', display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '0.5rem', alignItems: 'end', height: '190px' }}>
-                {summary.weeklyTrend.map(w => {
-                  const cH = Math.round((w.created / maxTrendVal) * 115);
-                  const rH = Math.round((w.released / maxTrendVal) * 115);
-                  return (
-                    <div key={w.startIso} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', height: '100%', justifyContent: 'flex-end' }}>
-                      <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                        {renderClickableNum(w.created, { title: `Created Week of ${w.label}`, bucket: 'weekly-created', weekStart: w.startIso, weekEnd: w.endIso }, 'var(--primary)')}
-                        /
-                        {renderClickableNum(w.released, { title: `Released Week of ${w.label}`, bucket: 'weekly-released', weekStart: w.startIso, weekEnd: w.endIso }, '#10b981')}
+              {(() => {
+                const niceMax = Math.max(4, Math.ceil(maxTrendVal / 10) * 10);
+                const midVal = Math.round(niceMax / 2);
+                const plotHeight = 148;
+                return (
+                  <div style={{ padding: '1rem 1rem 0.85rem 0.75rem' }}>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'stretch' }}>
+                      {/* Y-axis ticks */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-end',
+                          height: `${plotHeight}px`,
+                          paddingRight: '4px',
+                          fontSize: '0.65rem',
+                          color: 'var(--text-muted)',
+                          fontWeight: 600,
+                          userSelect: 'none',
+                          flexShrink: 0,
+                          minWidth: '24px'
+                        }}
+                      >
+                        <span>{niceMax}</span>
+                        <span>{midVal}</span>
+                        <span>0</span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '3px', height: '120px' }}>
+
+                      {/* Plot area with horizontal gridlines + bars */}
+                      <div style={{ flex: 1, position: 'relative' }}>
+                        {/* Gridlines */}
                         <div
-                          onClick={() => w.created > 0 && openDrilldown({ title: `Created Week of ${w.label}`, bucket: 'weekly-created', weekStart: w.startIso, weekEnd: w.endIso }, w.created)}
-                          title={`Created: ${w.created} (click to view)`}
-                          style={{ width: '12px', height: `${Math.max(w.created > 0 ? 4 : 0, cH)}px`, backgroundColor: 'var(--primary)', cursor: w.created > 0 ? 'pointer' : 'default' }}
-                        />
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            height: `${plotHeight}px`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            pointerEvents: 'none'
+                          }}
+                        >
+                          <div style={{ borderTop: '1px dashed var(--border)', width: '100%' }} />
+                          <div style={{ borderTop: '1px dashed var(--border)', width: '100%' }} />
+                          <div style={{ borderTop: '1px solid var(--border)', width: '100%' }} />
+                        </div>
+
+                        {/* Week columns */}
                         <div
-                          onClick={() => w.released > 0 && openDrilldown({ title: `Released Week of ${w.label}`, bucket: 'weekly-released', weekStart: w.startIso, weekEnd: w.endIso }, w.released)}
-                          title={`Released: ${w.released} (click to view)`}
-                          style={{ width: '12px', height: `${Math.max(w.released > 0 ? 4 : 0, rH)}px`, backgroundColor: '#10b981', cursor: w.released > 0 ? 'pointer' : 'default' }}
-                        />
-                      </div>
-                      <div style={{ fontSize: '0.64rem', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                        {w.label}
+                          style={{
+                            position: 'relative',
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(8, 1fr)',
+                            gap: '0.4rem',
+                            height: `${plotHeight}px`,
+                            alignItems: 'end',
+                            padding: '0 4px'
+                          }}
+                        >
+                          {summary.weeklyTrend.map(w => {
+                            const cH = Math.round((w.created / niceMax) * (plotHeight - 20));
+                            const rH = Math.round((w.released / niceMax) * (plotHeight - 20));
+                            return (
+                              <div
+                                key={w.startIso}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'flex-end',
+                                  justifyContent: 'center',
+                                  gap: '4px',
+                                  height: '100%'
+                                }}
+                              >
+                                {/* Created bar + label directly above bar */}
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                                  <span style={{ fontSize: '0.65rem', fontWeight: 700, lineHeight: 1 }}>
+                                    {renderClickableNum(w.created, { title: `Created Week of ${w.label}`, bucket: 'weekly-created', weekStart: w.startIso, weekEnd: w.endIso }, 'var(--primary)')}
+                                  </span>
+                                  <div
+                                    onClick={() => w.created > 0 && openDrilldown({ title: `Created Week of ${w.label}`, bucket: 'weekly-created', weekStart: w.startIso, weekEnd: w.endIso }, w.created)}
+                                    title={`Week of ${w.label} — Created: ${w.created} (click to view)`}
+                                    style={{
+                                      width: '18px',
+                                      height: `${Math.max(w.created > 0 ? 4 : 0, cH)}px`,
+                                      backgroundColor: 'var(--primary)',
+                                      borderRadius: '2px 2px 0 0',
+                                      cursor: w.created > 0 ? 'pointer' : 'default',
+                                      transition: 'height 0.25s ease'
+                                    }}
+                                  />
+                                </div>
+
+                                {/* Released bar + label directly above bar */}
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                                  <span style={{ fontSize: '0.65rem', fontWeight: 700, lineHeight: 1 }}>
+                                    {renderClickableNum(w.released, { title: `Released Week of ${w.label}`, bucket: 'weekly-released', weekStart: w.startIso, weekEnd: w.endIso }, '#10b981')}
+                                  </span>
+                                  <div
+                                    onClick={() => w.released > 0 && openDrilldown({ title: `Released Week of ${w.label}`, bucket: 'weekly-released', weekStart: w.startIso, weekEnd: w.endIso }, w.released)}
+                                    title={`Week of ${w.label} — Released: ${w.released} (click to view)`}
+                                    style={{
+                                      width: '18px',
+                                      height: `${Math.max(w.released > 0 ? 4 : 0, rH)}px`,
+                                      backgroundColor: '#10b981',
+                                      borderRadius: '2px 2px 0 0',
+                                      cursor: w.released > 0 ? 'pointer' : 'default',
+                                      transition: 'height 0.25s ease'
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* X-axis week labels */}
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(8, 1fr)',
+                            gap: '0.4rem',
+                            padding: '6px 4px 0'
+                          }}
+                        >
+                          {summary.weeklyTrend.map((w, idx) => {
+                            const shortMos = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                            const [, sm, sd] = (w.startIso || '').split('-').map(Number);
+                            const [, em, ed] = (w.endIso || '').split('-').map(Number);
+                            const isCurrentWeek = idx === summary.weeklyTrend.length - 1;
+                            const sameMonth = sm && em && sm === em;
+                            return (
+                              <div
+                                key={`${w.startIso}-label`}
+                                title={`${w.startIso} to ${w.endIso}`}
+                                style={{
+                                  textAlign: 'center',
+                                  fontSize: '0.64rem',
+                                  color: isCurrentWeek ? 'var(--primary)' : 'var(--text-secondary)',
+                                  fontWeight: isCurrentWeek ? 700 : 600,
+                                  lineHeight: 1.25
+                                }}
+                              >
+                                {sameMonth ? (
+                                  <div>{sd}–{ed} {shortMos[sm - 1]}</div>
+                                ) : sm && em ? (
+                                  <>
+                                    <div>{sd} {shortMos[sm - 1]} –</div>
+                                    <div>{ed} {shortMos[em - 1]}</div>
+                                  </>
+                                ) : (
+                                  <div>{w.label}</div>
+                                )}
+                                {isCurrentWeek && (
+                                  <div style={{ fontSize: '0.58rem', color: 'var(--primary)', fontWeight: 700, marginTop: '1px' }}>
+                                    This Week
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -576,42 +728,8 @@ export const AnalyticsView: React.FC = () => {
             </div>
           </div>
 
-          {/* 4. Team Workload & ClickUp Status Distribution */}
+          {/* 4. ClickUp Status Distribution + Active Task Aging / Stale Queue */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem' }}>
-            <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
-              <div style={{ padding: '0.65rem 0.9rem', borderBottom: '1px solid var(--border)', backgroundColor: 'var(--background-alt)', fontSize: '0.8rem', fontWeight: 700 }}>
-                Workload by ClickUp Assignee / POC
-              </div>
-              <div className="table-responsive" style={{ maxHeight: '340px', overflowY: 'auto' }}>
-                <table className="grid-table">
-                  <thead>
-                    <tr>
-                      <th>Assignee</th>
-                      <th>Active</th>
-                      <th>Overdue</th>
-                      <th>Released</th>
-                      <th>Avg Cycle</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.assigneeRows.map(r => (
-                      <tr key={r.name}>
-                        <td style={{ fontWeight: 600 }}>{r.name}</td>
-                        <td>{renderClickableNum(r.active, { title: `${r.name} — Active Tasks`, bucket: 'active', rowAssignee: r.name }, 'var(--primary)', true)}</td>
-                        <td>{renderClickableNum(r.overdue, { title: `${r.name} — Overdue Tasks`, bucket: 'overdue', rowAssignee: r.name }, '#ef4444', true)}</td>
-                        <td>{renderClickableNum(r.released, { title: `${r.name} — Released Tasks`, bucket: 'released', rowAssignee: r.name }, '#10b981')}</td>
-                        <td style={{ color: 'var(--text-secondary)' }}>
-                          {r.cycleCount > 0
-                            ? `${Math.round((r.cycleDaysSum / r.cycleCount) * 10) / 10}d (${Math.round((r.cycleHoursSum / r.cycleCount) * 10) / 10}h)`
-                            : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
             <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
               <div style={{ padding: '0.65rem 0.9rem', borderBottom: '1px solid var(--border)', backgroundColor: 'var(--background-alt)', fontSize: '0.8rem', fontWeight: 700 }}>
                 Active Tasks by ClickUp Status
@@ -646,6 +764,140 @@ export const AnalyticsView: React.FC = () => {
                 </table>
               </div>
             </div>
+
+            <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+              <div style={{
+                padding: '0.65rem 0.9rem',
+                borderBottom: '1px solid var(--border)',
+                backgroundColor: 'var(--background-alt)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Active Task Aging / Stale Queue
+                </span>
+                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                  Working days since created
+                </span>
+              </div>
+              <div className="table-responsive">
+                <table className="grid-table">
+                  <thead>
+                    <tr>
+                      <th>Age Bucket</th>
+                      <th>Active Tasks</th>
+                      <th>Share</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(summary.agingRows || []).map(row => {
+                      const share = summary.active > 0 ? Math.round((row.count / summary.active) * 100) : 0;
+                      const isStale = row.key === '30d+';
+                      const isMid = row.key === '15-30d';
+                      const color = isStale ? '#ef4444' : isMid ? '#f59e0b' : 'var(--text-primary)';
+                      return (
+                        <tr key={row.key}>
+                          <td style={{ fontWeight: 600, color: isStale ? '#ef4444' : 'var(--text-primary)' }}>
+                            {row.label}
+                          </td>
+                          <td>
+                            {renderClickableNum(
+                              row.count,
+                              { title: `Active Tasks — ${row.label}`, bucket: 'aging', ageRange: row.key },
+                              color,
+                              isStale || isMid
+                            )}
+                          </td>
+                          <td style={{ color: 'var(--text-secondary)' }}>{share}%</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* 5. Campaign / Comms Analytics */}
+          <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+              <div style={{
+                padding: '0.65rem 0.9rem',
+                borderBottom: '1px solid var(--border)',
+                backgroundColor: 'var(--background-alt)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Campaign / Comms Analytics
+                </span>
+                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                  {summary.campaignAnalytics?.totalViews ?? 0} total views
+                </span>
+              </div>
+              {summary.campaignAnalytics && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', borderBottom: '1px solid var(--border)' }}>
+                    <div style={{ padding: '0.65rem 0.75rem', borderRight: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Comms</div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 700, marginTop: '2px' }}>
+                        {renderClickableNum(summary.campaignAnalytics.totalCampaigns, { title: 'All Campaigns / Comms', bucket: 'campaigns' }, 'var(--text-primary)', true)}
+                      </div>
+                    </div>
+                    <div style={{ padding: '0.65rem 0.75rem', borderRight: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Tracking</div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 700, marginTop: '2px' }}>
+                        {renderClickableNum(summary.campaignAnalytics.trackingActiveCount, { title: 'Campaigns — Tracking Active', bucket: 'campaigns', campaignFilter: 'tracking-active' }, '#2563eb', true)}
+                      </div>
+                    </div>
+                    <div style={{ padding: '0.65rem 0.75rem', borderRight: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Completed</div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 700, marginTop: '2px' }}>
+                        {renderClickableNum(summary.campaignAnalytics.trackingCompletedCount, { title: 'Campaigns — Window Completed', bucket: 'campaigns', campaignFilter: 'tracking-completed' }, '#10b981', true)}
+                      </div>
+                    </div>
+                    <div style={{ padding: '0.65rem 0.75rem' }}>
+                      <div style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Views</div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)', marginTop: '2px' }}>
+                        {summary.campaignAnalytics.totalViews}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="table-responsive" style={{ maxHeight: '220px', overflowY: 'auto' }}>
+                    <table className="grid-table">
+                      <thead>
+                        <tr>
+                          <th>Recipient</th>
+                          <th>Comms</th>
+                          <th>Done</th>
+                          <th>Left</th>
+                          <th>Views</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.campaignAnalytics.byRecipient.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.25rem' }}>
+                              No recipients tagged on campaigns yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          summary.campaignAnalytics.byRecipient.map(r => (
+                            <tr key={r.recipient}>
+                              <td style={{ fontWeight: 600 }}>{r.recipient}</td>
+                              <td>{renderClickableNum(r.campaigns, { title: `Campaigns sent to ${r.recipient}`, bucket: 'campaigns', campaignRecipient: r.recipient }, 'var(--text-primary)', true)}</td>
+                              <td style={{ color: '#10b981', fontWeight: 600 }}>{r.done}</td>
+                              <td style={{ color: r.left > 0 ? '#f59e0b' : 'var(--text-muted)', fontWeight: 600 }}>{r.left}</td>
+                              <td style={{ fontWeight: 600 }}>{r.views}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
           </div>
         </div>
       )}
