@@ -622,16 +622,28 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 1. Check exact ID match if fallbackData.id is provided (including temporary IDs)
     let match = fallbackData?.id ? productItems.find(item => item.id === fallbackData.id || item.id === `prod-temp-${fallbackData.id}`) : undefined;
 
-    // 2. Check exact or substring match in productItems
-    if (!match && cleanName) {
+    if (!match && fallbackData?.id) {
+      const existsInOtherCollection =
+        dailyIssues.some(i => i.id === fallbackData.id) ||
+        studentProjects.some(i => i.id === fallbackData.id) ||
+        studentMeetings.some(i => i.id === fallbackData.id) ||
+        contentItems.some(i => i.id === fallbackData.id);
+      if (existsInOtherCollection || !String(fallbackData.id).startsWith('prod-temp-')) {
+        setPreviewProductId(fallbackData.id);
+        return;
+      }
+    }
+
+    // 2. Check exact or substring match in productItems (only when no explicit ID was provided)
+    if (!match && !fallbackData?.id && cleanName) {
       match = productItems.find(item => {
         const cleanFeature = clean(item.feature);
         return cleanFeature && (cleanName.includes(cleanFeature) || cleanFeature.includes(cleanName));
       });
     }
 
-    // 3. Token overlap match (2+ common words with length > 3)
-    if (!match && name) {
+    // 3. Token overlap match (2+ common words with length > 3, only when no explicit ID was provided)
+    if (!match && !fallbackData?.id && name) {
       const nameWords = name.toLowerCase().split(/\s+/).filter(w => w.length > 3);
       match = productItems.find(item => {
         const featureWords = item.feature.toLowerCase().split(/\s+/).filter(w => w.length > 3);

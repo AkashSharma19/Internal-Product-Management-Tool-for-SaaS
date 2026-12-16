@@ -17,7 +17,6 @@ export const APP_TAB_GROUPS: AppTabGroup[] = [
       { id: 'analytics', label: 'Analytics' },
       { id: 'calendar', label: 'Calendar View' },
       { id: 'plan', label: 'Sprint Planning' },
-      { id: 'release-notes', label: 'Release Notes' },
       { id: 'support-docs', label: 'Support Docs' }
     ]
   },

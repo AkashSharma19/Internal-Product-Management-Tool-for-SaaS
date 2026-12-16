@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useDashboard } from '../context/DashboardContext';
 import { MultiSelectDropdown } from './common/TableShared';
+import { formatDateToUserPattern, getDateSpanStyle } from './common/tableUtils';
 import { ExternalLink, Search, Tag, X } from 'lucide-react';
 
 interface UnifiedMyTaskRow {
@@ -12,6 +13,7 @@ interface UnifiedMyTaskRow {
   poc: string;
   clickupAssignee: string;
   releaseDate: string;
+  finalReleaseCompleted?: boolean;
   taskLink: string;
 }
 
@@ -487,7 +489,15 @@ export const MyTasksView: React.FC = () => {
                                 {task.clickupStatus}
                               </span>
                             </td>
-                            <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{task.releaseDate}</td>
+                            <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                              {task.releaseDate && task.releaseDate !== '—' ? (
+                                <span style={getDateSpanStyle(task.releaseDate, task.finalReleaseCompleted)}>
+                                  {formatDateToUserPattern(task.releaseDate) || task.releaseDate}
+                                </span>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
                             <td style={{ textAlign: 'center' }}>
                               {task.taskLink && (
                                 <a

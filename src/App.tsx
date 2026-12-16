@@ -26,7 +26,6 @@ import { CalendarView } from './components/CalendarView';
 import { PublicFeedbackForm } from './components/PublicFeedbackForm';
 import { TeamView } from './components/TeamView';
 import { StickyNotesBot } from './components/StickyNotesBot';
-import { ReleaseNotes } from './components/ReleaseNotes';
 import { CampaignBuilder } from './components/CampaignBuilder';
 import { DeletedTasksView } from './components/DeletedTasksView';
 import { AnalyticsView } from './components/AnalyticsView';
@@ -63,7 +62,6 @@ import {
   Quote,
   GraduationCap,
   Briefcase,
-  Rocket,
   BookMarked,
   Presentation,
   Megaphone,
@@ -1996,7 +1994,6 @@ const DashboardContent: React.FC = () => {
         { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={18} /> },
         { id: 'calendar', label: 'Calendar View', icon: <CalendarDays size={18} /> },
         { id: 'plan', label: 'Sprint Planning', icon: <Calendar size={18} /> },
-        { id: 'release-notes', label: 'Release Notes', icon: <Rocket size={18} /> },
         { id: 'support-docs', label: 'Support Docs', icon: <BookMarked size={18} /> },
       ]
     },
@@ -2049,8 +2046,6 @@ const DashboardContent: React.FC = () => {
         return <AnalyticsView />;
       case 'calendar':
         return <CalendarView />;
-      case 'release-notes':
-        return <ReleaseNotes />;
       case 'product':
         return <ProductTable />;
       case 'plan':

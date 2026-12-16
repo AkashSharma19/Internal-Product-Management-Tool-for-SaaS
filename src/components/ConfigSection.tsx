@@ -812,7 +812,7 @@ const SpeakersSection: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => setDraftAllowedTabs(['dashboard', 'calendar', 'plan', 'release-notes', 'feature-requests', 'issues'])}
+                  onClick={() => setDraftAllowedTabs(['dashboard', 'calendar', 'plan', 'feature-requests', 'issues'])}
                   style={{ fontSize: '0.72rem', padding: '3px 9px' }}
                 >
                   Core Only

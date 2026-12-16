@@ -1097,16 +1097,16 @@ export default async function handler(req: any, res: any) {
             noMeetingsRaw,
             noContentRaw
           ] = await Promise.all([
-            statusFilter ? ProductItemModel.find(statusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease deadline taskLink notes').lean() : Promise.resolve([]),
-            statusFilter ? DailyIssueModel.find(statusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean() : Promise.resolve([]),
-            statusFilter ? StudentProjectModel.find(statusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean() : Promise.resolve([]),
-            statusFilter ? StudentMeetingModel.find(statusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean() : Promise.resolve([]),
-            statusFilter ? ContentItemModel.find(statusFilter, 'id module subject product poc clickupAssignee clickupStatus finalRelease deadline draftLink').lean() : Promise.resolve([]),
-            ProductItemModel.find(noStatusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease deadline taskLink notes').lean(),
-            DailyIssueModel.find(noStatusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean(),
-            StudentProjectModel.find(noStatusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean(),
-            StudentMeetingModel.find(noStatusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean(),
-            ContentItemModel.find(noStatusFilter, 'id module subject product poc clickupAssignee clickupStatus finalRelease deadline draftLink').lean()
+            statusFilter ? ProductItemModel.find(statusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean() : Promise.resolve([]),
+            statusFilter ? DailyIssueModel.find(statusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? StudentProjectModel.find(statusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? StudentMeetingModel.find(statusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? ContentItemModel.find(statusFilter, 'id module subject product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline draftLink').lean() : Promise.resolve([]),
+            ProductItemModel.find(noStatusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean(),
+            DailyIssueModel.find(noStatusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
+            StudentProjectModel.find(noStatusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
+            StudentMeetingModel.find(noStatusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
+            ContentItemModel.find(noStatusFilter, 'id module subject product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline draftLink').lean()
           ]);
 
           type MyTaskRow = {
@@ -1118,6 +1118,7 @@ export default async function handler(req: any, res: any) {
             poc: string;
             clickupAssignee: string;
             releaseDate: string;
+            finalReleaseCompleted: boolean;
             taskLink: string;
           };
 
@@ -1147,6 +1148,7 @@ export default async function handler(req: any, res: any) {
                 poc: p.poc || '—',
                 clickupAssignee: p.clickupAssignee || '',
                 releaseDate: p.finalRelease || p.deadline || '—',
+                finalReleaseCompleted: Boolean(p.finalReleaseCompleted),
                 taskLink: p.taskLink || ''
               });
             });
@@ -1160,6 +1162,7 @@ export default async function handler(req: any, res: any) {
                 poc: d.poc || '—',
                 clickupAssignee: d.clickupAssignee || '',
                 releaseDate: d.finalRelease || d.deadline || '—',
+                finalReleaseCompleted: Boolean(d.finalReleaseCompleted),
                 taskLink: d.taskLink || ''
               });
             });
@@ -1173,6 +1176,7 @@ export default async function handler(req: any, res: any) {
                 poc: sp.poc || '—',
                 clickupAssignee: sp.clickupAssignee || '',
                 releaseDate: sp.finalRelease || sp.deadline || '—',
+                finalReleaseCompleted: Boolean(sp.finalReleaseCompleted),
                 taskLink: sp.taskLink || ''
               });
             });
@@ -1186,6 +1190,7 @@ export default async function handler(req: any, res: any) {
                 poc: sm.poc || '—',
                 clickupAssignee: sm.clickupAssignee || '',
                 releaseDate: sm.finalRelease || sm.deadline || '—',
+                finalReleaseCompleted: Boolean(sm.finalReleaseCompleted),
                 taskLink: sm.taskLink || ''
               });
             });
@@ -1199,6 +1204,7 @@ export default async function handler(req: any, res: any) {
                 poc: c.poc || '—',
                 clickupAssignee: c.clickupAssignee || '',
                 releaseDate: c.finalRelease || c.deadline || '—',
+                finalReleaseCompleted: Boolean(c.finalReleaseCompleted),
                 taskLink: c.draftLink || ''
               });
             });
