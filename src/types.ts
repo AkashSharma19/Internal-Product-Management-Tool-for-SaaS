@@ -50,6 +50,7 @@ export interface ProductItem {
   committedDate?: string;
   clickupSubtasksCount?: number;
   clickupAssignee?: string;
+  clickupCreatedBy?: string;
   createdAt?: string;
   supportDocsRequired?: boolean;
   supportDocLink?: string;
@@ -71,6 +72,7 @@ export interface PlanItem {
   clickupStatus?: string;
   clickupSubtasksCount?: number;
   clickupAssignee?: string;
+  clickupCreatedBy?: string;
   createdAt?: string;
 }
 
@@ -89,6 +91,7 @@ export interface StudentProject {
   clickupStatus?: string;
   clickupSubtasksCount?: number;
   clickupAssignee?: string;
+  clickupCreatedBy?: string;
   createdAt?: string;
   taskLink?: string;
   productDeadline?: string;
@@ -139,6 +142,7 @@ export interface StudentMeeting {
   clickupStatus?: string;
   clickupSubtasksCount?: number;
   clickupAssignee?: string;
+  clickupCreatedBy?: string;
   createdAt?: string;
   taskLink?: string;
   blocker?: string;
@@ -209,6 +213,7 @@ export interface ContentItem {
   clickupStatus?: string;
   clickupSubtasksCount?: number;
   clickupAssignee?: string;
+  clickupCreatedBy?: string;
   createdAt?: string;
   productDeadline?: string;
   uiux?: string;
@@ -248,6 +253,7 @@ export interface DailyIssue {
   clickupStatus?: string;
   clickupSubtasksCount?: number;
   clickupAssignee?: string;
+  clickupCreatedBy?: string;
   createdAt?: string;
   taskLink?: string;
   blocker?: string;
@@ -345,8 +351,23 @@ export interface CampaignActivity {
   content: string;
   callToAction?: string;
   supportingLink?: string;
+  sentTo?: string[];
+  recipientProgress?: CampaignRecipientProgress[];
+  sentDate?: string;
+  trackingDays?: number;
+  viewsCount?: number;
+  viewsUpdatedAt?: string;
   recurrence: CampaignRecurrence;
   occurrences: CampaignOccurrence[];
+}
+
+export interface CampaignRecipientProgress {
+  recipient: string;
+  done: boolean;
+  sentDate?: string;
+  viewsCount?: number;
+  viewsUpdatedAt?: string;
+  notes?: string;
 }
 
 export interface Campaign {
@@ -360,6 +381,12 @@ export interface Campaign {
   priority: CampaignPriority;
   startDate: string;
   endDate: string;
+  sentTo?: string[];
+  recipientProgress?: CampaignRecipientProgress[];
+  sentDate?: string;
+  trackingDays?: number;
+  viewsCount?: number;
+  viewsUpdatedAt?: string;
   status: CampaignStatus;
   features: CampaignFeature[];
   activities: CampaignActivity[];
@@ -380,6 +407,7 @@ export interface ConfigSpeaker {
   canEdit?: boolean;
   isAdmin?: boolean;
   allowedTabs?: string[] | null;
+  allowedClickupStatuses?: string[];
 }
 
 export interface ConfigProductGroup {

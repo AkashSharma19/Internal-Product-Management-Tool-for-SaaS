@@ -213,7 +213,7 @@ interface DashboardContextType {
   setGeminiApiKey: (key: string) => void;
   geminiModel: string;
   setGeminiModel: (model: string) => void;
-  syncClickupTask: (taskIdOrUrl: string) => Promise<{ status: string; subtasksCount: number; assignee: string; name?: string } | null>;
+  syncClickupTask: (taskIdOrUrl: string) => Promise<{ status: string; subtasksCount: number; assignee: string; name?: string; createdBy?: string; hasProductshipCreator?: boolean } | null>;
   refreshAllClickupStatuses: () => Promise<{ success: boolean; totalScanned: number; updatedCount: number; error?: string }>;
   registerClickupWebhook: () => Promise<{ success: boolean; error?: string }>;
   checkClickupWebhookStatus: () => Promise<{ success: boolean; registered: boolean; error?: string }>;
@@ -237,6 +237,8 @@ interface DashboardContextType {
   updateHolidays: (list: HolidayEntry[]) => void;
   workingHoursPerDay: number;
   updateWorkingHoursPerDay: (hrs: number) => void;
+  clickupStatusOrder: string[];
+  updateClickupStatusOrder: (order: string[]) => void;
 
   // Email Digest Settings
   digestRecipient: string;
@@ -493,7 +495,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [activeTab, rawSetActiveTab] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
-    const validTabs = ['dashboard', 'analytics', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'deleted', 'config'];
+    const validTabs = ['dashboard', 'my-tasks', 'analytics', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'deleted', 'config'];
     if (tabParam && validTabs.includes(tabParam)) {
       return tabParam;
     }
@@ -599,7 +601,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const tabParam = params.get('tab');
       const taskParam = params.get('task');
 
-      const validTabs = ['dashboard', 'analytics', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'deleted', 'config'];
+      const validTabs = ['dashboard', 'my-tasks', 'analytics', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'deleted', 'config'];
       if (tabParam && validTabs.includes(tabParam)) {
         rawSetActiveTab(tabParam);
       }
@@ -915,6 +917,21 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     localStorage.setItem('config-working-hours-per-day', String(workingHoursPerDay));
     setWorkingScheduleConfig(workingDays, holidays, workingHoursPerDay);
   }, [workingDays, holidays, workingHoursPerDay]);
+
+  const [clickupStatusOrder, setClickupStatusOrder] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('config-clickup-status-order');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    localStorage.setItem('config-clickup-status-order', JSON.stringify(clickupStatusOrder));
+  }, [clickupStatusOrder]);
 
   const [digestRecipient, setDigestRecipient] = useState<string>(() => {
     return localStorage.getItem('config-digest-recipient') || '';
@@ -2012,6 +2029,14 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             } catch {}
           }
 
+          const clickupStatusOrderSetting = db.settings.find((s: any) => s.key === 'clickupStatusOrder');
+          if (clickupStatusOrderSetting) {
+            try {
+              const parsed = JSON.parse(clickupStatusOrderSetting.value || '[]');
+              if (Array.isArray(parsed)) setClickupStatusOrder(parsed);
+            } catch {}
+          }
+
           const holidaysSetting = db.settings.find((s: any) => s.key === 'holidays');
           if (holidaysSetting) {
             try {
@@ -2261,6 +2286,16 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setWorkingHoursPerDay(clean);
     setWorkingScheduleConfig(workingDays, holidays, clean);
     persistChange('update', 'settings', 'workingHoursPerDay', { id: 'workingHoursPerDay', key: 'workingHoursPerDay', value: String(clean) });
+  };
+
+  const updateClickupStatusOrder = (order: string[]) => {
+    const clean = Array.from(new Set(order.map(s => String(s || '').trim().toLowerCase()).filter(Boolean)));
+    setClickupStatusOrder(clean);
+    persistChange('update', 'settings', 'clickupStatusOrder', {
+      id: 'clickupStatusOrder',
+      key: 'clickupStatusOrder',
+      value: JSON.stringify(clean)
+    });
   };
 
   const updateDigestRecipient = (val: string) => {
@@ -3225,7 +3260,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return null;
   };
 
-  const syncClickupTask = async (taskIdOrUrl: string): Promise<{ status: string; subtasksCount: number; assignee: string; name?: string } | null> => {
+  const syncClickupTask = async (taskIdOrUrl: string): Promise<{ status: string; subtasksCount: number; assignee: string; name?: string; createdBy?: string; hasProductshipCreator?: boolean } | null> => {
     const taskId = extractClickupTaskId(taskIdOrUrl);
     if (!taskId) return null;
     if (!clickupApiKey.trim()) return null;
@@ -3518,6 +3553,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       workingDays, updateWorkingDays,
       holidays, updateHolidays,
       workingHoursPerDay, updateWorkingHoursPerDay,
+      clickupStatusOrder, updateClickupStatusOrder,
       currentUser, canUserEdit, canUserDelete, loginUser, loginUserByEmail, logoutUser,
       isLoading, syncStatus, lastSyncError,
       confirm,

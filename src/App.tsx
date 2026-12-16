@@ -30,9 +30,11 @@ import { ReleaseNotes } from './components/ReleaseNotes';
 import { CampaignBuilder } from './components/CampaignBuilder';
 import { DeletedTasksView } from './components/DeletedTasksView';
 import { AnalyticsView } from './components/AnalyticsView';
+import { MyTasksView } from './components/MyTasksView';
 import { ALL_APP_TAB_IDS, canUserAccessTab } from './constants/tabs';
 import {
   LayoutDashboard,
+  CheckSquare,
   BarChart3,
   Calendar,
   CalendarDays,
@@ -1990,6 +1992,7 @@ const DashboardContent: React.FC = () => {
       title: "Overview",
       items: [
         { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={18} /> },
+        { id: 'my-tasks', label: 'My Tasks', icon: <CheckSquare size={18} /> },
         { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={18} /> },
         { id: 'calendar', label: 'Calendar View', icon: <CalendarDays size={18} /> },
         { id: 'plan', label: 'Sprint Planning', icon: <Calendar size={18} /> },
@@ -2040,6 +2043,8 @@ const DashboardContent: React.FC = () => {
     switch (activeTab) {
       case 'dashboard':
         return <DashboardOverview />;
+      case 'my-tasks':
+        return <MyTasksView />;
       case 'analytics':
         return <AnalyticsView />;
       case 'calendar':

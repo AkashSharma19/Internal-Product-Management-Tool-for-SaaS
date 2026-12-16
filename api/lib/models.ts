@@ -23,6 +23,7 @@ const ProductItemSchema = new Schema({
   clickupStatus: { type: String, default: "" },
   clickupSubtasksCount: { type: Number, default: 0 },
   clickupAssignee: { type: String, default: "" },
+  clickupCreatedBy: { type: String, default: "" },
   taskLink: { type: String, default: "" },
   blocker: { type: String, default: "" },
   blockers: { type: Array, default: [] },
@@ -62,7 +63,8 @@ const PlanItemSchema = new Schema({
   completed: { type: Boolean, default: false },
   clickupStatus: { type: String, default: "" },
   clickupSubtasksCount: { type: Number, default: 0 },
-  clickupAssignee: { type: String, default: "" }
+  clickupAssignee: { type: String, default: "" },
+  clickupCreatedBy: { type: String, default: "" }
 }, { timestamps: true });
 
 // 3. StudentProject
@@ -81,6 +83,7 @@ const StudentProjectSchema = new Schema({
   clickupStatus: { type: String, default: "" },
   clickupSubtasksCount: { type: Number, default: 0 },
   clickupAssignee: { type: String, default: "" },
+  clickupCreatedBy: { type: String, default: "" },
   taskLink: { type: String, default: "" },
   productDeadline: { type: String, default: "" },
   uiux: { type: String, default: "" },
@@ -133,6 +136,7 @@ const StudentMeetingSchema = new Schema({
   clickupStatus: { type: String, default: "" },
   clickupSubtasksCount: { type: Number, default: 0 },
   clickupAssignee: { type: String, default: "" },
+  clickupCreatedBy: { type: String, default: "" },
   taskLink: { type: String, default: "" },
   blocker: { type: String, default: "" },
   blockers: { type: Array, default: [] },
@@ -212,6 +216,7 @@ const ContentItemSchema = new Schema({
   clickupStatus: { type: String, default: "" },
   clickupSubtasksCount: { type: Number, default: 0 },
   clickupAssignee: { type: String, default: "" },
+  clickupCreatedBy: { type: String, default: "" },
   productDeadline: { type: String, default: "" },
   uiux: { type: String, default: "" },
   review: { type: String, default: "" },
@@ -262,6 +267,7 @@ const DailyIssueSchema = new Schema({
   clickupStatus: { type: String, default: "" },
   clickupSubtasksCount: { type: Number, default: 0 },
   clickupAssignee: { type: String, default: "" },
+  clickupCreatedBy: { type: String, default: "" },
   taskLink: { type: String, default: "" },
   blocker: { type: String, default: "" },
   blockers: { type: Array, default: [] },
@@ -324,7 +330,8 @@ const ConfigSpeakerSchema = new Schema({
   password: { type: String, default: "1234" },
   canEdit: { type: Boolean, default: true },
   isAdmin: { type: Boolean, default: true },
-  allowedTabs: { type: [String], default: undefined }
+  allowedTabs: { type: [String], default: undefined },
+  allowedClickupStatuses: { type: [String], default: [] }
 });
 
 // Product Group
@@ -607,6 +614,12 @@ const CampaignActivitySchema = new Schema({
   content: { type: String, default: '' },
   callToAction: { type: String, default: '' },
   supportingLink: { type: String, default: '' },
+  sentTo: { type: [String], default: [] },
+  recipientProgress: { type: [Schema.Types.Mixed], default: [] },
+  sentDate: { type: String, default: '' },
+  trackingDays: { type: Number, default: 7 },
+  viewsCount: { type: Number, default: 0 },
+  viewsUpdatedAt: { type: String, default: '' },
   recurrence: {
     enabled: { type: Boolean, default: false },
     frequency: { type: String, default: 'weekly' },
@@ -645,6 +658,12 @@ const CampaignSchema = new Schema({
   priority: { type: String, enum: ['High', 'Medium', 'Low'], default: 'Medium' },
   startDate: { type: String, default: '' },
   endDate: { type: String, default: '' },
+  sentTo: { type: [String], default: [] },
+  recipientProgress: { type: [Schema.Types.Mixed], default: [] },
+  sentDate: { type: String, default: '' },
+  trackingDays: { type: Number, default: 7 },
+  viewsCount: { type: Number, default: 0 },
+  viewsUpdatedAt: { type: String, default: '' },
   status: { type: String, enum: ['Draft', 'Scheduled', 'Active', 'Paused', 'Completed', 'Cancelled'], default: 'Draft' },
   features: {
     type: [Schema.Types.Mixed],

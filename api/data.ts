@@ -1000,6 +1000,322 @@ export default async function handler(req: any, res: any) {
           });
         }
 
+        if (action === 'my-tasks') {
+          const escapeReg = (s: string) => s.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+          const cleanText = (raw: unknown): string => {
+            if (!raw) return '';
+            return String(raw)
+              .replace(/<!--[\s\S]*?-->/g, ' ')
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/&nbsp;/gi, ' ')
+              .replace(/&amp;/gi, '&')
+              .replace(/&lt;/gi, '<')
+              .replace(/&gt;/gi, '>')
+              .replace(/&quot;/gi, '"')
+              .replace(/&#039;/gi, "'")
+              .replace(/\s+/g, ' ')
+              .trim();
+          };
+
+          const userId = String(req.headers['x-user-id'] || url.searchParams.get('userId') || '').trim();
+          const statusParam = (url.searchParams.get('status') || 'ALL').trim();
+          const productsParam = (url.searchParams.get('products') || '').trim();
+          const searchParam = (url.searchParams.get('search') || '').trim().toLowerCase();
+          const hideReleased = url.searchParams.get('hideReleased') === 'true';
+          const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+          const pageSize = Math.min(100, Math.max(1, parseInt(url.searchParams.get('pageSize') || '20', 10) || 20));
+
+          const [speakerDoc, orderSetting]: [any, any] = await Promise.all([
+            userId ? ConfigSpeakerModel.findOne({ id: userId }).lean() : Promise.resolve(null),
+            GlobalSettingsModel.findOne({ key: 'clickupStatusOrder' }).lean()
+          ]);
+
+          const allowedStatuses: string[] = Array.isArray(speakerDoc?.allowedClickupStatuses)
+            ? speakerDoc.allowedClickupStatuses.map((s: any) => String(s || '').trim()).filter(Boolean)
+            : [];
+
+          let clickupStatusOrder: string[] = [];
+          try {
+            const parsedOrder = JSON.parse(orderSetting?.value || '[]');
+            if (Array.isArray(parsedOrder)) clickupStatusOrder = parsedOrder.map((s: any) => String(s || '').trim().toLowerCase());
+          } catch {}
+
+          const orderMap = new Map<string, number>();
+          clickupStatusOrder.forEach((st, idx) => orderMap.set(st, idx));
+
+          const hasNoClickupAllowed = allowedStatuses.some(s => s.toLowerCase() === 'no clickup status');
+          const clickupLabelStatuses = allowedStatuses.filter(s => s.toLowerCase() !== 'no clickup status');
+
+          const [amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw] = await Promise.all([
+            AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
+            AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
+            TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean()
+          ]);
+          const amaIdSet = new Set((amaSessionsRaw as any[]).map(a => a.id || String(a._id)));
+          const callIdSet = new Set((adminCallsRaw as any[]).map(c => c.id || String(c._id)));
+          const tarunIdSet = new Set((tarunSirMeetingsRaw as any[]).map(t => t.id || String(t._id)));
+
+          const isValidMainProduct = (item: any) => {
+            const id = String(item?.id || '');
+            if (id.startsWith('prod-temp-')) return false;
+            if (id.startsWith('prod-ama-')) {
+              const match = item.notes && String(item.notes).match(/AMA Session ID:\s*([^\s,;\]]+)/);
+              return Boolean(match && match[1] && amaIdSet.has(match[1]));
+            }
+            if (id.startsWith('prod-call-')) {
+              const match = item.notes && String(item.notes).match(/Admin Call ID:\s*([^\s,;\]]+)/);
+              return Boolean(match && match[1] && callIdSet.has(match[1]));
+            }
+            if (id.startsWith('prod-tarun-')) {
+              const match = item.notes && String(item.notes).match(/Tarun Sir Meeting ID:\s*([^\s,;\]]+)/);
+              return Boolean(match && match[1] && tarunIdSet.has(match[1]));
+            }
+            return true;
+          };
+
+          const baseFilter: any = hideReleased
+            ? { ...NOT_DELETED_FILTER, finalReleaseCompleted: { $ne: true } }
+            : { ...NOT_DELETED_FILTER };
+
+          const noStatusCond = { $or: [{ clickupStatus: { $exists: false } }, { clickupStatus: null }, { clickupStatus: '' }, { clickupStatus: /^\s*$/ }] };
+          const noStatusFilter: any = { ...baseFilter, ...noStatusCond };
+
+          const statusRegexes = clickupLabelStatuses.map(s => new RegExp('^' + escapeReg(s) + '$', 'i'));
+          const statusFilter: any = statusRegexes.length > 0
+            ? { ...baseFilter, clickupStatus: { $in: statusRegexes } }
+            : null;
+
+          const [
+            productsRaw,
+            issuesRaw,
+            projectsRaw,
+            meetingsRaw,
+            contentRaw,
+            noProductsRaw,
+            noIssuesRaw,
+            noProjectsRaw,
+            noMeetingsRaw,
+            noContentRaw
+          ] = await Promise.all([
+            statusFilter ? ProductItemModel.find(statusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease deadline taskLink notes').lean() : Promise.resolve([]),
+            statusFilter ? DailyIssueModel.find(statusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? StudentProjectModel.find(statusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? StudentMeetingModel.find(statusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? ContentItemModel.find(statusFilter, 'id module subject product poc clickupAssignee clickupStatus finalRelease deadline draftLink').lean() : Promise.resolve([]),
+            ProductItemModel.find(noStatusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease deadline taskLink notes').lean(),
+            DailyIssueModel.find(noStatusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean(),
+            StudentProjectModel.find(noStatusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean(),
+            StudentMeetingModel.find(noStatusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease deadline taskLink').lean(),
+            ContentItemModel.find(noStatusFilter, 'id module subject product poc clickupAssignee clickupStatus finalRelease deadline draftLink').lean()
+          ]);
+
+          type MyTaskRow = {
+            id: string;
+            title: string;
+            source: string;
+            product: string;
+            clickupStatus: string;
+            poc: string;
+            clickupAssignee: string;
+            releaseDate: string;
+            taskLink: string;
+          };
+
+          const mapDocs = (
+            pList: any[],
+            iList: any[],
+            spList: any[],
+            smList: any[],
+            cList: any[],
+            fallbackStatus = ''
+          ): MyTaskRow[] => {
+            const out: MyTaskRow[] = [];
+            pList.filter(isValidMainProduct).forEach(p => {
+              const note = String(p.notes || '');
+              let src = 'Priority Requests';
+              if (note.startsWith('[From Requested Features]')) src = 'Requested Features';
+              else if (note.startsWith('[From Product Breakdown]')) src = 'Product Breakdown';
+              else if (note.startsWith('[From Student Meetings]') || amaIdSet.has(p.id)) src = 'Student Meetings';
+              else if (note.startsWith('[From Admin Meetings]') || callIdSet.has(p.id)) src = 'Admin Meetings';
+              else if (note.startsWith('[From Tarun Sir Meetings]') || tarunIdSet.has(p.id)) src = 'Tarun Sir Meetings';
+              out.push({
+                id: p.id,
+                title: cleanText(p.feature) || 'Untitled Task',
+                source: src,
+                product: p.product || '—',
+                clickupStatus: String(p.clickupStatus || '').trim() || fallbackStatus,
+                poc: p.poc || '—',
+                clickupAssignee: p.clickupAssignee || '',
+                releaseDate: p.finalRelease || p.deadline || '—',
+                taskLink: p.taskLink || ''
+              });
+            });
+            iList.forEach(d => {
+              out.push({
+                id: d.id,
+                title: cleanText(d.issues || d.module) || 'Untitled Task',
+                source: 'Daily Needs',
+                product: d.product || '—',
+                clickupStatus: String(d.clickupStatus || '').trim() || fallbackStatus,
+                poc: d.poc || '—',
+                clickupAssignee: d.clickupAssignee || '',
+                releaseDate: d.finalRelease || d.deadline || '—',
+                taskLink: d.taskLink || ''
+              });
+            });
+            spList.forEach(sp => {
+              out.push({
+                id: sp.id,
+                title: cleanText(sp.title) || 'Untitled Task',
+                source: 'Student Projects',
+                product: sp.product || '—',
+                clickupStatus: String(sp.clickupStatus || '').trim() || fallbackStatus,
+                poc: sp.poc || '—',
+                clickupAssignee: sp.clickupAssignee || '',
+                releaseDate: sp.finalRelease || sp.deadline || '—',
+                taskLink: sp.taskLink || ''
+              });
+            });
+            smList.forEach(sm => {
+              out.push({
+                id: sm.id,
+                title: cleanText(sm.summary || sm.topic) || 'Untitled Task',
+                source: 'Student Meetings',
+                product: sm.product || '—',
+                clickupStatus: String(sm.clickupStatus || '').trim() || fallbackStatus,
+                poc: sm.poc || '—',
+                clickupAssignee: sm.clickupAssignee || '',
+                releaseDate: sm.finalRelease || sm.deadline || '—',
+                taskLink: sm.taskLink || ''
+              });
+            });
+            cList.forEach(c => {
+              out.push({
+                id: c.id,
+                title: cleanText(c.module || c.subject) || 'Untitled Task',
+                source: 'Content Pipeline',
+                product: c.product || '—',
+                clickupStatus: String(c.clickupStatus || '').trim() || fallbackStatus,
+                poc: c.poc || '—',
+                clickupAssignee: c.clickupAssignee || '',
+                releaseDate: c.finalRelease || c.deadline || '—',
+                taskLink: c.draftLink || ''
+              });
+            });
+            return out;
+          };
+
+          const statusMatched = mapDocs(
+            productsRaw as any[],
+            issuesRaw as any[],
+            projectsRaw as any[],
+            meetingsRaw as any[],
+            contentRaw as any[]
+          );
+          const noStatusMatched = mapDocs(
+            noProductsRaw as any[],
+            noIssuesRaw as any[],
+            noProjectsRaw as any[],
+            noMeetingsRaw as any[],
+            noContentRaw as any[],
+            'No ClickUp Status'
+          );
+
+          const allMatched = hasNoClickupAllowed ? [...statusMatched, ...noStatusMatched] : statusMatched;
+
+          const statusCountMap = new Map<string, { label: string; count: number }>();
+          clickupLabelStatuses.forEach(st => {
+            const key = st.toLowerCase();
+            if (!statusCountMap.has(key)) {
+              statusCountMap.set(key, { label: st, count: 0 });
+            }
+          });
+          const productSet = new Set<string>();
+          statusMatched.forEach(t => {
+            const key = t.clickupStatus.toLowerCase();
+            const entry = statusCountMap.get(key);
+            if (entry) entry.count += 1;
+            productSet.add(t.product === '—' ? 'No Product' : t.product);
+          });
+          noStatusMatched.forEach(t => {
+            productSet.add(t.product === '—' ? 'No Product' : t.product);
+          });
+
+          const statusCounts = Array.from(statusCountMap.values()).sort((a, b) => {
+            const idxA = orderMap.get(a.label.toLowerCase());
+            const idxB = orderMap.get(b.label.toLowerCase());
+            if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+            if (idxA !== undefined) return -1;
+            if (idxB !== undefined) return 1;
+            return b.count - a.count || a.label.localeCompare(b.label);
+          });
+
+          const productOptions = Array.from(productSet).sort((a, b) => {
+            if (a === 'No Product') return 1;
+            if (b === 'No Product') return -1;
+            return a.localeCompare(b);
+          });
+
+          const filterProducts = productsParam
+            ? productsParam.split(',').map(s => s.trim()).filter(Boolean)
+            : [];
+
+          const sourceList = statusParam.toLowerCase() === 'no clickup status'
+            ? noStatusMatched
+            : statusParam === 'ALL'
+              ? allMatched
+              : statusMatched.filter(t => t.clickupStatus.toLowerCase() === statusParam.toLowerCase());
+
+          const filtered = sourceList.filter(t => {
+            if (filterProducts.length > 0) {
+              const prodLabel = t.product === '—' ? 'No Product' : t.product;
+              if (!filterProducts.includes(prodLabel)) return false;
+            }
+            if (searchParam) {
+              const hit =
+                t.title.toLowerCase().includes(searchParam) ||
+                t.product.toLowerCase().includes(searchParam) ||
+                t.source.toLowerCase().includes(searchParam) ||
+                t.poc.toLowerCase().includes(searchParam) ||
+                t.clickupAssignee.toLowerCase().includes(searchParam) ||
+                t.clickupStatus.toLowerCase().includes(searchParam);
+              if (!hit) return false;
+            }
+            return true;
+          });
+
+          filtered.sort((a, b) => {
+            const idxA = orderMap.get(a.clickupStatus.toLowerCase());
+            const idxB = orderMap.get(b.clickupStatus.toLowerCase());
+            if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+            if (idxA !== undefined) return -1;
+            if (idxB !== undefined) return 1;
+            return 0;
+          });
+
+          const totalItems = filtered.length;
+          const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+          const activePage = Math.min(page, totalPages);
+          const startIdx = (activePage - 1) * pageSize;
+          const items = filtered.slice(startIdx, startIdx + pageSize);
+
+          return res.status(200).json({
+            success: true,
+            data: {
+              items,
+              totalItems,
+              totalAllCount: allMatched.length,
+              noClickupStatusCount: noStatusMatched.length,
+              totalPages,
+              page: activePage,
+              pageSize,
+              allowedStatuses,
+              statusCounts,
+              productOptions
+            }
+          });
+        }
+
         if (action === 'dashboard-counts') {
           const dateRangeType = url.searchParams.get('dateRangeType') || 'all';
           const customStartDate = url.searchParams.get('startDate') || '';
@@ -6296,18 +6612,23 @@ Respond ONLY with clean, raw HTML string. Do not wrap it in any markdown code bl
         const host = req.headers.host || '';
         const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
         let isAuthenticated = isLocalhost;
-        if (!isAuthenticated && userId) {
+        let creatorName = '';
+        if (userId) {
           const ConfigSpeaker = modelsMap['speakers'];
-          const speaker = await ConfigSpeaker.findOne({ id: userId }).lean();
+          const speaker: any = await ConfigSpeaker.findOne({ id: userId }).lean();
           if (speaker) {
             isAuthenticated = true;
+            creatorName = speaker.name || '';
           }
         }
         if (!isAuthenticated) {
           return res.status(401).json({ success: false, error: 'Unauthorized ClickUp task creation.' });
         }
 
-        const { listId, name, description, assignees } = data || {};
+        const { listId, name, description, assignees, createdByName } = data || {};
+        if (!creatorName && createdByName) {
+          creatorName = String(createdByName).trim();
+        }
         if (!listId || !name) {
           return res.status(400).json({ success: false, error: 'listId and name are required' });
         }
@@ -6390,6 +6711,9 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
 
         // Convert HTML description to clean Markdown for ClickUp
         const cleanDescription = convertHtmlToMarkdown(description);
+        const clickupDescription = creatorName
+          ? (cleanDescription ? `${cleanDescription}\n\n---\nCreated in ProductShip by: **${creatorName}**` : `Created in ProductShip by: **${creatorName}**`)
+          : cleanDescription;
 
         // Create task on ClickUp
         const response = await fetch(`https://api.clickup.com/api/v2/list/${listId}/task`, {
@@ -6400,8 +6724,8 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           },
           body: JSON.stringify({
             name,
-            description: cleanDescription,
-            markdown_content: cleanDescription,
+            description: clickupDescription,
+            markdown_content: clickupDescription,
             assignees: assignees || []
           })
         });
@@ -6419,7 +6743,8 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           success: true, 
           taskUrl: taskData.url || `https://app.clickup.com/t/${taskData.id}`, 
           taskStatus: taskData.status?.status || '',
-          taskAssignee: assigneeName
+          taskAssignee: assigneeName,
+          createdBy: creatorName
         });
       } catch (err: any) {
         console.error('ClickUp Create Task error:', err);
@@ -6490,6 +6815,10 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
             const assigneeName = clickupData.assignees && Array.isArray(clickupData.assignees)
               ? clickupData.assignees.map((a: any) => a.username).join(', ')
               : '';
+            const rawDesc = String(clickupData.text_content || clickupData.description || '');
+            const productshipCreatorMatch = rawDesc.match(/Created in ProductShip by:\s*\*?\*?([^\n*]+)/i);
+            const productshipCreatedBy = productshipCreatorMatch ? productshipCreatorMatch[1].trim() : '';
+            const createdBy = productshipCreatedBy || clickupData.creator?.username || '';
             return res.status(200).json({
               success: true,
               data: {
@@ -6497,7 +6826,9 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
                 subtasksCount: clickupData.subtasks ? clickupData.subtasks.length : 0,
                 assignee: assigneeName,
                 subtasks: clickupData.subtasks || [],
-                name: clickupData.name
+                name: clickupData.name,
+                createdBy,
+                hasProductshipCreator: Boolean(productshipCreatedBy)
               }
             });
           }

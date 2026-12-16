@@ -13,6 +13,7 @@ export const APP_TAB_GROUPS: AppTabGroup[] = [
     title: 'Overview',
     items: [
       { id: 'dashboard', label: 'Dashboard' },
+      { id: 'my-tasks', label: 'My Tasks' },
       { id: 'analytics', label: 'Analytics' },
       { id: 'calendar', label: 'Calendar View' },
       { id: 'plan', label: 'Sprint Planning' },

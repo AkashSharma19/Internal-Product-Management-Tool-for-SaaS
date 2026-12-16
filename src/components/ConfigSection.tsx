@@ -1304,6 +1304,354 @@ const StatusesSection: React.FC = () => {
   );
 };
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// CLICKUP STATUSES SECTION
+// ═══════════════════════════════════════════════════════════════════════════════
+const getClickupStatusBadgeColor = (status: string): string => {
+  const s = status.toLowerCase().trim();
+  if (['closed', 'done', 'completed', 'delivered', 'complete', 'resolved'].includes(s)) return '#10b981';
+  if (['open', 'todo', 'to do', 'backlog', 'unstarted'].includes(s)) return '#6b7280';
+  if (['in progress', 'active', 'development', 'dev', 'in design', 'design', 'building'].includes(s)) return '#3b82f6';
+  if (['under review', 'review', 'discuss', 'discussing', 'discuss/review', 'in review', 'to review'].includes(s)) return '#f97316';
+  if (['testing', 'tested', 'qa', 'quality assurance', 'bug verification'].includes(s)) return '#a855f7';
+  if (['on hold', 'hold', 'paused', 'blocked', 'stuck', 'cancelled'].includes(s)) return '#ef4444';
+
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) {
+    hash = s.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const hexColors = ['#7c3aed', '#db2777', '#0284c7', '#059669', '#ea580c', '#e11d48', '#4f46e5', '#0891b2', '#ca8a04'];
+  return hexColors[Math.abs(hash) % hexColors.length];
+};
+
+const ClickUpStatusesSection: React.FC = () => {
+  const {
+    productItems,
+    dailyIssues,
+    studentProjects,
+    studentMeetings,
+    contentItems,
+    planItems,
+    speakers,
+    updateSpeaker,
+    clickupStatusOrder,
+    updateClickupStatusOrder,
+    clickupApiKey,
+    refreshAllClickupStatuses,
+    canUserEdit
+  } = useDashboard();
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [openDropdownStatus, setOpenDropdownStatus] = useState<string | null>(null);
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
+  const clickupStatusList = React.useMemo(() => {
+    const map = new Map<string, { label: string; count: number; color: string }>();
+    const allItems = [
+      ...productItems,
+      ...dailyIssues,
+      ...studentProjects,
+      ...studentMeetings,
+      ...contentItems,
+      ...planItems
+    ];
+
+    allItems.forEach((item: any) => {
+      const raw = String(item?.clickupStatus || '').trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, {
+          label: raw,
+          count: 1,
+          color: getClickupStatusBadgeColor(raw)
+        });
+      }
+    });
+
+    const orderMap = new Map<string, number>();
+    clickupStatusOrder.forEach((st, idx) => orderMap.set(st.toLowerCase(), idx));
+
+    return Array.from(map.values()).sort((a, b) => {
+      const idxA = orderMap.get(a.label.toLowerCase());
+      const idxB = orderMap.get(b.label.toLowerCase());
+      if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+      if (idxA !== undefined) return -1;
+      if (idxB !== undefined) return 1;
+      return b.count - a.count || a.label.localeCompare(b.label);
+    });
+  }, [productItems, dailyIssues, studentProjects, studentMeetings, contentItems, planItems, clickupStatusOrder]);
+
+  const handleDropRow = (targetIndex: number) => {
+    if (!canUserEdit || draggedIdx === null || draggedIdx === targetIndex) {
+      setDraggedIdx(null);
+      setDragOverIdx(null);
+      return;
+    }
+    const keys = clickupStatusList.map(item => item.label.toLowerCase());
+    const [moved] = keys.splice(draggedIdx, 1);
+    keys.splice(targetIndex, 0, moved);
+    updateClickupStatusOrder(keys);
+    setDraggedIdx(null);
+    setDragOverIdx(null);
+  };
+
+  const isUserTagged = (speaker: ConfigSpeaker, statusLabel: string) => {
+    const key = statusLabel.toLowerCase();
+    return Array.isArray(speaker.allowedClickupStatuses) && speaker.allowedClickupStatuses.some(st => st.toLowerCase() === key);
+  };
+
+  const toggleUserForStatus = (speaker: ConfigSpeaker, statusLabel: string) => {
+    if (!canUserEdit) return;
+    const key = statusLabel.toLowerCase();
+    const current = Array.isArray(speaker.allowedClickupStatuses) ? speaker.allowedClickupStatuses : [];
+    const exists = current.some(st => st.toLowerCase() === key);
+    const next = exists
+      ? current.filter(st => st.toLowerCase() !== key)
+      : [...current, statusLabel];
+    updateSpeaker(speaker.id, { ...speaker, allowedClickupStatuses: next });
+  };
+
+  const handleSyncAll = async () => {
+    if (isSyncing || !clickupApiKey) return;
+    setIsSyncing(true);
+    try {
+      await refreshAllClickupStatuses();
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const actionButton = clickupApiKey && canUserEdit ? (
+    <button
+      onClick={handleSyncAll}
+      disabled={isSyncing}
+      className="btn btn-primary btn-sm"
+    >
+      <RefreshCw size={14} style={{ animation: isSyncing ? 'spin 1s linear infinite' : 'none' }} />
+      {isSyncing ? 'Syncing...' : 'Sync from ClickUp'}
+    </button>
+  ) : null;
+
+  return (
+    <SectionCard
+      icon={<Tag size={16} />}
+      title="ClickUp Statuses"
+      subtitle="Tag team members to ClickUp statuses — tagged users see matching tasks on their My Tasks page"
+      actionButton={actionButton}
+    >
+      <table className="grid-table">
+        <thead>
+          <tr>
+            {canUserEdit && <th style={{ width: 36 }}></th>}
+            <th style={{ width: 200 }}>Label</th>
+            <th>Tagged Users (My Tasks Access)</th>
+            <th style={{ width: 100 }}>Tasks</th>
+            <th style={{ width: 110 }}>Colour</th>
+          </tr>
+        </thead>
+        <tbody>
+          {clickupStatusList.length === 0 ? (
+            <tr>
+              <td colSpan={canUserEdit ? 5 : 4} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
+                No ClickUp statuses synced yet. Link a ClickUp task or run Sync from ClickUp.
+              </td>
+            </tr>
+          ) : (
+            clickupStatusList.map((s, rowIdx) => {
+              const statusKey = s.label.toLowerCase();
+              const taggedSpeakers = speakers.filter(sp => isUserTagged(sp, s.label));
+              const isOpen = openDropdownStatus === statusKey;
+              const isDragging = draggedIdx === rowIdx;
+              const isDragOver = dragOverIdx === rowIdx && draggedIdx !== rowIdx;
+              return (
+                <tr
+                  key={statusKey}
+                  draggable={canUserEdit && !openDropdownStatus}
+                  onDragStart={(e) => {
+                    if (!canUserEdit) return;
+                    setDraggedIdx(rowIdx);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', statusKey);
+                  }}
+                  onDragOver={(e) => {
+                    if (!canUserEdit || draggedIdx === null) return;
+                    e.preventDefault();
+                    if (dragOverIdx !== rowIdx) setDragOverIdx(rowIdx);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleDropRow(rowIdx);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedIdx(null);
+                    setDragOverIdx(null);
+                  }}
+                  style={{
+                    position: 'relative',
+                    zIndex: isOpen ? 30 : 1,
+                    opacity: isDragging ? 0.45 : 1,
+                    borderTop: isDragOver ? '2px solid var(--primary)' : undefined,
+                    background: isDragOver ? 'rgba(123, 97, 255, 0.04)' : undefined,
+                    transition: 'opacity 0.15s ease'
+                  }}
+                >
+                  {canUserEdit && (
+                    <td style={{ textAlign: 'center', cursor: 'grab', color: 'var(--text-muted)' }} title="Drag to reorder">
+                      <GripVertical size={15} />
+                    </td>
+                  )}
+                  <td>
+                    <Badge color={s.color} label={s.label} />
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', position: 'relative' }}>
+                      {taggedSpeakers.map(sp => (
+                        <span
+                          key={sp.id}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            background: 'rgba(123, 97, 255, 0.1)',
+                            color: 'var(--primary)',
+                            border: '1px solid rgba(123, 97, 255, 0.22)'
+                          }}
+                        >
+                          {sp.name}
+                          {canUserEdit && (
+                            <button
+                              type="button"
+                              onClick={() => toggleUserForStatus(sp, s.label)}
+                              title={`Remove ${sp.name}`}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                color: 'inherit',
+                                cursor: 'pointer',
+                                padding: 0,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                opacity: 0.75
+                              }}
+                            >
+                              <X size={11} />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                      {canUserEdit && (
+                        <div style={{ position: 'relative' }}>
+                          <button
+                            type="button"
+                            onClick={() => setOpenDropdownStatus(isOpen ? null : statusKey)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              fontSize: '0.72rem',
+                              fontWeight: 600,
+                              background: 'var(--bg-secondary)',
+                              color: 'var(--text-secondary)',
+                              border: '1px dashed var(--border)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <Plus size={11} /> {taggedSpeakers.length === 0 ? 'Tag Users' : 'Edit'}
+                          </button>
+                          {isOpen && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                top: 'calc(100% + 4px)',
+                                left: 0,
+                                zIndex: 100,
+                                minWidth: '220px',
+                                maxHeight: '240px',
+                                overflowY: 'auto',
+                                background: 'var(--panel-bg)',
+                                border: '1px solid var(--border)',
+                                borderRadius: '8px',
+                                boxShadow: 'var(--shadow)',
+                                padding: '6px'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px 6px', borderBottom: '1px solid var(--border)', marginBottom: '4px' }}>
+                                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                  Tag Users ({s.label})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setOpenDropdownStatus(null)}
+                                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 0 }}
+                                >
+                                  <X size={12} />
+                                </button>
+                              </div>
+                              {speakers.map(sp => {
+                                const checked = isUserTagged(sp, s.label);
+                                return (
+                                  <label
+                                    key={sp.id}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '8px',
+                                      padding: '5px 6px',
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
+                                      fontSize: '0.78rem',
+                                      color: 'var(--text-primary)',
+                                      background: checked ? 'rgba(123, 97, 255, 0.08)' : 'transparent'
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleUserForStatus(sp, s.label)}
+                                      style={{ cursor: 'pointer' }}
+                                    />
+                                    <span style={{ flex: 1, fontWeight: checked ? 600 : 400 }}>{sp.name}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {!canUserEdit && taggedSpeakers.length === 0 && (
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>No users tagged</span>
+                      )}
+                    </div>
+                  </td>
+                  <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                    {s.count} {s.count === 1 ? 'task' : 'tasks'}
+                  </td>
+                  <td>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ width: 14, height: 14, borderRadius: '50%', background: s.color, flexShrink: 0 }} />
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>{s.color}</span>
+                    </span>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </SectionCard>
+  );
+};
+
 const ProgramsSection: React.FC = () => {
   const { 
     categories, addCategory, updateCategory, deleteCategory,
@@ -5690,7 +6038,7 @@ const IntegrationsSection: React.FC = () => {
 
 
 const GroupsAndStatusesSection: React.FC = () => {
-  const [subTab, setSubTab] = useState<'groups' | 'statuses'>('groups');
+  const [subTab, setSubTab] = useState<'groups' | 'statuses' | 'clickup-statuses'>('groups');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -5736,13 +6084,32 @@ const GroupsAndStatusesSection: React.FC = () => {
         >
           Statuses
         </button>
+        <button
+          onClick={() => setSubTab('clickup-statuses')}
+          style={{
+            padding: '0.75rem 0.5rem',
+            border: 'none',
+            background: 'none',
+            borderBottom: subTab === 'clickup-statuses' ? '2px solid var(--primary)' : '2px solid transparent',
+            color: subTab === 'clickup-statuses' ? 'var(--text-primary)' : 'var(--text-muted)',
+            fontWeight: 600,
+            fontSize: '0.85rem',
+            cursor: 'pointer',
+            transition: 'all 0.2s',
+            outline: 'none'
+          }}
+        >
+          ClickUp Statuses
+        </button>
       </div>
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {subTab === 'groups' ? (
           <ProductGroupsSection />
-        ) : (
+        ) : subTab === 'statuses' ? (
           <StatusesSection />
+        ) : (
+          <ClickUpStatusesSection />
         )}
       </div>
     </div>

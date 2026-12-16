@@ -2448,7 +2448,7 @@ export interface CreateClickupTaskModalProps {
   onClose: () => void;
   featureTitle: string;
   featureDesc: string;
-  onTaskCreated: (taskUrl: string, taskStatus: string, taskAssignee: string) => void;
+  onTaskCreated: (taskUrl: string, taskStatus: string, taskAssignee: string, createdBy?: string) => void;
 }
 
 export const CreateClickupTaskModal: React.FC<CreateClickupTaskModalProps> = ({
@@ -2621,6 +2621,15 @@ export const CreateClickupTaskModal: React.FC<CreateClickupTaskModalProps> = ({
     setError(null);
     try {
       const savedUserId = localStorage.getItem('logged-in-user-id') || '';
+      let createdByName = '';
+      try {
+        const savedUserData = localStorage.getItem('logged-in-user-data');
+        if (savedUserData) {
+          createdByName = JSON.parse(savedUserData)?.name || '';
+        }
+      } catch {
+        // ignore parse errors
+      }
       const response = await fetch('/api/data?action=clickup-create-task', {
         method: 'POST',
         headers: {
@@ -2632,14 +2641,15 @@ export const CreateClickupTaskModal: React.FC<CreateClickupTaskModalProps> = ({
             listId: selectedListId,
             name: featureTitle,
             description: featureDesc,
-            assignees: selectedAssigneeIds
+            assignees: selectedAssigneeIds,
+            createdByName
           }
         })
       });
       if (response.ok) {
         const resData = await response.json();
         if (resData.success) {
-          onTaskCreated(resData.taskUrl, resData.taskStatus, resData.taskAssignee);
+          onTaskCreated(resData.taskUrl, resData.taskStatus, resData.taskAssignee, resData.createdBy);
           onClose();
         } else {
           setError(resData.error || 'Failed to create task');

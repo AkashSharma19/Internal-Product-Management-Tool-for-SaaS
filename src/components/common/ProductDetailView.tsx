@@ -581,6 +581,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
           clickupSubtasksCount: res.subtasksCount,
           clickupAssignee: res.assignee
         };
+        if (res.createdBy && (!item.clickupCreatedBy || res.hasProductshipCreator)) {
+          updates.clickupCreatedBy = res.createdBy;
+        }
         const currentName = (item.feature || '').trim();
         const isDefaultName =
           currentName === '' ||
@@ -1356,6 +1359,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                 <div className="property-row-flat">
                   <span className="premium-property-label" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                     <Link size={13} style={{ flexShrink: 0 }} /> ClickUp Task
+                    {item.taskLink && item.clickupCreatedBy && (
+                      <span
+                        title={`Created by ${item.clickupCreatedBy}`}
+                        style={{ color: 'var(--text-muted)', fontWeight: 400, marginLeft: '4px' }}
+                      >
+                        ({item.clickupCreatedBy})
+                      </span>
+                    )}
                   </span>
                   <div className="premium-property-value" style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
                     <input
@@ -2668,12 +2679,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
         onClose={() => setIsCreateTaskModalOpen(false)}
         featureTitle={item.feature || `Task #${item.id}`}
         featureDesc={item.description || item.notes || ''}
-        onTaskCreated={(taskUrl, taskStatus, taskAssignee) => {
+        onTaskCreated={(taskUrl, taskStatus, taskAssignee, createdBy) => {
+          const creatorName = createdBy || currentUser?.name || '';
           onUpdate(item.id, {
             taskLink: taskUrl,
             clickupStatus: taskStatus,
             clickupAssignee: taskAssignee,
-            clickupSubtasksCount: 0
+            clickupSubtasksCount: 0,
+            ...(creatorName ? { clickupCreatedBy: creatorName } : {})
           });
         }}
       />
