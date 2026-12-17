@@ -24,7 +24,9 @@ import {
   formatDateToShortPattern,
   formatDateToUserPattern,
   getDateSpanStyle,
-  isCompletedStatus
+  isCompletedStatus,
+  hasActiveBlocker,
+  getConfiguredStatusBadgeStyle
 } from '../common/tableUtils';
 import {
   CustomDatePicker,
@@ -1032,6 +1034,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                         return (
                                           <tr 
                                             key={sourceFeat.id} 
+                                            className={hasActiveBlocker(feat) ? 'row-blocked' : ''}
                                             onClick={(e) => {
                                               e.stopPropagation();
                                               if (editingMeetingRelatedId !== sourceFeat.id) {
@@ -1106,11 +1109,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                             <td>{feat.product || '—'}</td>
                                             <td>
                                               {feat.status ? (
-                                                <span className={`badge ${
-                                                  feat.status === 'On Hold' ? 'status-hold' :
-                                                  feat.status === 'In Progress' ? 'status-progress' :
-                                                  feat.status === 'Ongoing' ? 'status-ongoing' : 'status-completed'
-                                                }`}>
+                                                <span style={getConfiguredStatusBadgeStyle(feat.status, statuses)}>
                                                   {feat.status}
                                                 </span>
                                               ) : '—'}
@@ -1401,6 +1400,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                   return (
                     <tr 
                       key={feat.id} 
+                      className={hasActiveBlocker(feat) ? 'row-blocked' : ''}
                       onClick={() => {
                         if (
                           editingFeedbackFeatureId !== feat.id &&
@@ -1672,11 +1672,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                       </td>
                       <td>
                         {feat.status ? (
-                          <span className={`badge ${
-                            feat.status === 'On Hold' ? 'status-hold' :
-                            feat.status === 'In Progress' ? 'status-progress' :
-                            feat.status === 'Ongoing' ? 'status-ongoing' : 'status-completed'
-                          }`}>
+                          <span style={getConfiguredStatusBadgeStyle(feat.status, statuses)}>
                             {feat.status}
                           </span>
                         ) : '—'}

@@ -19,7 +19,8 @@ import {
   formatClickupAssignee,
   formatDateToUserPattern,
   getDateSpanStyle,
-  downloadCSV
+  downloadCSV,
+  hasActiveBlocker
 } from '../common/tableUtils';
 import {
   DateDiffBadge,
@@ -589,7 +590,7 @@ export const ProductWiseSheet: React.FC = () => {
                         </tr>
                       ))
                     ) : paginatedFeatures.map(item => (
-                      <tr key={item.id} className={item.blocker ? 'row-blocked' : ''} onClick={() => {
+                      <tr key={item.id} className={hasActiveBlocker(item) ? 'row-blocked' : ''} onClick={() => {
                         if (editingFeatureId !== item.id) {
                           item.openPreview();
                         }

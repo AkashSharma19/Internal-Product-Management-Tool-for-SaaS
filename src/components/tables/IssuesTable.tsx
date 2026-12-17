@@ -14,7 +14,8 @@ import {
   getClickupBadgeStyle,
   formatClickupAssignee,
   formatDateToUserPattern,
-  getDateSpanStyle
+  getDateSpanStyle,
+  hasActiveBlocker
 } from '../common/tableUtils';
 import {
   DateDiffBadge,
@@ -271,7 +272,7 @@ export const IssuesTable: React.FC = () => {
     return (
       <tr 
         key={item.id} 
-        className={item.blocker ? 'row-blocked' : ''}
+        className={hasActiveBlocker(item) ? 'row-blocked' : ''}
         onClick={() => setPreviewProductId(item.id)} 
         style={{ cursor: 'pointer' }}
       >

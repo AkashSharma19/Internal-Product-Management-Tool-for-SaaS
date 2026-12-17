@@ -26,7 +26,9 @@ import {
   formatDateToUserPattern,
   getDateSpanStyle,
   formatToDatetimeLocalValue,
-  isCompletedStatus
+  isCompletedStatus,
+  hasActiveBlocker,
+  getConfiguredStatusBadgeStyle
 } from '../common/tableUtils';
 import {
   DateDiffBadge,
@@ -1571,6 +1573,7 @@ export const StudentMeetingsTable: React.FC = () => {
                                       return (
                                         <tr 
                                           key={sourceFeat.id} 
+                                          className={hasActiveBlocker(feat) ? 'row-blocked' : ''}
                                           onClick={(e) => {
                                             e.stopPropagation();
                                             if (editingRelatedFeatureId !== sourceFeat.id) {
@@ -1643,11 +1646,7 @@ export const StudentMeetingsTable: React.FC = () => {
                                           <td>{feat.product || '—'}</td>
                                           <td>
                                             {feat.status ? (
-                                              <span className={`badge ${
-                                                feat.status === 'On Hold' ? 'status-hold' :
-                                                feat.status === 'In Progress' ? 'status-progress' :
-                                                feat.status === 'Ongoing' ? 'status-ongoing' : 'status-completed'
-                                              }`}>
+                                              <span style={getConfiguredStatusBadgeStyle(feat.status, statuses)}>
                                                 {feat.status}
                                               </span>
                                             ) : '—'}
@@ -1947,7 +1946,7 @@ export const StudentMeetingsTable: React.FC = () => {
                   return (
                     <tr 
                       key={feat.id} 
-                      className={feat.blocker ? 'row-blocked' : ''}
+                      className={hasActiveBlocker(feat) ? 'row-blocked' : ''}
                       onClick={() => {
                         if (
                           editingFeedbackFeatureId !== feat.id &&
@@ -2346,11 +2345,7 @@ export const StudentMeetingsTable: React.FC = () => {
                       </td>
                       <td>
                         {feat.status ? (
-                          <span className={`badge ${
-                            feat.status === 'On Hold' ? 'status-hold' :
-                            feat.status === 'In Progress' ? 'status-progress' :
-                            feat.status === 'Ongoing' ? 'status-ongoing' : 'status-completed'
-                          }`}>
+                          <span style={getConfiguredStatusBadgeStyle(feat.status, statuses)}>
                             {feat.status}
                           </span>
                         ) : '—'}

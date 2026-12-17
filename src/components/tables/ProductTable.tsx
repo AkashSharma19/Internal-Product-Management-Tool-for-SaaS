@@ -18,7 +18,8 @@ import {
   getClickupBadgeStyle,
   formatClickupAssignee,
   formatDateToUserPattern,
-  getDateSpanStyle
+  getDateSpanStyle,
+  hasActiveBlocker
 } from '../common/tableUtils';
 import {
   DateDiffBadge,
@@ -232,7 +233,7 @@ export const ProductTable: React.FC = () => {
                       setPreviewProductId(item.id);
                     }
                   }} 
-                  className={`${deletingIds.has(item.id) ? 'row-deleting' : ''} ${item.blocker ? 'row-blocked' : ''}`}
+                  className={`${deletingIds.has(item.id) ? 'row-deleting' : ''} ${hasActiveBlocker(item) ? 'row-blocked' : ''}`}
                   style={{ cursor: 'pointer', transition: 'opacity 0.2s' }}
                 >
                   <td className="sticky-col" style={{ fontWeight: 600, width: '280px', minWidth: '280px', maxWidth: '280px', whiteSpace: 'normal' }}>

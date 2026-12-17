@@ -688,6 +688,51 @@ export const getDateSpanStyle = (dateStr: string | undefined, isCompleted: boole
   return {};
 };
 
+export const hasActiveBlocker = (
+  item: { blocker?: string; blockers?: Array<{ resolved?: boolean }> } | null | undefined
+): boolean => {
+  if (!item) return false;
+  if (Array.isArray(item.blockers) && item.blockers.length > 0) {
+    return item.blockers.some(b => b && !b.resolved);
+  }
+  return Boolean(item.blocker && String(item.blocker).trim() !== '');
+};
+
+export const getConfiguredStatusBadgeStyle = (
+  statusLabel: string | undefined | null,
+  configuredStatuses?: Array<{ label: string; color: string }>
+): React.CSSProperties => {
+  const raw = String(statusLabel || '').trim();
+  if (!raw) return {};
+  const lower = raw.toLowerCase();
+  const matched = Array.isArray(configuredStatuses)
+    ? configuredStatuses.find(s => s.label && s.label.trim().toLowerCase() === lower)
+    : undefined;
+
+  let color = matched?.color || '';
+  if (!color) {
+    if (['on hold', 'removed', 'not feasible', 'blocked', 'hold'].includes(lower)) color = '#ef4444';
+    else if (['in progress', 'pending actions'].includes(lower)) color = '#f59e0b';
+    else if (['ongoing', 'scheduled'].includes(lower)) color = '#8b5cf6';
+    else if (['information pending'].includes(lower)) color = '#ec4899';
+    else if (['under review', 'discuss - tarun sir', 'discucss - tarun sir'].includes(lower)) color = '#6366f1';
+    else if (['done', 'completed', 'released'].includes(lower)) color = '#10b981';
+    else color = '#6b7280';
+  }
+
+  return {
+    backgroundColor: `${color}18`,
+    color,
+    border: `1px solid ${color}40`,
+    padding: '2px 8px',
+    borderRadius: '6px',
+    fontSize: '0.72rem',
+    fontWeight: 600,
+    display: 'inline-block',
+    whiteSpace: 'nowrap'
+  };
+};
+
 export const formatToDatetimeLocalValue = (dateStr: string): string => {
   if (!dateStr) return '';
   try {

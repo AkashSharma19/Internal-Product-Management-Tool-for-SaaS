@@ -18,7 +18,8 @@ import {
   formatClickupAssignee,
   formatDateToUserPattern,
   getDateSpanStyle,
-  isCompletedStatus
+  isCompletedStatus,
+  hasActiveBlocker
 } from '../common/tableUtils';
 import {
   DateDiffBadge,
@@ -297,7 +298,7 @@ export const StudentProjectsTable: React.FC = () => {
                         } as Partial<ProductItem>);
                       }
                     }} 
-                    className={p.blocker ? 'row-blocked' : ''}
+                    className={hasActiveBlocker(p) ? 'row-blocked' : ''}
                     style={{ cursor: 'pointer' }}
                   >
                   <td className="sticky-col" style={{ fontWeight: 600, width: '280px', minWidth: '280px', maxWidth: '280px', whiteSpace: 'normal' }}>
