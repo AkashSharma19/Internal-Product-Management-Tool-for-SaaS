@@ -8,24 +8,20 @@ import {
   StudentMeetingsTable,
   AdminCallsTable,
   TarunSirMeetingsTable,
-  ContentTable,
   ProductWiseSheet,
   IssuesTable,
   FeatureRequestsTable,
-  AdoptionTable,
   ProductDetailView,
   ClickupSubtasksModal,
   ContactsDirectoryTable,
   RepositoryView,
-  ChallengesTable,
-  SupportDocsTable
+  ChallengesTable
 } from './components/Tables';
 import { ConfigSection } from './components/ConfigSection';
 import { DashboardOverview } from './components/DashboardOverview';
 import { CalendarView } from './components/CalendarView';
 import { PublicFeedbackForm } from './components/PublicFeedbackForm';
 import { TeamView } from './components/TeamView';
-import { StickyNotesBot } from './components/StickyNotesBot';
 import { CampaignBuilder } from './components/CampaignBuilder';
 import { DeletedTasksView } from './components/DeletedTasksView';
 import { AnalyticsView } from './components/AnalyticsView';
@@ -39,7 +35,6 @@ import {
   CalendarDays,
   FolderGit,
   Crown,
-  BookOpen,
   PieChart,
   AlertTriangle,
   ChevronLeft,
@@ -62,8 +57,6 @@ import {
   Quote,
   GraduationCap,
   Briefcase,
-  BookMarked,
-  Presentation,
   Megaphone,
   Trash2
 } from 'lucide-react';
@@ -914,15 +907,6 @@ const DashboardContent: React.FC = () => {
   } = useDashboard();
   const [isCollapsed, setIsCollapsed] = React.useState(true);
   const [isRefreshingClickup, setIsRefreshingClickup] = useState(false);
-  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
-
-  useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth <= 768);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   useEffect(() => {
     if (currentUser && !canUserAccessTab(currentUser, activeTab)) {
@@ -1959,10 +1943,6 @@ const DashboardContent: React.FC = () => {
     return <LoginView />;
   }
 
-  if (isMobile) {
-    return <StickyNotesBot />;
-  }
-
   // Helper styles matching user initials
   const getAssigneeColor = (name: string) => {
     const colors: Record<string, string> = {
@@ -1987,38 +1967,35 @@ const DashboardContent: React.FC = () => {
   // Sidebar navigation groups (filtered by user's allowedTabs)
   const menuGroups = [
     {
-      title: "Overview",
+      title: "Overview & Planning",
       items: [
         { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={18} /> },
         { id: 'my-tasks', label: 'My Tasks', icon: <CheckSquare size={18} /> },
-        { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={18} /> },
-        { id: 'calendar', label: 'Calendar View', icon: <CalendarDays size={18} /> },
         { id: 'plan', label: 'Sprint Planning', icon: <Calendar size={18} /> },
-        { id: 'support-docs', label: 'Support Docs', icon: <BookMarked size={18} /> },
+        { id: 'calendar', label: 'Calendar View', icon: <CalendarDays size={18} /> },
+        { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={18} /> },
       ]
     },
     {
-      title: "Product Workspace",
+      title: "Product & Intake",
       items: [
         { id: 'product-wise', label: 'Product Breakdown', icon: <PieChart size={18} /> },
-        { id: 'repository', label: 'Repository', icon: <FolderOpen size={18} /> },
-        { id: 'adoption', label: 'Demo Tracker', icon: <Presentation size={18} /> },
+        { id: 'feature-requests', label: 'Requested Features', icon: <Lightbulb size={18} /> },
+        { id: 'issues', label: 'Daily Needs', icon: <AlertTriangle size={18} /> },
+        { id: 'challenges', label: 'Challenges Tracker', icon: <Flame size={18} /> },
         { id: 'campaigns', label: 'Campaign Builder', icon: <Megaphone size={18} /> },
-        { id: 'team', label: 'Team', icon: <UserCheck size={18} /> },
+        { id: 'repository', label: 'Repository', icon: <FolderOpen size={18} /> },
       ]
     },
     {
-      title: "Operations & Logs",
+      title: "Meetings & People",
       items: [
-        { id: 'projects', label: 'Student Projects', icon: <FolderGit size={18} /> },
         { id: 'tarun-meetings', label: 'Tarun Sir Meetings', icon: <Crown size={18} /> },
-        { id: 'meetings', label: 'Student Meetings', icon: <GraduationCap size={18} /> },
         { id: 'admin', label: 'Admin Meetings', icon: <Briefcase size={18} /> },
+        { id: 'meetings', label: 'Student Meetings', icon: <GraduationCap size={18} /> },
+        { id: 'projects', label: 'Student Projects', icon: <FolderGit size={18} /> },
+        { id: 'team', label: 'Team', icon: <UserCheck size={18} /> },
         { id: 'contacts', label: 'Contacts Directory', icon: <Users size={18} /> },
-        { id: 'content', label: 'Content Pipeline', icon: <BookOpen size={18} /> },
-        { id: 'issues', label: 'Daily Needs', icon: <AlertTriangle size={18} /> },
-        { id: 'feature-requests', label: 'Requested Features', icon: <Lightbulb size={18} /> },
-        { id: 'challenges', label: 'Challenges Tracker', icon: <Flame size={18} /> },
       ]
     },
     {
@@ -2060,8 +2037,6 @@ const DashboardContent: React.FC = () => {
         return <AdminCallsTable />;
       case 'contacts':
         return <ContactsDirectoryTable />;
-      case 'content':
-        return <ContentTable />;
       case 'product-wise':
         return <ProductWiseSheet />;
       case 'team':
@@ -2074,10 +2049,6 @@ const DashboardContent: React.FC = () => {
         return <FeatureRequestsTable />;
       case 'challenges':
         return <ChallengesTable />;
-      case 'support-docs':
-        return <SupportDocsTable />;
-      case 'adoption':
-        return <AdoptionTable />;
       case 'campaigns':
         return <CampaignBuilder />;
       case 'deleted':
@@ -2862,7 +2833,6 @@ const DashboardContent: React.FC = () => {
           onClose={() => setActiveSubtasksTaskLink(null)}
         />
       )}
-      <StickyNotesBot />
       <div className={`micro-toast ${showToast ? 'show' : ''}`}>
         <div className={`micro-toast-icon ${toastType}`}>
           {toastType === 'success' ? <CheckCircle size={14} /> : <AlertTriangle size={14} />}

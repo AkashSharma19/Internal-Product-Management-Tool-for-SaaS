@@ -178,6 +178,7 @@ export const ChallengesTable: React.FC = () => {
   const [editingChallenge, setEditingChallenge] = useState<Challenge | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingSolutionId, setEditingSolutionId] = useState<string | null>(null);
+  const [editingSolutionText, setEditingSolutionText] = useState<string>('');
   const [viewingDescChallenge, setViewingDescChallenge] = useState<Challenge | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(20);
@@ -826,15 +827,31 @@ export const ChallengesTable: React.FC = () => {
 
                           {/* Resolution */}
                           <td 
-                            onClick={() => canUserEdit && setEditingSolutionId(item.id)}
+                            onClick={() => {
+                              if (canUserEdit && editingSolutionId !== item.id) {
+                                setEditingSolutionId(item.id);
+                                setEditingSolutionText(item.solution || '');
+                              }
+                            }}
                             style={{ verticalAlign: 'middle', cursor: canUserEdit ? 'pointer' : 'default' }}
                           >
                             {editingSolutionId === item.id ? (
                               <textarea
-                                value={item.solution || ''}
+                                value={editingSolutionText}
                                 placeholder="Type solution and click away..."
-                                onChange={(e) => updateChallenge(item.id, { solution: e.target.value })}
-                                onBlur={() => setEditingSolutionId(null)}
+                                onChange={(e) => setEditingSolutionText(e.target.value)}
+                                onBlur={() => {
+                                  if (editingSolutionText !== (item.solution || '')) {
+                                    updateChallenge(item.id, { solution: editingSolutionText });
+                                  }
+                                  setEditingSolutionId(null);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    setEditingSolutionId(null);
+                                  }
+                                }}
                                 autoFocus
                                 rows={1}
                                 ref={(el) => {

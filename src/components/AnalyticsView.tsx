@@ -35,6 +35,15 @@ interface AnalyticsSummary {
   clickupStatusRows: Array<{ status: string; count: number }>;
   weeklyTrend: Array<{ label: string; startIso: string; endIso: string; created: number; released: number }>;
   agingRows?: Array<{ key: string; label: string; count: number }>;
+  milestonePocRows?: Array<{
+    poc: string;
+    assigned: number;
+    completed: number;
+    overdue: number;
+    completionRate: number;
+    avgDays: number | null;
+    avgHours: number | null;
+  }>;
   campaignAnalytics?: {
     totalCampaigns: number;
     trackingActiveCount: number;
@@ -59,6 +68,8 @@ interface DrilldownConfig {
   ageRange?: string;
   campaignFilter?: string;
   campaignRecipient?: string;
+  rowMilestonePoc?: string;
+  milestoneFilter?: string;
 }
 
 interface DrilldownTaskItem {
@@ -96,6 +107,50 @@ export const AnalyticsView: React.FC = () => {
   const [drilldownPage, setDrilldownPage] = useState(1);
   const [drilldownTotalPages, setDrilldownTotalPages] = useState(1);
   const [drilldownTotalItems, setDrilldownTotalItems] = useState(0);
+  const [tableSorts, setTableSorts] = useState<Record<string, { field: string; asc: boolean }>>({});
+
+  const toggleTableSort = (tableKey: string, field: string, defaultAsc = false) => {
+    setTableSorts(prev => {
+      const current = prev[tableKey];
+      if (current && current.field === field) {
+        return { ...prev, [tableKey]: { field, asc: !current.asc } };
+      }
+      return { ...prev, [tableKey]: { field, asc: defaultAsc } };
+    });
+  };
+
+  const renderSortTh = (tableKey: string, field: string, label: string, defaultAsc = false) => {
+    const current = tableSorts[tableKey];
+    const isActive = current?.field === field;
+    return (
+      <th
+        onClick={() => toggleTableSort(tableKey, field, defaultAsc)}
+        style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
+        title={`Sort by ${label}`}
+      >
+        {label} {isActive ? (current.asc ? '▲' : '▼') : ''}
+      </th>
+    );
+  };
+
+  const sortRows = <T,>(rows: T[], tableKey: string, getValue: (row: T, field: string) => string | number | null): T[] => {
+    const sortCfg = tableSorts[tableKey];
+    if (!sortCfg) return rows;
+    const { field, asc } = sortCfg;
+    return [...rows].sort((a, b) => {
+      const va = getValue(a, field);
+      const vb = getValue(b, field);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      if (typeof va === 'number' && typeof vb === 'number') {
+        return asc ? va - vb : vb - va;
+      }
+      return asc
+        ? String(va).localeCompare(String(vb))
+        : String(vb).localeCompare(String(va));
+    });
+  };
 
   const buildBaseParams = useCallback(() => {
     const params = new URLSearchParams();
@@ -156,6 +211,8 @@ export const AnalyticsView: React.FC = () => {
       if (cfg.ageRange) params.set('ageRange', cfg.ageRange);
       if (cfg.campaignFilter) params.set('campaignFilter', cfg.campaignFilter);
       if (cfg.campaignRecipient) params.set('campaignRecipient', cfg.campaignRecipient);
+      if (cfg.rowMilestonePoc) params.set('rowMilestonePoc', cfg.rowMilestonePoc);
+      if (cfg.milestoneFilter) params.set('milestoneFilter', cfg.milestoneFilter);
 
       const res = await fetch(`/api/data?${params.toString()}`, { headers });
       const json = await res.json();
@@ -666,16 +723,24 @@ export const AnalyticsView: React.FC = () => {
                 <table className="grid-table">
                   <thead>
                     <tr>
-                      <th>Product</th>
-                      <th>Total</th>
-                      <th>Active</th>
-                      <th>Released</th>
-                      <th>Overdue</th>
-                      <th>Avg Cycle</th>
+                      {renderSortTh('product', 'name', 'Product', true)}
+                      {renderSortTh('product', 'total', 'Total')}
+                      {renderSortTh('product', 'active', 'Active')}
+                      {renderSortTh('product', 'released', 'Released')}
+                      {renderSortTh('product', 'overdue', 'Overdue')}
+                      {renderSortTh('product', 'avgCycle', 'Avg Cycle')}
                     </tr>
                   </thead>
                   <tbody>
-                    {summary.productRows.map(r => (
+                    {sortRows(summary.productRows, 'product', (r, f) => {
+                      if (f === 'name') return r.name;
+                      if (f === 'total') return r.total;
+                      if (f === 'active') return r.active;
+                      if (f === 'released') return r.released;
+                      if (f === 'overdue') return r.overdue;
+                      if (f === 'avgCycle') return r.cycleCount > 0 ? r.cycleHoursSum / r.cycleCount : null;
+                      return 0;
+                    }).map(r => (
                       <tr key={r.name}>
                         <td style={{ fontWeight: 600 }}>{r.name}</td>
                         <td>{renderClickableNum(r.total, { title: `${r.name} — All Tasks`, bucket: 'all', rowProduct: r.name })}</td>
@@ -702,15 +767,22 @@ export const AnalyticsView: React.FC = () => {
                 <table className="grid-table">
                   <thead>
                     <tr>
-                      <th>Source</th>
-                      <th>Total</th>
-                      <th>Active</th>
-                      <th>Released</th>
-                      <th>Completion</th>
+                      {renderSortTh('source', 'name', 'Source', true)}
+                      {renderSortTh('source', 'total', 'Total')}
+                      {renderSortTh('source', 'active', 'Active')}
+                      {renderSortTh('source', 'released', 'Released')}
+                      {renderSortTh('source', 'completion', 'Completion')}
                     </tr>
                   </thead>
                   <tbody>
-                    {summary.sourceRows.map(r => {
+                    {sortRows(summary.sourceRows, 'source', (r, f) => {
+                      if (f === 'name') return r.name;
+                      if (f === 'total') return r.total;
+                      if (f === 'active') return r.active;
+                      if (f === 'released') return r.released;
+                      if (f === 'completion') return r.total > 0 ? (r.released / r.total) * 100 : 0;
+                      return 0;
+                    }).map(r => {
                       const pct = r.total > 0 ? Math.round((r.released / r.total) * 100) : 0;
                       return (
                         <tr key={r.name}>
@@ -738,13 +810,17 @@ export const AnalyticsView: React.FC = () => {
                 <table className="grid-table">
                   <thead>
                     <tr>
-                      <th>ClickUp Status</th>
-                      <th>Active Tasks</th>
-                      <th>Share</th>
+                      {renderSortTh('clickupStatus', 'status', 'ClickUp Status', true)}
+                      {renderSortTh('clickupStatus', 'count', 'Active Tasks')}
+                      {renderSortTh('clickupStatus', 'share', 'Share')}
                     </tr>
                   </thead>
                   <tbody>
-                    {summary.clickupStatusRows.map(r => {
+                    {sortRows(summary.clickupStatusRows, 'clickupStatus', (r, f) => {
+                      if (f === 'status') return r.status;
+                      if (f === 'count' || f === 'share') return r.count;
+                      return 0;
+                    }).map(r => {
                       const share = summary.active > 0 ? Math.round((r.count / summary.active) * 100) : 0;
                       return (
                         <tr key={r.status}>
@@ -785,13 +861,17 @@ export const AnalyticsView: React.FC = () => {
                 <table className="grid-table">
                   <thead>
                     <tr>
-                      <th>Age Bucket</th>
-                      <th>Active Tasks</th>
-                      <th>Share</th>
+                      {renderSortTh('aging', 'label', 'Age Bucket', true)}
+                      {renderSortTh('aging', 'count', 'Active Tasks')}
+                      {renderSortTh('aging', 'share', 'Share')}
                     </tr>
                   </thead>
                   <tbody>
-                    {(summary.agingRows || []).map(row => {
+                    {sortRows(summary.agingRows || [], 'aging', (r, f) => {
+                      if (f === 'label') return r.label;
+                      if (f === 'count' || f === 'share') return r.count;
+                      return 0;
+                    }).map(row => {
                       const share = summary.active > 0 ? Math.round((row.count / summary.active) * 100) : 0;
                       const isStale = row.key === '30d+';
                       const isMid = row.key === '15-30d';
@@ -819,7 +899,8 @@ export const AnalyticsView: React.FC = () => {
             </div>
           </div>
 
-          {/* 5. Campaign / Comms Analytics */}
+          {/* 5. Campaign / Comms Analytics + Milestone POC Performance (side by side) */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem' }}>
           <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
               <div style={{
                 padding: '0.65rem 0.9rem',
@@ -868,11 +949,11 @@ export const AnalyticsView: React.FC = () => {
                     <table className="grid-table">
                       <thead>
                         <tr>
-                          <th>Recipient</th>
-                          <th>Comms</th>
-                          <th>Done</th>
-                          <th>Left</th>
-                          <th>Views</th>
+                          {renderSortTh('campaign', 'recipient', 'Recipient', true)}
+                          {renderSortTh('campaign', 'campaigns', 'Comms')}
+                          {renderSortTh('campaign', 'done', 'Done')}
+                          {renderSortTh('campaign', 'left', 'Left')}
+                          {renderSortTh('campaign', 'views', 'Views')}
                         </tr>
                       </thead>
                       <tbody>
@@ -883,7 +964,14 @@ export const AnalyticsView: React.FC = () => {
                             </td>
                           </tr>
                         ) : (
-                          summary.campaignAnalytics.byRecipient.map(r => (
+                          sortRows(summary.campaignAnalytics.byRecipient, 'campaign', (r, f) => {
+                            if (f === 'recipient') return r.recipient;
+                            if (f === 'campaigns') return r.campaigns;
+                            if (f === 'done') return r.done;
+                            if (f === 'left') return r.left;
+                            if (f === 'views') return r.views;
+                            return 0;
+                          }).map(r => (
                             <tr key={r.recipient}>
                               <td style={{ fontWeight: 600 }}>{r.recipient}</td>
                               <td>{renderClickableNum(r.campaigns, { title: `Campaigns sent to ${r.recipient}`, bucket: 'campaigns', campaignRecipient: r.recipient }, 'var(--text-primary)', true)}</td>
@@ -898,6 +986,70 @@ export const AnalyticsView: React.FC = () => {
                   </div>
                 </>
               )}
+          </div>
+
+          {/* 6. Milestone POC Performance */}
+          <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+            <div style={{
+              padding: '0.65rem 0.9rem',
+              borderBottom: '1px solid var(--border)',
+              backgroundColor: 'var(--background-alt)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Milestone POC Performance (Specs · UI/UX · Review · Dev · Release)
+              </span>
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                Based on per-milestone ClickUp POCs
+              </span>
+            </div>
+            <div className="table-responsive" style={{ maxHeight: '340px', overflowY: 'auto' }}>
+              <table className="grid-table">
+                <thead>
+                  <tr>
+                    {renderSortTh('milestonePoc', 'poc', 'POC', true)}
+                    {renderSortTh('milestonePoc', 'assigned', 'Milestones')}
+                    {renderSortTh('milestonePoc', 'completed', 'Completed')}
+                    {renderSortTh('milestonePoc', 'overdue', 'Overdue')}
+                    {renderSortTh('milestonePoc', 'completionRate', 'Completion %')}
+                    {renderSortTh('milestonePoc', 'avgStageTime', 'Avg Stage Time')}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(!summary.milestonePocRows || summary.milestonePocRows.length === 0) ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.25rem' }}>
+                        No milestone POCs assigned yet. Select POCs on Specs, UI/UX, Review, Dev, or Release checkpoints.
+                      </td>
+                    </tr>
+                  ) : (
+                    sortRows(summary.milestonePocRows, 'milestonePoc', (r, f) => {
+                      if (f === 'poc') return r.poc;
+                      if (f === 'assigned') return r.assigned;
+                      if (f === 'completed') return r.completed;
+                      if (f === 'overdue') return r.overdue;
+                      if (f === 'completionRate') return r.completionRate;
+                      if (f === 'avgStageTime') return r.avgHours;
+                      return 0;
+                    }).map(r => (
+                      <tr key={r.poc}>
+                        <td style={{ fontWeight: 600 }}>{r.poc}</td>
+                        <td>{renderClickableNum(r.assigned, { title: `${r.poc} — Assigned Milestones`, bucket: 'milestone-poc', rowMilestonePoc: r.poc, milestoneFilter: 'assigned' }, 'var(--text-primary)', true)}</td>
+                        <td>{renderClickableNum(r.completed, { title: `${r.poc} — Completed Milestones`, bucket: 'milestone-poc', rowMilestonePoc: r.poc, milestoneFilter: 'completed' }, '#10b981', true)}</td>
+                        <td>{renderClickableNum(r.overdue, { title: `${r.poc} — Overdue Milestones`, bucket: 'milestone-poc', rowMilestonePoc: r.poc, milestoneFilter: 'overdue' }, '#ef4444', true)}</td>
+                        <td style={{ fontWeight: 600 }}>{r.completionRate}%</td>
+                        <td style={{ color: 'var(--text-secondary)' }}>
+                          {r.avgDays !== null ? `${r.avgDays}d (${r.avgHours}h)` : '—'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
           </div>
         </div>
       )}

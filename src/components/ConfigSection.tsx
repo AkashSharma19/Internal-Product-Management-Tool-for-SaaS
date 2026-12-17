@@ -5102,7 +5102,6 @@ const CalendarConfigSection: React.FC = () => {
     { id: 'meetings',       label: 'Student Meetings',         description: 'Scheduled AMA Sessions and Student Meetings deadlines' },
     { id: 'admin',          label: 'Admin Meetings',            description: 'Scheduled call dates and follow-up deadlines' },
     { id: 'tarun-meetings', label: 'Tarun Sir Meetings',     description: 'Scheduled meeting dates' },
-    { id: 'content',        label: 'Content Pipeline',       description: 'Content publish dates and content dev deadlines' },
     { id: 'issues',         label: 'Daily Needs',            description: 'Reported bugs and UX needs resolution deadlines' },
   ];
 

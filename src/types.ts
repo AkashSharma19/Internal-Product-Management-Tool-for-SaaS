@@ -47,6 +47,11 @@ export interface ProductItem {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  productDeadlinePoc?: string;
+  uiuxPoc?: string;
+  reviewPoc?: string;
+  deadlinePoc?: string;
+  finalReleasePoc?: string;
   committedDate?: string;
   clickupSubtasksCount?: number;
   clickupAssignee?: string;
@@ -109,6 +114,11 @@ export interface StudentProject {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  productDeadlinePoc?: string;
+  uiuxPoc?: string;
+  reviewPoc?: string;
+  deadlinePoc?: string;
+  finalReleasePoc?: string;
   committedDate?: string;
   feedbackFormId?: string;
 }
@@ -163,6 +173,11 @@ export interface StudentMeeting {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  productDeadlinePoc?: string;
+  uiuxPoc?: string;
+  reviewPoc?: string;
+  deadlinePoc?: string;
+  finalReleasePoc?: string;
   committedDate?: string;
   feedbackFormId?: string;
 }
@@ -225,6 +240,11 @@ export interface ContentItem {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  productDeadlinePoc?: string;
+  uiuxPoc?: string;
+  reviewPoc?: string;
+  deadlinePoc?: string;
+  finalReleasePoc?: string;
   raisedByTarunSir?: boolean;
   committedDate?: string;
   supportDocsRequired?: boolean;
@@ -269,6 +289,11 @@ export interface DailyIssue {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  productDeadlinePoc?: string;
+  uiuxPoc?: string;
+  reviewPoc?: string;
+  deadlinePoc?: string;
+  finalReleasePoc?: string;
   raisedByTarunSir?: boolean;
   tarunSirApproval?: boolean;
   committedDate?: string;

@@ -10,38 +10,35 @@ export interface AppTabGroup {
 
 export const APP_TAB_GROUPS: AppTabGroup[] = [
   {
-    title: 'Overview',
+    title: 'Overview & Planning',
     items: [
       { id: 'dashboard', label: 'Dashboard' },
       { id: 'my-tasks', label: 'My Tasks' },
-      { id: 'analytics', label: 'Analytics' },
-      { id: 'calendar', label: 'Calendar View' },
       { id: 'plan', label: 'Sprint Planning' },
-      { id: 'support-docs', label: 'Support Docs' }
+      { id: 'calendar', label: 'Calendar View' },
+      { id: 'analytics', label: 'Analytics' }
     ]
   },
   {
-    title: 'Product Workspace',
+    title: 'Product & Intake',
     items: [
       { id: 'product-wise', label: 'Product Breakdown' },
-      { id: 'repository', label: 'Repository' },
-      { id: 'adoption', label: 'Demo Tracker' },
+      { id: 'feature-requests', label: 'Requested Features' },
+      { id: 'issues', label: 'Daily Needs' },
+      { id: 'challenges', label: 'Challenges Tracker' },
       { id: 'campaigns', label: 'Campaign Builder' },
-      { id: 'team', label: 'Team' }
+      { id: 'repository', label: 'Repository' }
     ]
   },
   {
-    title: 'Operations & Logs',
+    title: 'Meetings & People',
     items: [
-      { id: 'projects', label: 'Student Projects' },
       { id: 'tarun-meetings', label: 'Tarun Sir Meetings' },
-      { id: 'meetings', label: 'Student Meetings' },
       { id: 'admin', label: 'Admin Meetings' },
-      { id: 'contacts', label: 'Contacts Directory' },
-      { id: 'content', label: 'Content Pipeline' },
-      { id: 'issues', label: 'Daily Needs' },
-      { id: 'feature-requests', label: 'Requested Features' },
-      { id: 'challenges', label: 'Challenges Tracker' }
+      { id: 'meetings', label: 'Student Meetings' },
+      { id: 'projects', label: 'Student Projects' },
+      { id: 'team', label: 'Team' },
+      { id: 'contacts', label: 'Contacts Directory' }
     ]
   },
   {

@@ -22,6 +22,7 @@ import {
   CheckCircle,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   RefreshCw,
   Plus,
   Layers,
@@ -76,6 +77,76 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
   const [activeDiscussionTab, setActiveDiscussionTab] = useState<'local' | 'clickup'>('local');
   const blockerInputRef = useRef<HTMLInputElement>(null);
   const [clickupComments, setClickupComments] = useState<any[]>([]);
+  const [openMilestonePocKey, setOpenMilestonePocKey] = useState<string | null>(null);
+  const [milestonePocSearch, setMilestonePocSearch] = useState('');
+  const milestonePocRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!openMilestonePocKey) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (milestonePocRef.current && !milestonePocRef.current.contains(e.target as Node)) {
+        setOpenMilestonePocKey(null);
+        setMilestonePocSearch('');
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMilestonePocKey(null);
+        setMilestonePocSearch('');
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [openMilestonePocKey]);
+  const [clickupMembers, setClickupMembers] = useState<string[]>(() => {
+    try {
+      const cached = sessionStorage.getItem('clickup-members-cache');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    if (!clickupApiKey || clickupMembers.length > 0) return;
+    let cancelled = false;
+    const loadClickupMembers = async () => {
+      try {
+        const savedUserId = localStorage.getItem('logged-in-user-id') || '';
+        const res = await fetch('/api/data?action=clickup-teams', {
+          headers: savedUserId ? { 'x-user-id': savedUserId } : {}
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json.success && Array.isArray(json.teams)) {
+          const names = new Set<string>();
+          json.teams.forEach((team: any) => {
+            if (Array.isArray(team.members)) {
+              team.members.forEach((m: any) => {
+                const name = String(m?.user?.username || m?.user?.email || '').trim();
+                if (name) names.add(name);
+              });
+            }
+          });
+          const sorted = Array.from(names).sort((a, b) => a.localeCompare(b));
+          setClickupMembers(sorted);
+          try {
+            sessionStorage.setItem('clickup-members-cache', JSON.stringify(sorted));
+          } catch {}
+        }
+      } catch {
+        // ignore ClickUp team fetch errors
+      }
+    };
+    loadClickupMembers();
+    return () => { cancelled = true; };
+  }, [clickupApiKey, clickupMembers.length]);
   const [loadingCuComments, setLoadingCuComments] = useState(false);
   const [cuCommentError, setCuCommentError] = useState<string | null>(null); const fetchClickupComments = async () => {
     const taskId = extractClickupTaskId(item.taskLink);
@@ -655,6 +726,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
       historyField: 'productDeadline',
       historyLabel: 'Specs Date',
       completedKey: 'productDeadlineCompleted',
+      pocField: 'productDeadlinePoc',
+      pocVal: item.productDeadlinePoc || '',
       diffDays: item.productDeadline ? getDateDiffDays(item.createdAt, item.productDeadline) : null,
       diffTitle: 'Days since Created Date'
     },
@@ -670,6 +743,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
       historyField: 'uiux',
       historyLabel: 'UI/UX Date',
       completedKey: 'uiuxCompleted',
+      pocField: 'uiuxPoc',
+      pocVal: item.uiuxPoc || '',
       diffDays: item.uiux ? getDateDiffDays(item.productDeadline || item.createdAt, item.uiux) : null,
       diffTitle: item.productDeadline ? 'Days since Specs Date' : 'Days since Created Date'
     },
@@ -685,6 +760,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
       historyField: 'review',
       historyLabel: 'Review Date',
       completedKey: 'reviewCompleted',
+      pocField: 'reviewPoc',
+      pocVal: item.reviewPoc || '',
       diffDays: item.review ? getDateDiffDays(item.uiux || item.productDeadline || item.createdAt, item.review) : null,
       diffTitle: item.uiux ? 'Days since UI/UX Date' : item.productDeadline ? 'Days since Specs Date' : 'Days since Created Date'
     },
@@ -700,6 +777,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
       historyField: 'deadline',
       historyLabel: 'Dev Date',
       completedKey: 'deadlineCompleted',
+      pocField: 'deadlinePoc',
+      pocVal: item.deadlinePoc || '',
       diffDays: item.deadline ? getDateDiffDays(item.review || item.uiux || item.productDeadline || item.createdAt, item.deadline) : null,
       diffTitle: item.review ? 'Days since Review Date' : item.uiux ? 'Days since UI/UX Date' : item.productDeadline ? 'Days since Specs Date' : 'Days since Created Date'
     },
@@ -715,6 +794,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
       historyField: 'finalRelease',
       historyLabel: 'Release Date',
       completedKey: 'finalReleaseCompleted',
+      pocField: 'finalReleasePoc',
+      pocVal: item.finalReleasePoc || '',
       diffDays: item.finalRelease ? getDateDiffDays(item.deadline || item.review || item.uiux || item.productDeadline || item.createdAt, item.finalRelease) : null,
       diffTitle: item.deadline ? 'Days since Dev Date' : item.review ? 'Days since Review Date' : item.uiux ? 'Days since UI/UX Date' : item.productDeadline ? 'Days since Specs Date' : 'Days since Created Date'
     },
@@ -1116,7 +1197,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
             )}
 
             {/* HORIZONTAL TIMELINE FOR MILESTONES */}
-            <div className="premium-timeline-container" style={{ position: 'relative', zIndex: steps.some(s => s.isEditing) ? 50 : 20 }}>
+            <div className="premium-timeline-container" style={{ position: 'relative', zIndex: (steps.some(s => s.isEditing) || Boolean(openMilestonePocKey)) ? 100 : 20 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
                 <h4 className="premium-timeline-title" style={{ margin: 0 }}>Milestone Checkpoints</h4>
                 {(() => {
@@ -1234,6 +1315,143 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                             </span>
                           )}
                         </div>
+                        {(step as any).pocField && (() => {
+                          const pocField = (step as any).pocField as string;
+                          const rawPoc = String((step as any).pocVal || '');
+                          const selectedPocs = rawPoc.split(',').map(s => s.trim()).filter(Boolean);
+                          const isOpen = openMilestonePocKey === pocField;
+                          const allOptions = Array.from(new Set([...clickupMembers, ...selectedPocs])).sort((a, b) => a.localeCompare(b));
+                          const filteredOptions = allOptions.filter(m =>
+                            !milestonePocSearch.trim() || m.toLowerCase().includes(milestonePocSearch.trim().toLowerCase())
+                          );
+                          const labelText = selectedPocs.length === 0
+                            ? 'POC'
+                            : selectedPocs.length === 1
+                              ? selectedPocs[0]
+                              : `${selectedPocs[0].split(' ')[0]} +${selectedPocs.length - 1}`;
+
+                          const togglePoc = (member: string) => {
+                            if (!canUserEdit) return;
+                            const exists = selectedPocs.some(s => s.toLowerCase() === member.toLowerCase());
+                            const next = exists
+                              ? selectedPocs.filter(s => s.toLowerCase() !== member.toLowerCase())
+                              : [...selectedPocs, member];
+                            handleFieldUpdate(pocField as any, next.join(', '));
+                          };
+
+                          return (
+                            <div
+                              ref={isOpen ? milestonePocRef : undefined}
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ position: 'relative', marginTop: '4px', zIndex: isOpen ? 80 : 1 }}
+                            >
+                              <button
+                                type="button"
+                                disabled={!canUserEdit}
+                                onClick={() => {
+                                  if (!canUserEdit) return;
+                                  setOpenMilestonePocKey(isOpen ? null : pocField);
+                                  setMilestonePocSearch('');
+                                }}
+                                title={selectedPocs.length > 0 ? selectedPocs.join(', ') : `Select ${step.label.replace(' Date', '')} POC(s)`}
+                                style={{
+                                  maxWidth: '104px',
+                                  fontSize: '0.64rem',
+                                  fontWeight: 600,
+                                  padding: '2px 6px',
+                                  borderRadius: '4px',
+                                  border: `1px solid ${isOpen ? 'var(--primary)' : 'var(--border)'}`,
+                                  backgroundColor: selectedPocs.length > 0 ? 'var(--panel-bg)' : 'transparent',
+                                  color: selectedPocs.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                  cursor: canUserEdit ? 'pointer' : 'default',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '3px'
+                                }}
+                              >
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{labelText}</span>
+                                <ChevronDown size={10} style={{ flexShrink: 0, opacity: 0.7 }} />
+                              </button>
+
+                              {isOpen && (
+                                <div
+                                  style={{
+                                    position: 'absolute',
+                                    top: 'calc(100% + 4px)',
+                                    left: '50%',
+                                    transform: 'translateX(-50%)',
+                                    width: '210px',
+                                    backgroundColor: 'var(--panel-bg)',
+                                    border: '1px solid var(--border)',
+                                    borderRadius: '8px',
+                                    boxShadow: '0 10px 28px rgba(0,0,0,0.16)',
+                                    zIndex: 120,
+                                    padding: '6px',
+                                    textAlign: 'left'
+                                  }}
+                                >
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    value={milestonePocSearch}
+                                    onChange={(e) => setMilestonePocSearch(e.target.value)}
+                                    placeholder="Search POC..."
+                                    style={{
+                                      width: '100%',
+                                      padding: '5px 8px',
+                                      fontSize: '0.74rem',
+                                      border: '1px solid var(--border)',
+                                      borderRadius: '6px',
+                                      backgroundColor: 'var(--background)',
+                                      color: 'var(--text-primary)',
+                                      marginBottom: '6px',
+                                      outline: 'none'
+                                    }}
+                                  />
+                                  <div style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                    {filteredOptions.length === 0 ? (
+                                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '6px', textAlign: 'center' }}>
+                                        No matching POCs
+                                      </div>
+                                    ) : (
+                                      filteredOptions.map(m => {
+                                        const checked = selectedPocs.some(s => s.toLowerCase() === m.toLowerCase());
+                                        return (
+                                          <label
+                                            key={m}
+                                            style={{
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              gap: '6px',
+                                              padding: '4px 6px',
+                                              borderRadius: '5px',
+                                              cursor: 'pointer',
+                                              fontSize: '0.74rem',
+                                              color: 'var(--text-primary)',
+                                              backgroundColor: checked ? 'rgba(123, 97, 255, 0.1)' : 'transparent',
+                                              fontWeight: checked ? 600 : 400
+                                            }}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={checked}
+                                              onChange={() => togglePoc(m)}
+                                              style={{ cursor: 'pointer', margin: 0 }}
+                                            />
+                                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m}</span>
+                                          </label>
+                                        );
+                                      })
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   ))}

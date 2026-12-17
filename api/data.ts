@@ -520,11 +520,11 @@ export default async function handler(req: any, res: any) {
 
         if (action === 'analytics-data' || action === 'analytics-list') {
           const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, rawSettings, campaignsRaw] = await Promise.all([
-            ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate notes').lean(),
-            StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate').lean(),
-            ContentItemModel.find(NOT_DELETED_FILTER, 'id module product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted publishDate committedDate').lean(),
-            DailyIssueModel.find(NOT_DELETED_FILTER, 'id module issues product poc clickupAssignee status clickupStatus coachlmsStatus priority raisedByTarunSir blocker blockers type createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate').lean(),
-            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id summary cohort product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate').lean(),
+            ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc notes').lean(),
+            StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
+            Promise.resolve([]),
+            DailyIssueModel.find(NOT_DELETED_FILTER, 'id module issues product poc clickupAssignee status clickupStatus coachlmsStatus priority raisedByTarunSir blocker blockers type createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
+            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id summary cohort product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
             AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
             AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
@@ -617,7 +617,12 @@ export default async function handler(req: any, res: any) {
             deadlineCompleted: !!item.deadlineCompleted,
             finalRelease: item.finalRelease || item.publishDate || '',
             finalReleaseCompleted: !!item.finalReleaseCompleted,
-            committedDate: item.committedDate || ''
+            committedDate: item.committedDate || '',
+            productDeadlinePoc: item.productDeadlinePoc || '',
+            uiuxPoc: item.uiuxPoc || '',
+            reviewPoc: item.reviewPoc || '',
+            deadlinePoc: item.deadlinePoc || '',
+            finalReleasePoc: item.finalReleasePoc || ''
           });
 
           const requestedFeatureTypes = ['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript'];
@@ -732,6 +737,8 @@ export default async function handler(req: any, res: any) {
             const rowProduct = url.searchParams.get('rowProduct') || '';
             const rowSource = url.searchParams.get('rowSource') || '';
             const rowAssignee = url.searchParams.get('rowAssignee') || '';
+            const rowMilestonePoc = url.searchParams.get('rowMilestonePoc') || '';
+            const milestoneFilter = url.searchParams.get('milestoneFilter') || 'assigned';
             const rowClickupStatus = url.searchParams.get('rowClickupStatus') || '';
             const stageIndexStr = url.searchParams.get('stageIndex');
             const weekStart = url.searchParams.get('weekStart') || '';
@@ -854,6 +861,26 @@ export default async function handler(req: any, res: any) {
                 if (ageRange === '30d+') return d > 30;
                 return false;
               }
+              if (bucket === 'milestone-poc' && rowMilestonePoc) {
+                const stages = [
+                  { poc: item.productDeadlinePoc, done: item.productDeadlineCompleted, date: item.productDeadline },
+                  { poc: item.uiuxPoc, done: item.uiuxCompleted, date: item.uiux },
+                  { poc: item.reviewPoc, done: item.reviewCompleted, date: item.review },
+                  { poc: item.deadlinePoc, done: item.deadlineCompleted, date: item.deadline },
+                  { poc: item.finalReleasePoc, done: item.finalReleaseCompleted, date: item.finalRelease }
+                ];
+                return stages.some(st => {
+                  const pocList = String(st.poc || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+                  if (!pocList.includes(rowMilestonePoc.trim().toLowerCase())) return false;
+                  if (milestoneFilter === 'completed') return Boolean(st.done);
+                  if (milestoneFilter === 'overdue') {
+                    if (st.done) return false;
+                    const iso = toIsoStringDate(st.date);
+                    return Boolean(iso && iso < todayIso);
+                  }
+                  return true;
+                });
+              }
               return true;
             });
 
@@ -893,6 +920,7 @@ export default async function handler(req: any, res: any) {
           const byProduct = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
           const bySource = new Map<string, { total: number; active: number; released: number; overdue: number }>();
           const byAssignee = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
+          const byMilestonePoc = new Map<string, { assigned: number; completed: number; overdue: number; daysSum: number; hoursSum: number; cycleCount: number }>();
           const byClickupStatus = new Map<string, number>();
           const agingCounts = { '0-7d': 0, '8-14d': 0, '15-30d': 0, '30d+': 0 };
 
@@ -988,6 +1016,36 @@ export default async function handler(req: any, res: any) {
                 aEntry.cycleHoursSum += itemCycleHours;
                 aEntry.cycleCount++;
               }
+            });
+
+            const stagePocs: Array<{ poc: string; done: boolean; date: string; d1: string; d2: string }> = [
+              { poc: item.productDeadlinePoc, done: item.productDeadlineCompleted, date: item.productDeadline, d1: item.createdAt, d2: item.productDeadline },
+              { poc: item.uiuxPoc, done: item.uiuxCompleted, date: item.uiux, d1: item.productDeadline || item.createdAt, d2: item.uiux },
+              { poc: item.reviewPoc, done: item.reviewCompleted, date: item.review, d1: item.uiux || item.productDeadline || item.createdAt, d2: item.review },
+              { poc: item.deadlinePoc, done: item.deadlineCompleted, date: item.deadline, d1: item.review || item.uiux || item.productDeadline || item.createdAt, d2: item.deadline },
+              { poc: item.finalReleasePoc, done: item.finalReleaseCompleted, date: item.finalRelease, d1: item.deadline || item.review || item.uiux || item.productDeadline || item.createdAt, d2: item.finalRelease }
+            ];
+            stagePocs.forEach(st => {
+              const pocNames = String(st.poc || '').split(',').map(s => s.trim()).filter(Boolean);
+              pocNames.forEach(pocName => {
+                const entry = byMilestonePoc.get(pocName) || { assigned: 0, completed: 0, overdue: 0, daysSum: 0, hoursSum: 0, cycleCount: 0 };
+                entry.assigned++;
+                if (st.done) {
+                  entry.completed++;
+                } else {
+                  const iso = toIsoStringDate(st.date);
+                  if (iso && iso < todayIso) entry.overdue++;
+                }
+                if (st.d1 && st.d2) {
+                  const d = getWorkingDaysDiffServer(st.d1, st.d2);
+                  if (d !== null && d >= 0) {
+                    entry.daysSum += d;
+                    entry.hoursSum += Math.round(d * workingHoursPerDayVal * 10) / 10;
+                    entry.cycleCount++;
+                  }
+                }
+                byMilestonePoc.set(pocName, entry);
+              });
             });
 
             if (!isRel) {
@@ -1138,7 +1196,18 @@ export default async function handler(req: any, res: any) {
                 .sort((a, b) => b.count - a.count),
               weeklyTrend,
               agingRows,
-              campaignAnalytics
+              campaignAnalytics,
+              milestonePocRows: Array.from(byMilestonePoc.entries())
+                .map(([poc, val]) => ({
+                  poc,
+                  assigned: val.assigned,
+                  completed: val.completed,
+                  overdue: val.overdue,
+                  completionRate: val.assigned > 0 ? Math.round((val.completed / val.assigned) * 100) : 0,
+                  avgDays: val.cycleCount > 0 ? Math.round((val.daysSum / val.cycleCount) * 10) / 10 : null,
+                  avgHours: val.cycleCount > 0 ? Math.round((val.hoursSum / val.cycleCount) * 10) / 10 : null
+                }))
+                .sort((a, b) => b.assigned - a.assigned || a.poc.localeCompare(b.poc))
             }
           });
         }
@@ -1244,12 +1313,12 @@ export default async function handler(req: any, res: any) {
             statusFilter ? DailyIssueModel.find(statusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
             statusFilter ? StudentProjectModel.find(statusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
             statusFilter ? StudentMeetingModel.find(statusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
-            statusFilter ? ContentItemModel.find(statusFilter, 'id module subject product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline draftLink').lean() : Promise.resolve([]),
+            Promise.resolve([]),
             ProductItemModel.find(noStatusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean(),
             DailyIssueModel.find(noStatusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
             StudentProjectModel.find(noStatusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
             StudentMeetingModel.find(noStatusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
-            ContentItemModel.find(noStatusFilter, 'id module subject product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline draftLink').lean()
+            Promise.resolve([])
           ]);
 
           type MyTaskRow = {
@@ -1474,7 +1543,7 @@ export default async function handler(req: any, res: any) {
           const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, speakers, productGroups, configStatuses, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, formConfigs, feedbackSubmissions] = await Promise.all([
             ProductItemModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline finalRelease notes finalReleaseCompleted createdAt updatedAt').lean(),
             StudentProjectModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline completeInfoDate title thingsWeBuild finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
-            ContentItemModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus draftLink deadline productDeadline publishDate module subject type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+            Promise.resolve([]),
             DailyIssueModel.find(NOT_DELETED_FILTER, 'id poc contact product status clickupStatus taskLink deadline module issues notes type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
             StudentMeetingModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline date cohort summary notes finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
             ConfigSpeakerModel.find({}, 'name').lean(),
@@ -2288,7 +2357,7 @@ export default async function handler(req: any, res: any) {
             const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw] = await Promise.all([
               ProductItemModel.find({}, 'id feature poc product status clickupStatus clickupAssignee taskLink deadline productDeadline finalRelease notes finalReleaseCompleted createdAt updatedAt').lean(),
               StudentProjectModel.find({}, 'id poc product status clickupStatus clickupAssignee taskLink deadline productDeadline completeInfoDate title thingsWeBuild finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
-              ContentItemModel.find({}, 'id poc product status clickupStatus clickupAssignee draftLink deadline productDeadline publishDate module subject type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+              Promise.resolve([]),
               DailyIssueModel.find({}, 'id poc clickupAssignee contact product status clickupStatus taskLink deadline module issues notes type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
               StudentMeetingModel.find({}, 'id poc product status clickupStatus clickupAssignee taskLink deadline productDeadline date cohort summary notes finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
             ]);
@@ -3132,7 +3201,7 @@ export default async function handler(req: any, res: any) {
             ProductItemModel.find(NOT_DELETED_FILTER).lean(),
             StudentProjectModel.find(NOT_DELETED_FILTER).lean(),
             PlanItemModel.find({ month: monthLabel, ...NOT_DELETED_FILTER }).lean(),
-            ContentItemModel.find(NOT_DELETED_FILTER).lean(),
+            Promise.resolve([]),
             DailyIssueModel.find(NOT_DELETED_FILTER).lean(),
             StudentMeetingModel.find(NOT_DELETED_FILTER).lean()
           ]);

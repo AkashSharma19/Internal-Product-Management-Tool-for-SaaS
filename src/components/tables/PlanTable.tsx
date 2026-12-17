@@ -1042,7 +1042,6 @@ export const PlanTable: React.FC = () => {
     'Admin Meetings',
     'Requested Features',
     'Student Projects',
-    'Content Pipeline',
     'Daily Issues',
     'Product Breakdown'
   ];
