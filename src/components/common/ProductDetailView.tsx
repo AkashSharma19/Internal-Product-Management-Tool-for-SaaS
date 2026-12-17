@@ -31,7 +31,8 @@ import {
   Mail,
   FileText,
   Tag,
-  Presentation
+  Presentation,
+  Search
 } from 'lucide-react';
 import type {
   ProductItem,
@@ -1343,7 +1344,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                             <div
                               ref={isOpen ? milestonePocRef : undefined}
                               onClick={(e) => e.stopPropagation()}
-                              style={{ position: 'relative', marginTop: '4px', zIndex: isOpen ? 80 : 1 }}
+                              style={{ position: 'relative', marginTop: '5px', zIndex: isOpen ? 80 : 1 }}
                             >
                               <button
                                 type="button"
@@ -1355,94 +1356,187 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                 }}
                                 title={selectedPocs.length > 0 ? selectedPocs.join(', ') : `Select ${step.label.replace(' Date', '')} POC(s)`}
                                 style={{
-                                  maxWidth: '104px',
-                                  fontSize: '0.64rem',
+                                  maxWidth: '112px',
+                                  fontSize: '0.66rem',
                                   fontWeight: 600,
-                                  padding: '2px 6px',
-                                  borderRadius: '4px',
-                                  border: `1px solid ${isOpen ? 'var(--primary)' : 'var(--border)'}`,
-                                  backgroundColor: selectedPocs.length > 0 ? 'var(--panel-bg)' : 'transparent',
-                                  color: selectedPocs.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                  border: `1px solid ${isOpen ? 'var(--primary)' : selectedPocs.length > 0 ? 'rgba(123, 97, 255, 0.35)' : 'var(--border)'}`,
+                                  backgroundColor: isOpen
+                                    ? 'rgba(123, 97, 255, 0.1)'
+                                    : selectedPocs.length > 0
+                                      ? 'rgba(123, 97, 255, 0.06)'
+                                      : 'var(--background)',
+                                  color: selectedPocs.length > 0 ? 'var(--primary)' : 'var(--text-muted)',
                                   cursor: canUserEdit ? 'pointer' : 'default',
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '3px'
+                                  gap: '4px',
+                                  transition: 'all 0.15s ease'
                                 }}
                               >
+                                <User size={10} style={{ flexShrink: 0, opacity: 0.85 }} />
                                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{labelText}</span>
-                                <ChevronDown size={10} style={{ flexShrink: 0, opacity: 0.7 }} />
+                                <ChevronDown size={10} style={{ flexShrink: 0, opacity: 0.75, transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
                               </button>
 
                               {isOpen && (
                                 <div
                                   style={{
                                     position: 'absolute',
-                                    top: 'calc(100% + 4px)',
+                                    top: 'calc(100% + 6px)',
                                     left: '50%',
                                     transform: 'translateX(-50%)',
-                                    width: '210px',
+                                    width: '240px',
                                     backgroundColor: 'var(--panel-bg)',
                                     border: '1px solid var(--border)',
-                                    borderRadius: '8px',
-                                    boxShadow: '0 10px 28px rgba(0,0,0,0.16)',
+                                    borderRadius: '10px',
+                                    boxShadow: '0 12px 32px rgba(15, 23, 42, 0.18)',
                                     zIndex: 120,
-                                    padding: '6px',
-                                    textAlign: 'left'
+                                    overflow: 'hidden',
+                                    textAlign: 'left',
+                                    userSelect: 'none'
                                   }}
                                 >
-                                  <input
-                                    type="text"
-                                    autoFocus
-                                    value={milestonePocSearch}
-                                    onChange={(e) => setMilestonePocSearch(e.target.value)}
-                                    placeholder="Search POC..."
+                                  <div
                                     style={{
-                                      width: '100%',
-                                      padding: '5px 8px',
-                                      fontSize: '0.74rem',
-                                      border: '1px solid var(--border)',
-                                      borderRadius: '6px',
-                                      backgroundColor: 'var(--background)',
-                                      color: 'var(--text-primary)',
-                                      marginBottom: '6px',
-                                      outline: 'none'
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      padding: '7px 10px',
+                                      borderBottom: '1px solid var(--border)',
+                                      backgroundColor: 'var(--background-alt)'
                                     }}
-                                  />
-                                  <div style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                  >
+                                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                      {step.label.replace(' Date', '')} POC {selectedPocs.length > 0 ? `(${selectedPocs.length})` : ''}
+                                    </span>
+                                    {selectedPocs.length > 0 && canUserEdit && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleFieldUpdate(pocField as any, '')}
+                                        style={{
+                                          background: 'none',
+                                          border: 'none',
+                                          padding: 0,
+                                          fontSize: '0.68rem',
+                                          fontWeight: 600,
+                                          color: 'var(--danger)',
+                                          cursor: 'pointer'
+                                        }}
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <div style={{ padding: '7px 8px 4px', position: 'relative' }}>
+                                    <Search size={12} style={{ position: 'absolute', left: '16px', top: '16px', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      value={milestonePocSearch}
+                                      onChange={(e) => setMilestonePocSearch(e.target.value)}
+                                      placeholder="Search ClickUp member..."
+                                      style={{
+                                        width: '100%',
+                                        padding: '5px 24px 5px 24px',
+                                        fontSize: '0.74rem',
+                                        border: '1px solid var(--border)',
+                                        borderRadius: '6px',
+                                        backgroundColor: 'var(--background)',
+                                        color: 'var(--text-primary)',
+                                        outline: 'none'
+                                      }}
+                                    />
+                                    {milestonePocSearch && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setMilestonePocSearch('')}
+                                        style={{
+                                          position: 'absolute',
+                                          right: '14px',
+                                          top: '14px',
+                                          background: 'none',
+                                          border: 'none',
+                                          padding: 0,
+                                          cursor: 'pointer',
+                                          color: 'var(--text-muted)',
+                                          display: 'flex'
+                                        }}
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <div style={{ maxHeight: '196px', overflowY: 'auto', padding: '4px 6px 6px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
                                     {filteredOptions.length === 0 ? (
-                                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '6px', textAlign: 'center' }}>
+                                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '10px 6px', textAlign: 'center' }}>
                                         No matching POCs
                                       </div>
                                     ) : (
                                       filteredOptions.map(m => {
                                         const checked = selectedPocs.some(s => s.toLowerCase() === m.toLowerCase());
+                                        const initials = m
+                                          .split(/\s+/)
+                                          .filter(Boolean)
+                                          .slice(0, 2)
+                                          .map(part => part[0]?.toUpperCase() || '')
+                                          .join('');
                                         return (
-                                          <label
+                                          <button
                                             key={m}
+                                            type="button"
+                                            onClick={() => togglePoc(m)}
                                             style={{
+                                              width: '100%',
                                               display: 'flex',
                                               alignItems: 'center',
-                                              gap: '6px',
-                                              padding: '4px 6px',
-                                              borderRadius: '5px',
+                                              gap: '8px',
+                                              padding: '5px 7px',
+                                              border: 'none',
+                                              borderRadius: '6px',
                                               cursor: 'pointer',
-                                              fontSize: '0.74rem',
-                                              color: 'var(--text-primary)',
+                                              fontSize: '0.75rem',
+                                              textAlign: 'left',
+                                              color: checked ? 'var(--primary)' : 'var(--text-primary)',
                                               backgroundColor: checked ? 'rgba(123, 97, 255, 0.1)' : 'transparent',
-                                              fontWeight: checked ? 600 : 400
+                                              fontWeight: checked ? 600 : 500,
+                                              transition: 'background-color 0.12s ease'
+                                            }}
+                                            onMouseEnter={(e) => {
+                                              if (!checked) e.currentTarget.style.backgroundColor = 'var(--bg-hover, rgba(148,163,184,0.1))';
+                                            }}
+                                            onMouseLeave={(e) => {
+                                              if (!checked) e.currentTarget.style.backgroundColor = 'transparent';
                                             }}
                                           >
-                                            <input
-                                              type="checkbox"
-                                              checked={checked}
-                                              onChange={() => togglePoc(m)}
-                                              style={{ cursor: 'pointer', margin: 0 }}
-                                            />
-                                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m}</span>
-                                          </label>
+                                            <span
+                                              style={{
+                                                width: '20px',
+                                                height: '20px',
+                                                borderRadius: '999px',
+                                                backgroundColor: checked ? 'var(--primary)' : 'var(--background-alt, rgba(148,163,184,0.2))',
+                                                color: checked ? '#fff' : 'var(--text-secondary)',
+                                                fontSize: '0.6rem',
+                                                fontWeight: 700,
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                flexShrink: 0
+                                              }}
+                                            >
+                                              {initials || '?'}
+                                            </span>
+                                            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                              {m}
+                                            </span>
+                                            {checked && <Check size={13} style={{ flexShrink: 0, color: 'var(--primary)' }} />}
+                                          </button>
                                         );
                                       })
                                     )}
