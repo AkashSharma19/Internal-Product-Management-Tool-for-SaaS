@@ -368,7 +368,7 @@ export interface CampaignRecurrence {
 export interface CampaignActivity {
   id: string;
   title: string;
-  channel: 'Email' | 'WhatsApp' | 'In-app announcement' | 'LMS announcement' | 'Push notification' | 'Webinar/demo' | 'Social media' | 'Help article' | 'Internal announcement' | 'Other';
+  channel?: string;
   customChannel?: string;
   ownerId: string;
   ownerName: string;
@@ -407,6 +407,7 @@ export interface Campaign {
   startDate: string;
   endDate: string;
   sentTo?: string[];
+  channel?: string;
   recipientProgress?: CampaignRecipientProgress[];
   sentDate?: string;
   trackingDays?: number;

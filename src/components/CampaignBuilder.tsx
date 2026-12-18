@@ -53,6 +53,8 @@ const getTrackingStatusInfo = (sentDate?: string, trackingDays?: number) => {
   return { state: 'completed' as const, label: `Completed (${totalDays}d)`, detail: 'Window ended', color: '#10b981', endDate };
 };
 
+const CHANNEL_PRESETS = ['Email', 'LMS', 'WhatsApp', 'Video'];
+
 const createFeatureCampaign = (ownerId = '', ownerName = ''): Campaign => ({
   id: makeId('campaign'),
   name: '',
@@ -65,6 +67,7 @@ const createFeatureCampaign = (ownerId = '', ownerName = ''): Campaign => ({
   startDate: '',
   endDate: '',
   sentTo: [],
+  channel: '',
   recipientProgress: [],
   sentDate: '',
   trackingDays: 7,
@@ -93,8 +96,10 @@ export const CampaignBuilder: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sentToFilter, setSentToFilter] = useState('');
+  const [channelFilter, setChannelFilter] = useState('');
   const [trackingFilter, setTrackingFilter] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('');
+  const [dateSortOrder, setDateSortOrder] = useState<'asc' | 'desc'>('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
@@ -114,6 +119,14 @@ export const CampaignBuilder: React.FC = () => {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [categories, campaigns]);
 
+  const allChannels = useMemo(() => {
+    const set = new Set<string>(CHANNEL_PRESETS);
+    campaigns.forEach(c => {
+      if (c.channel && c.channel.trim()) set.add(c.channel.trim());
+    });
+    return Array.from(set);
+  }, [campaigns]);
+
   const filteredCampaigns = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return campaigns.filter(campaign => {
@@ -122,6 +135,7 @@ export const CampaignBuilder: React.FC = () => {
 
       const searchText = [
         campaign.name,
+        campaign.channel || '',
         campaign.ownerName,
         campaign.description || '',
         ...recipients
@@ -129,10 +143,20 @@ export const CampaignBuilder: React.FC = () => {
 
       return (!query || searchText.includes(query))
         && (!sentToFilter || recipients.some(r => r.toLowerCase() === sentToFilter.toLowerCase()))
+        && (!channelFilter || (campaign.channel || '').toLowerCase() === channelFilter.toLowerCase())
         && (!trackingFilter || trackingInfo.state === trackingFilter)
         && (!ownerFilter || campaign.ownerId === ownerFilter);
+    }).sort((a, b) => {
+      const ta = a.sentDate ? new Date(a.sentDate).getTime() : NaN;
+      const tb = b.sentDate ? new Date(b.sentDate).getTime() : NaN;
+      const aValid = Number.isFinite(ta);
+      const bValid = Number.isFinite(tb);
+      if (!aValid && !bValid) return 0;
+      if (!aValid) return 1;
+      if (!bValid) return -1;
+      return dateSortOrder === 'asc' ? ta - tb : tb - ta;
     });
-  }, [campaigns, searchQuery, sentToFilter, trackingFilter, ownerFilter]);
+  }, [campaigns, searchQuery, sentToFilter, channelFilter, trackingFilter, ownerFilter, dateSortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / pageSize));
   const activePage = Math.min(currentPage, totalPages);
@@ -272,6 +296,10 @@ export const CampaignBuilder: React.FC = () => {
             <option value="">All recipients</option>
             {allRecipients.map(r => <option key={r} value={r}>{r}</option>)}
           </select>
+          <select className="filter-select" value={channelFilter} onChange={event => { setChannelFilter(event.target.value); setCurrentPage(1); }}>
+            <option value="">All channels</option>
+            {allChannels.map(ch => <option key={ch} value={ch}>{ch}</option>)}
+          </select>
           <select className="filter-select" value={trackingFilter} onChange={event => { setTrackingFilter(event.target.value); setCurrentPage(1); }}>
             <option value="">All tracking</option>
             <option value="active">Tracking active</option>
@@ -291,9 +319,19 @@ export const CampaignBuilder: React.FC = () => {
           <table className="grid-table campaign-parent-table">
             <thead>
               <tr>
-                <th style={{ minWidth: 250 }}>Announcement / Campaign</th>
-                <th style={{ minWidth: 200 }}>Sent To</th>
-                <th style={{ minWidth: 185 }}>Sent &amp; Tracking</th>
+                <th style={{ minWidth: 230 }}>Announcement / Campaign</th>
+                <th style={{ minWidth: 110 }}>Channel</th>
+                <th style={{ minWidth: 190 }}>Sent To</th>
+                <th
+                  style={{ minWidth: 185, cursor: 'pointer', userSelect: 'none' }}
+                  onClick={() => {
+                    setDateSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                    setCurrentPage(1);
+                  }}
+                  title="Click to toggle date sort order"
+                >
+                  Sent &amp; Tracking {dateSortOrder === 'asc' ? '▲' : '▼'}
+                </th>
                 <th style={{ minWidth: 145 }}>Views Received</th>
                 <th style={{ minWidth: 200 }}>Notes</th>
                 <th style={{ minWidth: 150 }}>Owner</th>
@@ -303,7 +341,7 @@ export const CampaignBuilder: React.FC = () => {
             <tbody>
               {filteredCampaigns.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="campaign-empty-cell">
+                  <td colSpan={8} className="campaign-empty-cell">
                     <Megaphone size={30} />
                     <strong>{campaigns.length ? 'No campaigns match your filters.' : 'No campaigns yet.'}</strong>
                     <span>Create an announcement or campaign, tag recipients, and track views.</span>
@@ -337,6 +375,13 @@ export const CampaignBuilder: React.FC = () => {
                               </div>
                             </div>
                           </div>
+                        </td>
+                        <td>
+                          {campaign.channel ? (
+                            <span className="campaign-badge">{campaign.channel}</span>
+                          ) : (
+                            <span className="campaign-muted">—</span>
+                          )}
                         </td>
                         <td>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -435,7 +480,7 @@ export const CampaignBuilder: React.FC = () => {
                       </tr>
                       {isExpanded && (
                         <tr className="campaign-expanded-row">
-                          <td colSpan={7}>
+                          <td colSpan={8}>
                             <div className="campaign-related-wrap">
                               <div className="campaign-expanded-card">
                                 <div className="campaign-related-header" style={{ marginBottom: '10px' }}>
@@ -603,6 +648,38 @@ export const CampaignBuilder: React.FC = () => {
                   value={featureEditor.name}
                   onChange={event => setFeatureEditor({ ...featureEditor, name: event.target.value })}
                   placeholder="e.g. How to control your coach notifications"
+                />
+              </div>
+              <div className="campaign-field campaign-form-full" style={{ marginTop: 10 }}>
+                <label>Channel</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
+                  {allChannels.map(ch => {
+                    const selected = (featureEditor.channel || '').toLowerCase() === ch.toLowerCase();
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => setFeatureEditor({ ...featureEditor, channel: selected ? '' : ch })}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '999px',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          border: `1px solid ${selected ? 'var(--primary)' : 'var(--border)'}`,
+                          background: selected ? 'rgba(123, 97, 255, 0.14)' : 'var(--bg-secondary)',
+                          color: selected ? 'var(--primary)' : 'var(--text-secondary)'
+                        }}
+                      >
+                        {selected ? '✓ ' : ''}{ch}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  value={featureEditor.channel || ''}
+                  onChange={event => setFeatureEditor({ ...featureEditor, channel: event.target.value })}
+                  placeholder="Or type a custom channel (e.g. Email, LMS, WhatsApp, Video)"
                 />
               </div>
               <div className="campaign-field campaign-form-full" style={{ marginTop: 10 }}>

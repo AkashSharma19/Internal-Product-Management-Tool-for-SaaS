@@ -51,6 +51,7 @@ interface AnalyticsSummary {
     totalViews: number;
     totalRecipientsDone: number;
     totalRecipientsTotal: number;
+    byChannel?: Array<{ channel: string; campaigns: number; done: number; left: number; views: number }>;
     byRecipient: Array<{ recipient: string; campaigns: number; done: number; left: number; views: number }>;
   };
 }
@@ -68,6 +69,7 @@ interface DrilldownConfig {
   ageRange?: string;
   campaignFilter?: string;
   campaignRecipient?: string;
+  campaignChannel?: string;
   rowMilestonePoc?: string;
   milestoneFilter?: string;
 }
@@ -211,6 +213,7 @@ export const AnalyticsView: React.FC = () => {
       if (cfg.ageRange) params.set('ageRange', cfg.ageRange);
       if (cfg.campaignFilter) params.set('campaignFilter', cfg.campaignFilter);
       if (cfg.campaignRecipient) params.set('campaignRecipient', cfg.campaignRecipient);
+      if (cfg.campaignChannel) params.set('campaignChannel', cfg.campaignChannel);
       if (cfg.rowMilestonePoc) params.set('rowMilestonePoc', cfg.rowMilestonePoc);
       if (cfg.milestoneFilter) params.set('milestoneFilter', cfg.milestoneFilter);
 
@@ -945,8 +948,61 @@ export const AnalyticsView: React.FC = () => {
                       </div>
                     </div>
                   </div>
+                  <div className="table-responsive" style={{ maxHeight: '190px', overflowY: 'auto', borderBottom: '1px solid var(--border)' }}>
+                    <table className="grid-table" style={{ tableLayout: 'fixed', width: '100%' }}>
+                      <colgroup>
+                        <col style={{ width: '36%' }} />
+                        <col style={{ width: '16%' }} />
+                        <col style={{ width: '16%' }} />
+                        <col style={{ width: '16%' }} />
+                        <col style={{ width: '16%' }} />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          {renderSortTh('campaignChannel', 'channel', 'Channel', true)}
+                          {renderSortTh('campaignChannel', 'campaigns', 'Comms')}
+                          {renderSortTh('campaignChannel', 'done', 'Done')}
+                          {renderSortTh('campaignChannel', 'left', 'Left')}
+                          {renderSortTh('campaignChannel', 'views', 'Views')}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(!summary.campaignAnalytics.byChannel || summary.campaignAnalytics.byChannel.length === 0) ? (
+                          <tr>
+                            <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>
+                              No campaign channels recorded yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          sortRows(summary.campaignAnalytics.byChannel, 'campaignChannel', (r, f) => {
+                            if (f === 'channel') return r.channel;
+                            if (f === 'campaigns') return r.campaigns;
+                            if (f === 'done') return r.done;
+                            if (f === 'left') return r.left;
+                            if (f === 'views') return r.views;
+                            return 0;
+                          }).map(r => (
+                            <tr key={r.channel}>
+                              <td style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.channel}>{r.channel}</td>
+                              <td>{renderClickableNum(r.campaigns, { title: `Campaigns via ${r.channel}`, bucket: 'campaigns', campaignChannel: r.channel }, 'var(--text-primary)', true)}</td>
+                              <td style={{ color: '#10b981', fontWeight: 600 }}>{r.done}</td>
+                              <td style={{ color: r.left > 0 ? '#f59e0b' : 'var(--text-muted)', fontWeight: 600 }}>{r.left}</td>
+                              <td style={{ fontWeight: 600 }}>{r.views}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                   <div className="table-responsive" style={{ maxHeight: '220px', overflowY: 'auto' }}>
-                    <table className="grid-table">
+                    <table className="grid-table" style={{ tableLayout: 'fixed', width: '100%' }}>
+                      <colgroup>
+                        <col style={{ width: '36%' }} />
+                        <col style={{ width: '16%' }} />
+                        <col style={{ width: '16%' }} />
+                        <col style={{ width: '16%' }} />
+                        <col style={{ width: '16%' }} />
+                      </colgroup>
                       <thead>
                         <tr>
                           {renderSortTh('campaign', 'recipient', 'Recipient', true)}
@@ -973,7 +1029,7 @@ export const AnalyticsView: React.FC = () => {
                             return 0;
                           }).map(r => (
                             <tr key={r.recipient}>
-                              <td style={{ fontWeight: 600 }}>{r.recipient}</td>
+                              <td style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.recipient}>{r.recipient}</td>
                               <td>{renderClickableNum(r.campaigns, { title: `Campaigns sent to ${r.recipient}`, bucket: 'campaigns', campaignRecipient: r.recipient }, 'var(--text-primary)', true)}</td>
                               <td style={{ color: '#10b981', fontWeight: 600 }}>{r.done}</td>
                               <td style={{ color: r.left > 0 ? '#f59e0b' : 'var(--text-muted)', fontWeight: 600 }}>{r.left}</td>

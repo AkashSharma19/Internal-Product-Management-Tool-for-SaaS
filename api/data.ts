@@ -529,7 +529,7 @@ export default async function handler(req: any, res: any) {
             AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
             GlobalSettingsModel.find({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay'] } }).lean(),
-            CampaignModel.find({}, 'id name ownerName sentTo recipientProgress sentDate trackingDays viewsCount viewsUpdatedAt').lean()
+            CampaignModel.find({}, 'id name channel ownerName sentTo recipientProgress sentDate trackingDays viewsCount viewsUpdatedAt').lean()
           ]);
           const amaIdSet = new Set(amaSessionsRaw.map((a: any) => a.id || String(a._id)));
           const callIdSet = new Set(adminCallsRaw.map((c: any) => c.id || String(c._id)));
@@ -734,6 +734,7 @@ export default async function handler(req: any, res: any) {
             const ageRange = url.searchParams.get('ageRange') || '';
             const campaignFilter = url.searchParams.get('campaignFilter') || '';
             const campaignRecipient = url.searchParams.get('campaignRecipient') || '';
+            const campaignChannel = url.searchParams.get('campaignChannel') || '';
             const rowProduct = url.searchParams.get('rowProduct') || '';
             const rowSource = url.searchParams.get('rowSource') || '';
             const rowAssignee = url.searchParams.get('rowAssignee') || '';
@@ -749,8 +750,12 @@ export default async function handler(req: any, res: any) {
             if (bucket === 'campaigns') {
               const filteredCampaigns = (campaignsRaw as any[]).filter(c => {
                 if (search) {
-                  const hay = [c.name, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
+                  const hay = [c.name, c.channel, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
                   if (!hay.includes(search)) return false;
+                }
+                if (campaignChannel) {
+                  const ch = String(c.channel || '').trim() || 'Uncategorized';
+                  if (ch.toLowerCase() !== campaignChannel.toLowerCase()) return false;
                 }
                 if (campaignRecipient) {
                   const recs = Array.isArray(c.sentTo) ? c.sentTo : [];
@@ -775,7 +780,7 @@ export default async function handler(req: any, res: any) {
                 return {
                   id: c.id,
                   feature: c.name,
-                  source: `Campaign (${doneCount}/${recs.length} done)`,
+                  source: c.channel ? `Campaign · ${c.channel} (${doneCount}/${recs.length} done)` : `Campaign (${doneCount}/${recs.length} done)`,
                   product: recs.join(', ') || 'No recipients',
                   status: c.viewsCount ? `${c.viewsCount} views` : '0 views',
                   clickupStatus: c.sentDate ? `Sent ${toIsoStringDate(c.sentDate)}` : 'Not sent',
@@ -1108,14 +1113,16 @@ export default async function handler(req: any, res: any) {
           let totalRecipientsDone = 0;
           let totalRecipientsTotal = 0;
           const byRecipientMap = new Map<string, { campaigns: number; done: number; left: number; views: number }>();
+          const byChannelMap = new Map<string, { campaigns: number; done: number; left: number; views: number }>();
 
           (campaignsRaw as any[]).forEach(c => {
             if (search) {
-              const hay = [c.name, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
+              const hay = [c.name, c.channel, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
               if (!hay.includes(search)) return;
             }
             totalCampaigns++;
-            totalCampaignViews += Number(c.viewsCount) || 0;
+            const cViews = Number(c.viewsCount) || 0;
+            totalCampaignViews += cViews;
             const sentIso = toIsoStringDate(c.sentDate);
             if (sentIso) {
               const sDate = parseDate(sentIso);
@@ -1130,6 +1137,8 @@ export default async function handler(req: any, res: any) {
             const prog: any[] = Array.isArray(c.recipientProgress) ? c.recipientProgress : [];
             const progMap = new Map<string, any>();
             prog.forEach(p => { if (p?.recipient) progMap.set(String(p.recipient).toLowerCase(), p); });
+            let campaignDone = 0;
+            let campaignLeft = 0;
             recs.forEach(r => {
               const key = r.trim();
               if (!key) return;
@@ -1139,13 +1148,22 @@ export default async function handler(req: any, res: any) {
               if (p?.done) {
                 entry.done++;
                 totalRecipientsDone++;
+                campaignDone++;
               } else {
                 entry.left++;
+                campaignLeft++;
               }
               totalRecipientsTotal++;
               if (p?.viewsCount) entry.views += Number(p.viewsCount) || 0;
               byRecipientMap.set(key, entry);
             });
+            const chKey = String(c.channel || '').trim() || 'Uncategorized';
+            const chEntry = byChannelMap.get(chKey) || { campaigns: 0, done: 0, left: 0, views: 0 };
+            chEntry.campaigns++;
+            chEntry.done += campaignDone;
+            chEntry.left += campaignLeft;
+            chEntry.views += cViews;
+            byChannelMap.set(chKey, chEntry);
           });
 
           const campaignAnalytics = {
@@ -1155,6 +1173,9 @@ export default async function handler(req: any, res: any) {
             totalViews: totalCampaignViews,
             totalRecipientsDone,
             totalRecipientsTotal,
+            byChannel: Array.from(byChannelMap.entries())
+              .map(([channel, val]) => ({ channel, ...val }))
+              .sort((a, b) => b.campaigns - a.campaigns || a.channel.localeCompare(b.channel)),
             byRecipient: Array.from(byRecipientMap.entries())
               .map(([recipient, val]) => ({ recipient, ...val }))
               .sort((a, b) => b.campaigns - a.campaigns || a.recipient.localeCompare(b.recipient))
