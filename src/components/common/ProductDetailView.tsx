@@ -68,7 +68,7 @@ export interface ProductDetailViewProps {
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBack, onUpdate }) => {
-  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm, workingDays, holidays, workingHoursPerDay } = useDashboard();
+  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm, workingDays, holidays, workingHoursPerDay, teamClickupMembers } = useDashboard();
   const isDailyNeed = activeTab === 'issues' || dailyIssues.some(d => d.id === item.id);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -103,9 +103,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
       document.removeEventListener('keydown', handleKey);
     };
   }, [openMilestonePocKey]);
-  const [clickupMembers, setClickupMembers] = useState<string[]>(() => {
+  const [clickupMembers, setClickupMembers] = useState<Array<{ name: string; email: string }>>(() => {
     try {
-      const cached = sessionStorage.getItem('clickup-members-cache');
+      const cached = sessionStorage.getItem('clickup-members-v2-cache');
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) return parsed;
@@ -126,19 +126,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
         if (!res.ok) return;
         const json = await res.json();
         if (!cancelled && json.success && Array.isArray(json.teams)) {
-          const names = new Set<string>();
+          const map = new Map<string, { name: string; email: string }>();
           json.teams.forEach((team: any) => {
             if (Array.isArray(team.members)) {
               team.members.forEach((m: any) => {
                 const name = String(m?.user?.username || m?.user?.email || '').trim();
-                if (name) names.add(name);
+                const email = String(m?.user?.email || '').trim();
+                if (name && !map.has(name.toLowerCase())) {
+                  map.set(name.toLowerCase(), { name, email });
+                }
               });
             }
           });
-          const sorted = Array.from(names).sort((a, b) => a.localeCompare(b));
+          const sorted = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
           setClickupMembers(sorted);
           try {
-            sessionStorage.setItem('clickup-members-cache', JSON.stringify(sorted));
+            sessionStorage.setItem('clickup-members-v2-cache', JSON.stringify(sorted));
           } catch {}
         }
       } catch {
@@ -1321,9 +1324,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                           const rawPoc = String((step as any).pocVal || '');
                           const selectedPocs = rawPoc.split(',').map(s => s.trim()).filter(Boolean);
                           const isOpen = openMilestonePocKey === pocField;
-                          const allOptions = Array.from(new Set([...clickupMembers, ...selectedPocs])).sort((a, b) => a.localeCompare(b));
+                          const allowedSet = new Set(teamClickupMembers.map(m => m.toLowerCase()));
+                          const visibleMembers = teamClickupMembers.length > 0
+                            ? clickupMembers.filter(m => allowedSet.has(m.name.toLowerCase()))
+                            : clickupMembers;
+                          const optionsMap = new Map<string, { name: string; email: string }>();
+                          visibleMembers.forEach(m => optionsMap.set(m.name.toLowerCase(), m));
+                          selectedPocs.forEach(p => {
+                            if (!optionsMap.has(p.toLowerCase())) {
+                              const found = clickupMembers.find(m => m.name.toLowerCase() === p.toLowerCase());
+                              optionsMap.set(p.toLowerCase(), found || { name: p, email: '' });
+                            }
+                          });
+                          const allOptions = Array.from(optionsMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+                          const q = milestonePocSearch.trim().toLowerCase();
                           const filteredOptions = allOptions.filter(m =>
-                            !milestonePocSearch.trim() || m.toLowerCase().includes(milestonePocSearch.trim().toLowerCase())
+                            !q || m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q)
                           );
                           const labelText = selectedPocs.length === 0
                             ? 'POC'
@@ -1480,8 +1496,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                       </div>
                                     ) : (
                                       filteredOptions.map(m => {
-                                        const checked = selectedPocs.some(s => s.toLowerCase() === m.toLowerCase());
-                                        const initials = m
+                                        const checked = selectedPocs.some(s => s.toLowerCase() === m.name.toLowerCase());
+                                        const initials = m.name
                                           .split(/\s+/)
                                           .filter(Boolean)
                                           .slice(0, 2)
@@ -1489,9 +1505,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                           .join('');
                                         return (
                                           <button
-                                            key={m}
+                                            key={m.name}
                                             type="button"
-                                            onClick={() => togglePoc(m)}
+                                            onClick={() => togglePoc(m.name)}
                                             style={{
                                               width: '100%',
                                               display: 'flex',
@@ -1532,8 +1548,15 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                             >
                                               {initials || '?'}
                                             </span>
-                                            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                              {m}
+                                            <span style={{ flex: 1, minWidth: 0 }}>
+                                              <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                {m.name}
+                                              </span>
+                                              {m.email && (
+                                                <span style={{ display: 'block', fontSize: '0.64rem', fontWeight: 400, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                  {m.email}
+                                                </span>
+                                              )}
                                             </span>
                                             {checked && <Check size={13} style={{ flexShrink: 0, color: 'var(--primary)' }} />}
                                           </button>

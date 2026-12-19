@@ -668,6 +668,8 @@ export default async function handler(req: any, res: any) {
 
           // Apply top-bar filters
           const datePreset = url.searchParams.get('datePreset') || 'all';
+          const customStartDate = url.searchParams.get('startDate') || '';
+          const customEndDate = url.searchParams.get('endDate') || '';
           const productFilter = url.searchParams.get('product') || 'All';
           const sourceFilter = url.searchParams.get('source') || 'All';
           const superPriorityOnly = url.searchParams.get('superPriority') === 'true';
@@ -675,6 +677,7 @@ export default async function handler(req: any, res: any) {
 
           const now = new Date();
           let dateCutoffIso = '';
+          let dateEndIso = '';
           if (datePreset === '7d') {
             const d = new Date(now);
             d.setDate(d.getDate() - 7);
@@ -689,6 +692,9 @@ export default async function handler(req: any, res: any) {
             dateCutoffIso = toIsoYMD(d);
           } else if (datePreset === 'this-month') {
             dateCutoffIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+          } else if (datePreset === 'custom') {
+            dateCutoffIso = toIsoStringDate(customStartDate);
+            dateEndIso = toIsoStringDate(customEndDate);
           }
 
           const todayIso = toIsoYMD(now);
@@ -720,14 +726,30 @@ export default async function handler(req: any, res: any) {
             if (search && !item.title.toLowerCase().includes(search) && !item.poc.toLowerCase().includes(search) && !item.clickupAssignee.toLowerCase().includes(search)) {
               return false;
             }
-            if (dateCutoffIso) {
+            if (dateCutoffIso || dateEndIso) {
               const createdIso = toIsoStringDate(item.createdAt);
               const releaseIso = toIsoStringDate(item.finalRelease);
               const relevantIso = releaseIso || createdIso;
-              if (!relevantIso || relevantIso < dateCutoffIso) return false;
+              if (!relevantIso) return false;
+              if (dateCutoffIso && relevantIso < dateCutoffIso) return false;
+              if (dateEndIso && relevantIso > dateEndIso) return false;
             }
             return true;
           });
+
+          const campaignMatchesFilters = (c: any): boolean => {
+            if (search) {
+              const hay = [c.name, c.channel, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
+              if (!hay.includes(search)) return false;
+            }
+            if (dateCutoffIso || dateEndIso) {
+              const sentIso = toIsoStringDate(c.sentDate);
+              if (!sentIso) return false;
+              if (dateCutoffIso && sentIso < dateCutoffIso) return false;
+              if (dateEndIso && sentIso > dateEndIso) return false;
+            }
+            return true;
+          };
 
           if (action === 'analytics-list') {
             const bucket = url.searchParams.get('bucket') || 'all';
@@ -749,10 +771,7 @@ export default async function handler(req: any, res: any) {
 
             if (bucket === 'campaigns') {
               const filteredCampaigns = (campaignsRaw as any[]).filter(c => {
-                if (search) {
-                  const hay = [c.name, c.channel, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
-                  if (!hay.includes(search)) return false;
-                }
+                if (!campaignMatchesFilters(c)) return false;
                 if (campaignChannel) {
                   const ch = String(c.channel || '').trim() || 'Uncategorized';
                   if (ch.toLowerCase() !== campaignChannel.toLowerCase()) return false;
@@ -926,6 +945,132 @@ export default async function handler(req: any, res: any) {
           const bySource = new Map<string, { total: number; active: number; released: number; overdue: number }>();
           const byAssignee = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
           const byMilestonePoc = new Map<string, { assigned: number; completed: number; overdue: number; daysSum: number; hoursSum: number; cycleCount: number }>();
+          const prevMonthByMilestonePoc = new Map<string, { assigned: number; completed: number; overdue: number; daysSum: number; hoursSum: number; cycleCount: number }>();
+
+          const prevMonthStartIso = toIsoYMD(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+          const prevMonthEndIso = toIsoYMD(new Date(now.getFullYear(), now.getMonth(), 0));
+
+          const accumulateMilestonePoc = (
+            item: any,
+            targetMap: Map<string, { assigned: number; completed: number; overdue: number; daysSum: number; hoursSum: number; cycleCount: number }>
+          ) => {
+            const stagePocs: Array<{ poc: string; done: boolean; date: string; d1: string; d2: string }> = [
+              { poc: item.productDeadlinePoc, done: item.productDeadlineCompleted, date: item.productDeadline, d1: item.createdAt, d2: item.productDeadline },
+              { poc: item.uiuxPoc, done: item.uiuxCompleted, date: item.uiux, d1: item.productDeadline || item.createdAt, d2: item.uiux },
+              { poc: item.reviewPoc, done: item.reviewCompleted, date: item.review, d1: item.uiux || item.productDeadline || item.createdAt, d2: item.review },
+              { poc: item.deadlinePoc, done: item.deadlineCompleted, date: item.deadline, d1: item.review || item.uiux || item.productDeadline || item.createdAt, d2: item.deadline },
+              { poc: item.finalReleasePoc, done: item.finalReleaseCompleted, date: item.finalRelease, d1: item.deadline || item.review || item.uiux || item.productDeadline || item.createdAt, d2: item.finalRelease }
+            ];
+            stagePocs.forEach(st => {
+              const pocNames = String(st.poc || '').split(',').map(s => s.trim()).filter(Boolean);
+              pocNames.forEach(pocName => {
+                const entry = targetMap.get(pocName) || { assigned: 0, completed: 0, overdue: 0, daysSum: 0, hoursSum: 0, cycleCount: 0 };
+                entry.assigned++;
+                if (st.done) {
+                  entry.completed++;
+                } else {
+                  const iso = toIsoStringDate(st.date);
+                  if (iso && iso < todayIso) entry.overdue++;
+                }
+                if (st.d1 && st.d2) {
+                  const d = getWorkingDaysDiffServer(st.d1, st.d2);
+                  if (d !== null && d >= 0) {
+                    entry.daysSum += d;
+                    entry.hoursSum += Math.round(d * workingHoursPerDayVal * 10) / 10;
+                    entry.cycleCount++;
+                  }
+                }
+                targetMap.set(pocName, entry);
+              });
+            });
+          };
+
+          let kpiCompareStartIso = prevMonthStartIso;
+          let kpiCompareEndIso = prevMonthEndIso;
+          let showCountDeltas = false;
+          let compareLabel = 'Compared to last month';
+
+          if (datePreset === '7d' || datePreset === '30d' || datePreset === '90d') {
+            const days = datePreset === '7d' ? 7 : datePreset === '30d' ? 30 : 90;
+            const prevEnd = new Date(now);
+            prevEnd.setDate(prevEnd.getDate() - days - 1);
+            const prevStart = new Date(prevEnd);
+            prevStart.setDate(prevStart.getDate() - days + 1);
+            kpiCompareStartIso = toIsoYMD(prevStart);
+            kpiCompareEndIso = toIsoYMD(prevEnd);
+            showCountDeltas = true;
+            compareLabel = `Compared to prior ${days} days`;
+          } else if (datePreset === 'this-month') {
+            const prevMonthLastDay = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
+            const matchedDay = Math.min(now.getDate(), prevMonthLastDay);
+            kpiCompareStartIso = prevMonthStartIso;
+            kpiCompareEndIso = toIsoYMD(new Date(now.getFullYear(), now.getMonth() - 1, matchedDay));
+            showCountDeltas = true;
+            compareLabel = `Compared to same period last month (${kpiCompareStartIso} to ${kpiCompareEndIso})`;
+          } else if (datePreset === 'custom' && dateCutoffIso) {
+            const startD = parseDate(dateCutoffIso);
+            const endD = (dateEndIso ? parseDate(dateEndIso) : null) || new Date(now);
+            if (startD && endD && endD >= startD) {
+              const spanDays = Math.max(1, Math.floor((endD.getTime() - startD.getTime()) / 86_400_000) + 1);
+              const prevEnd = new Date(startD);
+              prevEnd.setDate(prevEnd.getDate() - 1);
+              const prevStart = new Date(prevEnd);
+              prevStart.setDate(prevStart.getDate() - spanDays + 1);
+              kpiCompareStartIso = toIsoYMD(prevStart);
+              kpiCompareEndIso = toIsoYMD(prevEnd);
+              showCountDeltas = true;
+              compareLabel = `Compared to prior ${spanDays} day${spanDays === 1 ? '' : 's'} (${kpiCompareStartIso} to ${kpiCompareEndIso})`;
+            }
+          }
+
+          let prevTotal = 0;
+          let prevReleased = 0;
+          let prevBlockers = 0;
+          let prevOverdue = 0;
+          let prevOnTimeEligible = 0;
+          let prevOnTimeCount = 0;
+          let prevCycleHoursSum = 0;
+          let prevCycleCount = 0;
+
+          allItems.forEach(item => {
+            if (productFilter !== 'All' && (item.product || 'No Product Group') !== productFilter) return;
+            if (sourceFilter !== 'All' && item.source !== sourceFilter) return;
+            if (superPriorityOnly && !item.raisedByTarunSir) return;
+            if (search && !item.title.toLowerCase().includes(search) && !item.poc.toLowerCase().includes(search) && !item.clickupAssignee.toLowerCase().includes(search)) {
+              return;
+            }
+            const createdIso = toIsoStringDate(item.createdAt);
+            const releaseIso = toIsoStringDate(item.finalRelease);
+            const relevantIso = releaseIso || createdIso;
+            if (relevantIso && relevantIso >= prevMonthStartIso && relevantIso <= prevMonthEndIso) {
+              accumulateMilestonePoc(item, prevMonthByMilestonePoc);
+            }
+            if (relevantIso && relevantIso >= kpiCompareStartIso && relevantIso <= kpiCompareEndIso) {
+              prevTotal++;
+              const isRel = isReleased(item);
+              if (isRel) prevReleased++;
+              else {
+                if (item.hasBlocker) prevBlockers++;
+                if (isOverdue(item)) prevOverdue++;
+              }
+              if (isRel && item.committedDate && item.finalRelease) {
+                const cIso = toIsoStringDate(item.committedDate);
+                const rIso = toIsoStringDate(item.finalRelease);
+                if (cIso && rIso) {
+                  prevOnTimeEligible++;
+                  if (rIso <= cIso) prevOnTimeCount++;
+                }
+              }
+              const endDate = item.finalRelease || item.committedDate;
+              if (item.createdAt && endDate) {
+                const d = getWorkingDaysDiffServer(item.createdAt, endDate);
+                if (d !== null && d >= 0) {
+                  prevCycleHoursSum += Math.round(d * workingHoursPerDayVal * 10) / 10;
+                  prevCycleCount++;
+                }
+              }
+            }
+          });
           const byClickupStatus = new Map<string, number>();
           const agingCounts = { '0-7d': 0, '8-14d': 0, '15-30d': 0, '30d+': 0 };
 
@@ -1023,35 +1168,7 @@ export default async function handler(req: any, res: any) {
               }
             });
 
-            const stagePocs: Array<{ poc: string; done: boolean; date: string; d1: string; d2: string }> = [
-              { poc: item.productDeadlinePoc, done: item.productDeadlineCompleted, date: item.productDeadline, d1: item.createdAt, d2: item.productDeadline },
-              { poc: item.uiuxPoc, done: item.uiuxCompleted, date: item.uiux, d1: item.productDeadline || item.createdAt, d2: item.uiux },
-              { poc: item.reviewPoc, done: item.reviewCompleted, date: item.review, d1: item.uiux || item.productDeadline || item.createdAt, d2: item.review },
-              { poc: item.deadlinePoc, done: item.deadlineCompleted, date: item.deadline, d1: item.review || item.uiux || item.productDeadline || item.createdAt, d2: item.deadline },
-              { poc: item.finalReleasePoc, done: item.finalReleaseCompleted, date: item.finalRelease, d1: item.deadline || item.review || item.uiux || item.productDeadline || item.createdAt, d2: item.finalRelease }
-            ];
-            stagePocs.forEach(st => {
-              const pocNames = String(st.poc || '').split(',').map(s => s.trim()).filter(Boolean);
-              pocNames.forEach(pocName => {
-                const entry = byMilestonePoc.get(pocName) || { assigned: 0, completed: 0, overdue: 0, daysSum: 0, hoursSum: 0, cycleCount: 0 };
-                entry.assigned++;
-                if (st.done) {
-                  entry.completed++;
-                } else {
-                  const iso = toIsoStringDate(st.date);
-                  if (iso && iso < todayIso) entry.overdue++;
-                }
-                if (st.d1 && st.d2) {
-                  const d = getWorkingDaysDiffServer(st.d1, st.d2);
-                  if (d !== null && d >= 0) {
-                    entry.daysSum += d;
-                    entry.hoursSum += Math.round(d * workingHoursPerDayVal * 10) / 10;
-                    entry.cycleCount++;
-                  }
-                }
-                byMilestonePoc.set(pocName, entry);
-              });
-            });
+            accumulateMilestonePoc(item, byMilestonePoc);
 
             if (!isRel) {
               const cuKey = (item.clickupStatus || '').trim().toUpperCase() || 'NO CLICKUP STATUS';
@@ -1069,16 +1186,30 @@ export default async function handler(req: any, res: any) {
           });
 
           const weeklyTrend: Array<{ label: string; startIso: string; endIso: string; created: number; released: number }> = [];
-          const dow = now.getDay();
+          const trendAnchor = (dateEndIso ? parseDate(dateEndIso) : null) || new Date(now);
+          const dow = trendAnchor.getDay();
           const diffToMon = dow === 0 ? -6 : 1 - dow;
-          const thisMon = new Date(now);
-          thisMon.setDate(now.getDate() + diffToMon);
-          thisMon.setHours(0, 0, 0, 0);
+          const anchorMon = new Date(trendAnchor);
+          anchorMon.setDate(trendAnchor.getDate() + diffToMon);
+          anchorMon.setHours(0, 0, 0, 0);
           const shortMos = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-          for (let i = 7; i >= 0; i--) {
-            const start = new Date(thisMon);
-            start.setDate(thisMon.getDate() - i * 7);
+          let weekCount = 8;
+          if (dateCutoffIso) {
+            const cutoffDate = parseDate(dateCutoffIso);
+            if (cutoffDate) {
+              const cutoffDow = cutoffDate.getDay();
+              const cutoffMon = new Date(cutoffDate);
+              cutoffMon.setDate(cutoffDate.getDate() + (cutoffDow === 0 ? -6 : 1 - cutoffDow));
+              cutoffMon.setHours(0, 0, 0, 0);
+              const diffWeeks = Math.floor((anchorMon.getTime() - cutoffMon.getTime()) / (7 * 86_400_000)) + 1;
+              weekCount = Math.max(1, Math.min(12, diffWeeks));
+            }
+          }
+
+          for (let i = weekCount - 1; i >= 0; i--) {
+            const start = new Date(anchorMon);
+            start.setDate(anchorMon.getDate() - i * 7);
             const end = new Date(start);
             end.setDate(start.getDate() + 6);
             weeklyTrend.push({
@@ -1116,10 +1247,7 @@ export default async function handler(req: any, res: any) {
           const byChannelMap = new Map<string, { campaigns: number; done: number; left: number; views: number }>();
 
           (campaignsRaw as any[]).forEach(c => {
-            if (search) {
-              const hay = [c.name, c.channel, c.ownerName, ...(c.sentTo || [])].join(' ').toLowerCase();
-              if (!hay.includes(search)) return;
-            }
+            if (!campaignMatchesFilters(c)) return;
             totalCampaigns++;
             const cViews = Number(c.viewsCount) || 0;
             totalCampaignViews += cViews;
@@ -1181,6 +1309,24 @@ export default async function handler(req: any, res: any) {
               .sort((a, b) => b.campaigns - a.campaigns || a.recipient.localeCompare(b.recipient))
           };
 
+          const currentReleaseRate = total > 0 ? Math.round((released / total) * 100) : 0;
+          const currentOnTimeRate = onTimeEligible > 0 ? Math.round((onTimeCount / onTimeEligible) * 100) : null;
+          const currentAvgCycleHours = cycleCount > 0 ? Math.round((cycleHoursSum / cycleCount) * 10) / 10 : null;
+
+          const prevReleaseRate = prevTotal > 0 ? Math.round((prevReleased / prevTotal) * 100) : 0;
+          const prevOnTimeRate = prevOnTimeEligible > 0 ? Math.round((prevOnTimeCount / prevOnTimeEligible) * 100) : null;
+          const prevAvgCycleHours = prevCycleCount > 0 ? Math.round((prevCycleHoursSum / prevCycleCount) * 10) / 10 : null;
+
+          const kpiDeltas = prevTotal > 0 ? {
+            total: showCountDeltas ? total - prevTotal : null,
+            releaseRate: currentReleaseRate - prevReleaseRate,
+            onTimeRate: currentOnTimeRate !== null && prevOnTimeRate !== null ? currentOnTimeRate - prevOnTimeRate : null,
+            avgCycleHours: currentAvgCycleHours !== null && prevAvgCycleHours !== null ? Math.round((currentAvgCycleHours - prevAvgCycleHours) * 10) / 10 : null,
+            overdue: showCountDeltas ? overdue - prevOverdue : null,
+            blockers: showCountDeltas ? blockers - prevBlockers : null,
+            compareLabel
+          } : null;
+
           return res.status(200).json({
             success: true,
             sourcesList,
@@ -1190,12 +1336,13 @@ export default async function handler(req: any, res: any) {
               active,
               blockers,
               overdue,
-              releaseRate: total > 0 ? Math.round((released / total) * 100) : 0,
-              onTimeRate: onTimeEligible > 0 ? Math.round((onTimeCount / onTimeEligible) * 100) : null,
+              releaseRate: currentReleaseRate,
+              onTimeRate: currentOnTimeRate,
               onTimeEligible,
               avgCycleDays: cycleCount > 0 ? Math.round((cycleDaysSum / cycleCount) * 10) / 10 : null,
-              avgCycleHours: cycleCount > 0 ? Math.round((cycleHoursSum / cycleCount) * 10) / 10 : null,
+              avgCycleHours: currentAvgCycleHours,
               cycleCount,
+              kpiDeltas,
               stageRows: stageStats.map(s => ({
                 index: s.index,
                 label: s.label,
@@ -1219,15 +1366,27 @@ export default async function handler(req: any, res: any) {
               agingRows,
               campaignAnalytics,
               milestonePocRows: Array.from(byMilestonePoc.entries())
-                .map(([poc, val]) => ({
-                  poc,
-                  assigned: val.assigned,
-                  completed: val.completed,
-                  overdue: val.overdue,
-                  completionRate: val.assigned > 0 ? Math.round((val.completed / val.assigned) * 100) : 0,
-                  avgDays: val.cycleCount > 0 ? Math.round((val.daysSum / val.cycleCount) * 10) / 10 : null,
-                  avgHours: val.cycleCount > 0 ? Math.round((val.hoursSum / val.cycleCount) * 10) / 10 : null
-                }))
+                .map(([poc, val]) => {
+                  const avgHours = val.cycleCount > 0 ? Math.round((val.hoursSum / val.cycleCount) * 10) / 10 : null;
+                  const prevVal = prevMonthByMilestonePoc.get(poc);
+                  const prevMonthAvgHours = prevVal && prevVal.cycleCount > 0
+                    ? Math.round((prevVal.hoursSum / prevVal.cycleCount) * 10) / 10
+                    : null;
+                  const avgHoursDelta = avgHours !== null && prevMonthAvgHours !== null
+                    ? Math.round((avgHours - prevMonthAvgHours) * 10) / 10
+                    : null;
+                  return {
+                    poc,
+                    assigned: val.assigned,
+                    completed: val.completed,
+                    overdue: val.overdue,
+                    completionRate: val.assigned > 0 ? Math.round((val.completed / val.assigned) * 100) : 0,
+                    avgDays: val.cycleCount > 0 ? Math.round((val.daysSum / val.cycleCount) * 10) / 10 : null,
+                    avgHours,
+                    prevMonthAvgHours,
+                    avgHoursDelta
+                  };
+                })
                 .sort((a, b) => b.assigned - a.assigned || a.poc.localeCompare(b.poc))
             }
           });

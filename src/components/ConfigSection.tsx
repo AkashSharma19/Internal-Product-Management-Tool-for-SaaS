@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useDashboard } from '../context/DashboardContext';
 import type { ConfigSpeaker, ConfigProductGroup, ConfigStatus, ConfigCategory, ConfigProgram, ConfigCohort, FeedbackFormField, FeedbackFormConfig } from '../types';
 import { APP_TAB_GROUPS, ALL_APP_TAB_IDS } from '../constants/tabs';
-import { Plus, Trash2, Check, X, Pencil, Users, Layers, Tag, Key, Eye, EyeOff, RefreshCw, AlertCircle, ClipboardList, ChevronUp, ChevronDown, Shield, Calendar, Copy, Link, Zap, Mail, Sparkles, Lock, GripVertical, CheckCircle, Info } from 'lucide-react';
+import { Plus, Trash2, Check, X, Pencil, Users, Layers, Tag, Key, Eye, EyeOff, RefreshCw, AlertCircle, ClipboardList, ChevronUp, ChevronDown, Shield, Calendar, Copy, Link, Zap, Mail, Sparkles, Lock, GripVertical, CheckCircle, Info, Search } from 'lucide-react';
 
 // ─── Colour palette ────────────────────────────────────────────────────────────
 const PALETTE = [
@@ -2370,10 +2370,55 @@ const ProgramsSection: React.FC = () => {
 // CLICKUP INTEGRATION SECTION
 // ═══════════════════════════════════════════════════════════════════════════════
 const ClickupSettingsSection: React.FC = () => {
-  const { clickupApiKey, setClickupApiKey, syncClickupTask, registerClickupWebhook, checkClickupWebhookStatus, refreshAllClickupStatuses, canUserEdit } = useDashboard();
+  const { clickupApiKey, setClickupApiKey, syncClickupTask, registerClickupWebhook, checkClickupWebhookStatus, refreshAllClickupStatuses, canUserEdit, teamClickupMembers, updateTeamClickupMembers } = useDashboard();
   const [apiKeyInput, setApiKeyInput] = useState(clickupApiKey);
   const [showKey, setShowKey] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+
+  // Team ClickUp Members allowlist state
+  const [allClickupUsers, setAllClickupUsers] = useState<Array<{ name: string; email: string }>>([]);
+  const [loadingCuUsers, setLoadingCuUsers] = useState(false);
+  const [cuUserSearch, setCuUserSearch] = useState('');
+
+  useEffect(() => {
+    if (!clickupApiKey) {
+      setAllClickupUsers([]);
+      return;
+    }
+    let cancelled = false;
+    const loadMembers = async () => {
+      setLoadingCuUsers(true);
+      try {
+        const savedUserId = localStorage.getItem('logged-in-user-id') || '';
+        const res = await fetch('/api/data?action=clickup-teams', {
+          headers: savedUserId ? { 'x-user-id': savedUserId } : {}
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json.success && Array.isArray(json.teams)) {
+          const map = new Map<string, { name: string; email: string }>();
+          json.teams.forEach((team: any) => {
+            if (Array.isArray(team.members)) {
+              team.members.forEach((m: any) => {
+                const name = String(m?.user?.username || m?.user?.email || '').trim();
+                const email = String(m?.user?.email || '').trim();
+                if (name && !map.has(name.toLowerCase())) {
+                  map.set(name.toLowerCase(), { name, email });
+                }
+              });
+            }
+          });
+          setAllClickupUsers(Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name)));
+        }
+      } catch {
+        // ignore fetch errors
+      } finally {
+        if (!cancelled) setLoadingCuUsers(false);
+      }
+    };
+    loadMembers();
+    return () => { cancelled = true; };
+  }, [clickupApiKey]);
 
   // Bulk status fetch states
   const [isBulkSyncing, setIsBulkSyncing] = useState(false);
@@ -2776,6 +2821,132 @@ const ClickupSettingsSection: React.FC = () => {
                 {webhookResult.message}
               </div>
             </div>
+          )}
+        </div>
+
+        {/* Team ClickUp Members Allowlist */}
+        <div
+          style={{
+            marginTop: '1.5rem',
+            padding: '1.25rem',
+            borderRadius: '10px',
+            border: '1px solid var(--border)',
+            background: 'var(--background-alt)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
+            <div>
+              <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Users size={16} style={{ color: 'var(--primary)' }} />
+                Team ClickUp Members ({teamClickupMembers.length > 0 ? `${teamClickupMembers.length} selected` : 'All'})
+              </h4>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                Select only your team&apos;s ClickUp users to show in Milestone POC dropdowns. If none are selected, all workspace members are shown.
+              </p>
+            </div>
+            {canUserEdit && allClickupUsers.length > 0 && (
+              <div style={{ display: 'flex', gap: '0.4rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => updateTeamClickupMembers(allClickupUsers.map(u => u.name))}
+                >
+                  Select All
+                </button>
+                {teamClickupMembers.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => updateTeamClickupMembers([])}
+                  >
+                    Clear Filter
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {!clickupApiKey ? (
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.5rem 0' }}>
+              Save your ClickUp API Key above to load workspace members.
+            </div>
+          ) : loadingCuUsers ? (
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.5rem 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
+              Loading ClickUp workspace members...
+            </div>
+          ) : (
+            <>
+              <div style={{ position: 'relative', marginBottom: '0.65rem' }}>
+                <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                <input
+                  type="text"
+                  className="config-input"
+                  value={cuUserSearch}
+                  onChange={(e) => setCuUserSearch(e.target.value)}
+                  placeholder="Search by name or email..."
+                  style={{ paddingLeft: '32px', width: '100%' }}
+                />
+              </div>
+              <div style={{
+                maxHeight: '260px',
+                overflowY: 'auto',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+                gap: '0.45rem',
+                padding: '2px'
+              }}>
+                {allClickupUsers
+                  .filter(u => {
+                    const q = cuUserSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+                  })
+                  .map(u => {
+                    const isSelected = teamClickupMembers.some(m => m.toLowerCase() === u.name.toLowerCase());
+                    return (
+                      <label
+                        key={u.name}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.55rem',
+                          padding: '0.45rem 0.65rem',
+                          borderRadius: '8px',
+                          border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
+                          backgroundColor: isSelected ? 'rgba(123, 97, 255, 0.08)' : 'var(--background)',
+                          cursor: canUserEdit ? 'pointer' : 'default',
+                          fontSize: '0.78rem'
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={!canUserEdit}
+                          onChange={() => {
+                            if (!canUserEdit) return;
+                            const next = isSelected
+                              ? teamClickupMembers.filter(m => m.toLowerCase() !== u.name.toLowerCase())
+                              : [...teamClickupMembers, u.name];
+                            updateTeamClickupMembers(next);
+                          }}
+                          style={{ accentColor: 'var(--primary)', cursor: canUserEdit ? 'pointer' : 'default' }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {u.name}
+                          </div>
+                          {u.email && (
+                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {u.email}
+                            </div>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })}
+              </div>
+            </>
           )}
         </div>
 
@@ -5312,6 +5483,132 @@ const CalendarConfigSection: React.FC = () => {
               <span>ClickUp tasks and draft content links are accessible if task URLs exist. Ensure only appropriate tasks are published.</span>
             </div>
           </div>
+        </div>
+
+        {/* Team ClickUp Members Allowlist */}
+        <div
+          style={{
+            marginTop: '1.5rem',
+            padding: '1.25rem',
+            borderRadius: '10px',
+            border: '1px solid var(--border)',
+            background: 'var(--background-alt)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
+            <div>
+              <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Users size={16} style={{ color: 'var(--primary)' }} />
+                Team ClickUp Members ({teamClickupMembers.length > 0 ? `${teamClickupMembers.length} selected` : 'All'})
+              </h4>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                Select only your team&apos;s ClickUp users to show in Milestone POC dropdowns. If none are selected, all workspace members are shown.
+              </p>
+            </div>
+            {canUserEdit && allClickupUsers.length > 0 && (
+              <div style={{ display: 'flex', gap: '0.4rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => updateTeamClickupMembers(allClickupUsers.map(u => u.name))}
+                >
+                  Select All
+                </button>
+                {teamClickupMembers.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => updateTeamClickupMembers([])}
+                  >
+                    Clear Filter
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {!clickupApiKey ? (
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.5rem 0' }}>
+              Save your ClickUp API Key above to load workspace members.
+            </div>
+          ) : loadingCuUsers ? (
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.5rem 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
+              Loading ClickUp workspace members...
+            </div>
+          ) : (
+            <>
+              <div style={{ position: 'relative', marginBottom: '0.65rem' }}>
+                <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                <input
+                  type="text"
+                  className="config-input"
+                  value={cuUserSearch}
+                  onChange={(e) => setCuUserSearch(e.target.value)}
+                  placeholder="Search by name or email..."
+                  style={{ paddingLeft: '32px', width: '100%' }}
+                />
+              </div>
+              <div style={{
+                maxHeight: '260px',
+                overflowY: 'auto',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+                gap: '0.45rem',
+                padding: '2px'
+              }}>
+                {allClickupUsers
+                  .filter(u => {
+                    const q = cuUserSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+                  })
+                  .map(u => {
+                    const isSelected = teamClickupMembers.some(m => m.toLowerCase() === u.name.toLowerCase());
+                    return (
+                      <label
+                        key={u.name}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.55rem',
+                          padding: '0.45rem 0.65rem',
+                          borderRadius: '8px',
+                          border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
+                          backgroundColor: isSelected ? 'rgba(123, 97, 255, 0.08)' : 'var(--background)',
+                          cursor: canUserEdit ? 'pointer' : 'default',
+                          fontSize: '0.78rem'
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={!canUserEdit}
+                          onChange={() => {
+                            if (!canUserEdit) return;
+                            const next = isSelected
+                              ? teamClickupMembers.filter(m => m.toLowerCase() !== u.name.toLowerCase())
+                              : [...teamClickupMembers, u.name];
+                            updateTeamClickupMembers(next);
+                          }}
+                          style={{ accentColor: 'var(--primary)', cursor: canUserEdit ? 'pointer' : 'default' }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {u.name}
+                          </div>
+                          {u.email && (
+                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {u.email}
+                            </div>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })}
+              </div>
+            </>
+          )}
         </div>
 
       </div>

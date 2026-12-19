@@ -239,6 +239,8 @@ interface DashboardContextType {
   updateWorkingHoursPerDay: (hrs: number) => void;
   clickupStatusOrder: string[];
   updateClickupStatusOrder: (order: string[]) => void;
+  teamClickupMembers: string[];
+  updateTeamClickupMembers: (members: string[]) => void;
 
   // Email Digest Settings
   digestRecipient: string;
@@ -940,6 +942,21 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch {}
     return [];
   });
+
+  const [teamClickupMembers, setTeamClickupMembers] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('config-team-clickup-members');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    localStorage.setItem('config-team-clickup-members', JSON.stringify(teamClickupMembers));
+  }, [teamClickupMembers]);
 
   useEffect(() => {
     localStorage.setItem('config-clickup-status-order', JSON.stringify(clickupStatusOrder));
@@ -2063,6 +2080,14 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             if (Number.isFinite(parsed) && parsed > 0) setWorkingHoursPerDay(parsed);
           }
 
+          const teamClickupSetting = db.settings.find((s: any) => s.key === 'teamClickupMembers');
+          if (teamClickupSetting) {
+            try {
+              const parsed = JSON.parse(teamClickupSetting.value || '[]');
+              if (Array.isArray(parsed)) setTeamClickupMembers(parsed);
+            } catch {}
+          }
+
           const recipientSetting = db.settings.find((s: any) => s.key === 'digestRecipient');
           if (recipientSetting) setDigestRecipient(recipientSetting.value || '');
 
@@ -2306,6 +2331,16 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     persistChange('update', 'settings', 'clickupStatusOrder', {
       id: 'clickupStatusOrder',
       key: 'clickupStatusOrder',
+      value: JSON.stringify(clean)
+    });
+  };
+
+  const updateTeamClickupMembers = (members: string[]) => {
+    const clean = Array.from(new Set(members.map(s => String(s || '').trim()).filter(Boolean)));
+    setTeamClickupMembers(clean);
+    persistChange('update', 'settings', 'teamClickupMembers', {
+      id: 'teamClickupMembers',
+      key: 'teamClickupMembers',
       value: JSON.stringify(clean)
     });
   };
@@ -3566,6 +3601,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       holidays, updateHolidays,
       workingHoursPerDay, updateWorkingHoursPerDay,
       clickupStatusOrder, updateClickupStatusOrder,
+      teamClickupMembers, updateTeamClickupMembers,
       currentUser, canUserEdit, canUserDelete, loginUser, loginUserByEmail, logoutUser,
       isLoading, syncStatus, lastSyncError,
       confirm,

@@ -29,6 +29,15 @@ interface AnalyticsSummary {
   avgCycleDays: number | null;
   avgCycleHours: number | null;
   cycleCount: number;
+  kpiDeltas?: {
+    total: number | null;
+    releaseRate: number | null;
+    onTimeRate: number | null;
+    avgCycleHours: number | null;
+    overdue: number | null;
+    blockers: number | null;
+    compareLabel?: string;
+  } | null;
   stageRows: Array<{ index: number; label: string; count: number; avgDays: number | null; avgHours: number | null }>;
   productRows: Array<{ name: string; total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>;
   sourceRows: Array<{ name: string; total: number; active: number; released: number; overdue: number }>;
@@ -43,6 +52,8 @@ interface AnalyticsSummary {
     completionRate: number;
     avgDays: number | null;
     avgHours: number | null;
+    prevMonthAvgHours?: number | null;
+    avgHoursDelta?: number | null;
   }>;
   campaignAnalytics?: {
     totalCampaigns: number;
@@ -89,7 +100,7 @@ interface DrilldownTaskItem {
   finalReleaseCompleted: boolean;
 }
 
-type DatePreset = 'all' | '7d' | '30d' | '90d' | 'this-month';
+type DatePreset = 'all' | '7d' | '30d' | '90d' | 'this-month' | 'custom';
 
 export const AnalyticsView: React.FC = () => {
   const { productGroups, workingDays, workingHoursPerDay, setPreviewProductId } = useDashboard();
@@ -98,6 +109,8 @@ export const AnalyticsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [datePreset, setDatePreset] = useState<DatePreset>('all');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
   const [productFilter, setProductFilter] = useState('All');
   const [sourceFilter, setSourceFilter] = useState('All');
   const [superPriorityOnly, setSuperPriorityOnly] = useState(false);
@@ -157,12 +170,16 @@ export const AnalyticsView: React.FC = () => {
   const buildBaseParams = useCallback(() => {
     const params = new URLSearchParams();
     params.set('datePreset', datePreset);
+    if (datePreset === 'custom') {
+      if (customStartDate) params.set('startDate', customStartDate);
+      if (customEndDate) params.set('endDate', customEndDate);
+    }
     params.set('product', productFilter);
     params.set('source', sourceFilter);
     if (superPriorityOnly) params.set('superPriority', 'true');
     if (searchQuery.trim()) params.set('search', searchQuery.trim());
     return params;
-  }, [datePreset, productFilter, sourceFilter, superPriorityOnly, searchQuery]);
+  }, [datePreset, customStartDate, customEndDate, productFilter, sourceFilter, superPriorityOnly, searchQuery]);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
@@ -309,7 +326,73 @@ export const AnalyticsView: React.FC = () => {
             <option value="7d">Last 7 Days</option>
             <option value="30d">Last 30 Days</option>
             <option value="90d">Last 90 Days</option>
+            <option value="custom">Custom Range</option>
           </select>
+          {datePreset === 'custom' && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <input
+                type="date"
+                aria-label="Start date"
+                value={customStartDate}
+                max={customEndDate || undefined}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                style={{
+                  height: '32px',
+                  padding: '0 8px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--border)',
+                  backgroundColor: 'var(--panel-bg)',
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.76rem',
+                  fontFamily: 'inherit',
+                  fontWeight: 600
+                }}
+              />
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.74rem', fontWeight: 600 }}>to</span>
+              <input
+                type="date"
+                aria-label="End date"
+                value={customEndDate}
+                min={customStartDate || undefined}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                style={{
+                  height: '32px',
+                  padding: '0 8px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--border)',
+                  backgroundColor: 'var(--panel-bg)',
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.76rem',
+                  fontFamily: 'inherit',
+                  fontWeight: 600
+                }}
+              />
+              {(customStartDate || customEndDate) && (
+                <button
+                  type="button"
+                  title="Clear date range"
+                  onClick={() => {
+                    setCustomStartDate('');
+                    setCustomEndDate('');
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '28px',
+                    height: '32px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border)',
+                    backgroundColor: 'var(--panel-bg)',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
           <select
             value={productFilter}
             onChange={(e) => setProductFilter(e.target.value)}
@@ -404,7 +487,10 @@ export const AnalyticsView: React.FC = () => {
                 sub: `${summary.active} active · ${summary.released} released`,
                 icon: <BarChart3 size={15} style={{ color: 'var(--primary)' }} />,
                 cfg: { title: 'All Matching Tasks', bucket: 'all' },
-                clickable: summary.total > 0
+                clickable: summary.total > 0,
+                delta: summary.kpiDeltas?.total ?? null,
+                deltaUnit: '',
+                higherIsBetter: true
               },
               {
                 label: 'Released Rate',
@@ -412,7 +498,10 @@ export const AnalyticsView: React.FC = () => {
                 sub: `${summary.released} of ${summary.total} shipped`,
                 icon: <Rocket size={15} style={{ color: '#10b981' }} />,
                 cfg: { title: 'Released Tasks', bucket: 'released' },
-                clickable: summary.released > 0
+                clickable: summary.released > 0,
+                delta: summary.kpiDeltas?.releaseRate ?? null,
+                deltaUnit: '%',
+                higherIsBetter: true
               },
               {
                 label: 'On-Time Delivery',
@@ -420,7 +509,10 @@ export const AnalyticsView: React.FC = () => {
                 sub: summary.onTimeEligible > 0 ? `Based on ${summary.onTimeEligible} committed tasks` : 'No committed dates yet',
                 icon: <CheckCircle2 size={15} style={{ color: '#0ea5e9' }} />,
                 cfg: { title: 'On-Time Released Tasks', bucket: 'on-time' },
-                clickable: summary.onTimeEligible > 0
+                clickable: summary.onTimeEligible > 0,
+                delta: summary.kpiDeltas?.onTimeRate ?? null,
+                deltaUnit: '%',
+                higherIsBetter: true
               },
               {
                 label: 'Avg Cycle Time',
@@ -428,7 +520,10 @@ export const AnalyticsView: React.FC = () => {
                 sub: summary.avgCycleDays !== null ? `${summary.avgCycleDays} working days (${workingHoursPerDay}h/day)` : 'Needs Created & Release dates',
                 icon: <Clock size={15} style={{ color: '#8b5cf6' }} />,
                 cfg: { title: `Cycle Time Tasks (${summary.cycleCount})`, bucket: 'cycle' },
-                clickable: summary.cycleCount > 0
+                clickable: summary.cycleCount > 0,
+                delta: summary.kpiDeltas?.avgCycleHours ?? null,
+                deltaUnit: 'h',
+                higherIsBetter: false
               },
               {
                 label: 'Overdue Milestones',
@@ -436,7 +531,10 @@ export const AnalyticsView: React.FC = () => {
                 sub: 'Active tasks past planned date',
                 icon: <AlertTriangle size={15} style={{ color: '#f59e0b' }} />,
                 cfg: { title: 'Overdue Active Tasks', bucket: 'overdue' },
-                clickable: summary.overdue > 0
+                clickable: summary.overdue > 0,
+                delta: summary.kpiDeltas?.overdue ?? null,
+                deltaUnit: '',
+                higherIsBetter: false
               },
               {
                 label: 'Active Blockers',
@@ -444,9 +542,24 @@ export const AnalyticsView: React.FC = () => {
                 sub: 'Tasks currently flagged blocked',
                 icon: <ShieldAlert size={15} style={{ color: '#ef4444' }} />,
                 cfg: { title: 'Blocked Active Tasks', bucket: 'blockers' },
-                clickable: summary.blockers > 0
+                clickable: summary.blockers > 0,
+                delta: summary.kpiDeltas?.blockers ?? null,
+                deltaUnit: '',
+                higherIsBetter: false
               }
-            ].map((kpi, idx) => (
+            ].map((kpi, idx) => {
+              const delta = kpi.delta;
+              const isGood = delta !== null && (kpi.higherIsBetter ? delta > 0 : delta < 0);
+              const isBad = delta !== null && (kpi.higherIsBetter ? delta < 0 : delta > 0);
+              const deltaColor = isGood ? '#10b981' : isBad ? '#ef4444' : 'var(--text-muted)';
+              const deltaText = delta === null
+                ? null
+                : delta > 0
+                  ? `↑ +${delta}${kpi.deltaUnit}`
+                  : delta < 0
+                    ? `↓ ${Math.abs(delta)}${kpi.deltaUnit}`
+                    : `0${kpi.deltaUnit}`;
+              return (
               <div
                 key={kpi.label}
                 onClick={() => kpi.clickable && openDrilldown(kpi.cfg)}
@@ -467,14 +580,30 @@ export const AnalyticsView: React.FC = () => {
                   </span>
                   {kpi.icon}
                 </div>
-                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.2 }}>
-                  {kpi.value}
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.2 }}>
+                    {kpi.value}
+                  </span>
+                  {deltaText !== null && (
+                    <span
+                      title={summary.kpiDeltas?.compareLabel || 'Compared to last month'}
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        color: deltaColor,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {deltaText}
+                    </span>
+                  )}
                 </div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
                   {kpi.sub}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* 2. Stage Bottlenecks + Weekly Trend */}
@@ -1096,8 +1225,27 @@ export const AnalyticsView: React.FC = () => {
                         <td>{renderClickableNum(r.completed, { title: `${r.poc} — Completed Milestones`, bucket: 'milestone-poc', rowMilestonePoc: r.poc, milestoneFilter: 'completed' }, '#10b981', true)}</td>
                         <td>{renderClickableNum(r.overdue, { title: `${r.poc} — Overdue Milestones`, bucket: 'milestone-poc', rowMilestonePoc: r.poc, milestoneFilter: 'overdue' }, '#ef4444', true)}</td>
                         <td style={{ fontWeight: 600 }}>{r.completionRate}%</td>
-                        <td style={{ color: 'var(--text-secondary)' }}>
-                          {r.avgDays !== null ? `${r.avgDays}d (${r.avgHours}h)` : '—'}
+                        <td style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                          {r.avgDays !== null ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              <span>{`${r.avgDays}d (${r.avgHours}h)`}</span>
+                              {r.avgHoursDelta !== undefined && r.avgHoursDelta !== null && (
+                                <span
+                                  title={`Last month: ${r.prevMonthAvgHours}h`}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '2px',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    color: r.avgHoursDelta < 0 ? '#10b981' : r.avgHoursDelta > 0 ? '#ef4444' : 'var(--text-muted)'
+                                  }}
+                                >
+                                  {r.avgHoursDelta < 0 ? `↓ ${Math.abs(r.avgHoursDelta)}h` : r.avgHoursDelta > 0 ? `↑ +${r.avgHoursDelta}h` : '0h'}
+                                </span>
+                              )}
+                            </span>
+                          ) : '—'}
                         </td>
                       </tr>
                     ))
