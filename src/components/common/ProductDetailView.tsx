@@ -78,6 +78,45 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
   const [activeDiscussionTab, setActiveDiscussionTab] = useState<'local' | 'clickup'>('local');
   const blockerInputRef = useRef<HTMLInputElement>(null);
   const [clickupComments, setClickupComments] = useState<any[]>([]);
+  const [descriptionDraft, setDescriptionDraft] = useState<string>(item.description || '');
+  const [descSaveStatus, setDescSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle');
+  const descSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDescRef = useRef<{ id: string; value: string } | null>(null);
+  const handleFieldUpdateRef = useRef<(field: any, val: any) => void>(() => {});
+
+  useEffect(() => {
+    // Flush any pending description save when switching items
+    if (descSaveTimerRef.current) {
+      clearTimeout(descSaveTimerRef.current);
+      descSaveTimerRef.current = null;
+      if (pendingDescRef.current && pendingDescRef.current.id !== item.id) {
+        handleFieldUpdateRef.current('description', pendingDescRef.current.value);
+      }
+      pendingDescRef.current = null;
+    }
+    setDescriptionDraft(item.description || '');
+    setDescSaveStatus('idle');
+  }, [item.id]);
+
+  useEffect(() => {
+    if (!descSaveTimerRef.current && !pendingDescRef.current) {
+      setDescriptionDraft(item.description || '');
+    }
+  }, [item.description]);
+
+  useEffect(() => {
+    return () => {
+      if (descSaveTimerRef.current) {
+        clearTimeout(descSaveTimerRef.current);
+        descSaveTimerRef.current = null;
+        if (pendingDescRef.current) {
+          handleFieldUpdateRef.current('description', pendingDescRef.current.value);
+          pendingDescRef.current = null;
+        }
+      }
+    };
+  }, []);
+
   const [openMilestonePocKey, setOpenMilestonePocKey] = useState<string | null>(null);
   const [milestonePocSearch, setMilestonePocSearch] = useState('');
   const milestonePocRef = useRef<HTMLDivElement>(null);
@@ -2356,17 +2395,37 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
 
             {/* Description card */}
             <div>
-              <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.05em', borderBottom: '1px solid var(--border)', paddingBottom: '0.25rem', margin: '0 0 0.5rem 0' }}>
-                Description
-              </p>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '0.25rem', margin: '0 0 0.5rem 0' }}>
+                <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.05em', margin: 0 }}>
+                  Description
+                </p>
+                {descSaveStatus === 'pending' && (
+                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>Saving...</span>
+                )}
+                {descSaveStatus === 'saved' && (
+                  <span style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 600 }}>Saved ✓</span>
+                )}
+              </div>
               <RichTextEditor
-                value={item.description || ''}
+                value={descriptionDraft}
                 itemId={item.id}
                 featureName={item.feature || ''}
                 onChange={(newValue) => {
-                  if (newValue !== item.description) {
-                    handleFieldUpdate('description', newValue);
-                  }
+                  setDescriptionDraft(newValue);
+                  handleFieldUpdateRef.current = handleFieldUpdate;
+                  if (newValue === (item.description || '') && !pendingDescRef.current) return;
+                  if (descSaveTimerRef.current) clearTimeout(descSaveTimerRef.current);
+                  pendingDescRef.current = { id: item.id, value: newValue };
+                  setDescSaveStatus('pending');
+                  descSaveTimerRef.current = setTimeout(() => {
+                    descSaveTimerRef.current = null;
+                    const pending = pendingDescRef.current;
+                    pendingDescRef.current = null;
+                    if (pending && pending.value !== (item.description || '')) {
+                      handleFieldUpdate('description', pending.value);
+                    }
+                    setDescSaveStatus('saved');
+                  }, 800);
                 }}
                 placeholder="Enter feature description..."
                 canEdit={canUserEdit}
