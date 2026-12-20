@@ -906,6 +906,7 @@ const DashboardContent: React.FC = () => {
     fetchUnreleasedMeetingCounts
   } = useDashboard();
   const [isCollapsed, setIsCollapsed] = React.useState(true);
+  const [hoveredNavTip, setHoveredNavTip] = React.useState<{ label: string; sub?: string; top: number; left: number } | null>(null);
   const [isRefreshingClickup, setIsRefreshingClickup] = useState(false);
 
   useEffect(() => {
@@ -2063,9 +2064,9 @@ const DashboardContent: React.FC = () => {
   return (
     <div className="app-container">
       {/* Sidebar Navigation */}
-      <aside className={`sidebar ${isCollapsed ? 'collapsed' : ''}`} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <aside className={`sidebar ${isCollapsed ? 'collapsed' : ''}`} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
         {/* Logo Section */}
-        <div className="logo-section" style={{ display: 'flex', width: '100%', justifyContent: isCollapsed ? 'center' : 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem', padding: '0.5rem 0.25rem' }}>
+        <div className="logo-section" style={{ display: 'flex', width: '100%', justifyContent: isCollapsed ? 'center' : 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem', padding: '0.25rem 0.25rem' }}>
           {isCollapsed ? (
             <div 
               onClick={() => setIsCollapsed(false)}
@@ -2093,67 +2094,95 @@ const DashboardContent: React.FC = () => {
               </div>
               <button
                 onClick={() => setIsCollapsed(true)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: 'var(--text-secondary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  padding: '6px',
-                  borderRadius: '8px',
-                  transition: 'background-color 0.2s'
-                }}
+                className="sidebar-collapse-btn"
                 title="Collapse Sidebar"
               >
-                <ChevronLeft size={18} />
+                <ChevronLeft size={16} />
               </button>
             </>
           )}
         </div>
 
         {/* Grouped Sidebar Navigation */}
-        <nav className="menu-section animate-slide-in" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', flex: 1, overflowY: 'auto', scrollbarWidth: 'none' }}>
+        <nav className="menu-section" style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1, overflowY: 'auto', overflowX: 'hidden', scrollbarWidth: 'none' }}>
           {menuGroups.map((group, groupIdx) => (
-            <div key={group.title} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-              {groupIdx > 0 && (
-                <div style={{ borderTop: '1px solid var(--border-light)', margin: '0.35rem 0.5rem', marginBottom: '0.5rem' }} />
-              )}
+            <div key={group.title} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <div
+                style={{
+                  height: '22px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexShrink: 0
+                }}
+              >
+                {isCollapsed ? (
+                  groupIdx > 0 ? (
+                    <div style={{ width: '100%', borderTop: '1px solid var(--border-light)', margin: '0 0.35rem' }} />
+                  ) : null
+                ) : (
+                  <div className="sidebar-group-label">{group.title}</div>
+                )}
+              </div>
               {group.items.map(item => {
                 const unreleasedCount = (unreleasedMeetingCounts as any)?.[item.id] || 0;
-                const showsUnreleasedCount = ['tarun-meetings', 'meetings', 'admin', 'issues', 'feature-requests'].includes(item.id);
-                const unreleasedBadgeColor = item.id === 'tarun-meetings'
+                const showsUnreleasedCount = ['tarun-meetings', 'meetings', 'admin', 'issues', 'feature-requests', 'calendar', 'challenges', 'campaigns'].includes(item.id);
+                const countSubText = item.id === 'calendar'
+                  ? `${unreleasedCount} overdue task${unreleasedCount === 1 ? '' : 's'}`
+                  : item.id === 'challenges'
+                    ? `${unreleasedCount} open challenge${unreleasedCount === 1 ? '' : 's'}`
+                    : item.id === 'campaigns'
+                      ? `${unreleasedCount} active campaign${unreleasedCount === 1 ? '' : 's'}`
+                      : `${unreleasedCount} unreleased task${unreleasedCount === 1 ? '' : 's'}`;
+                const unreleasedBadgeColor = item.id === 'tarun-meetings' || item.id === 'calendar'
                   ? '#ef4444'
-                  : item.id === 'meetings'
+                  : item.id === 'meetings' || item.id === 'campaigns'
                     ? '#8b5cf6'
                     : item.id === 'admin'
                       ? '#3b82f6'
-                      : item.id === 'issues'
+                      : item.id === 'issues' || item.id === 'challenges'
                         ? '#f59e0b'
                         : '#ec4899';
-                const unreleasedBadgeBackground = item.id === 'tarun-meetings'
+                const unreleasedBadgeBackground = item.id === 'tarun-meetings' || item.id === 'calendar'
                   ? 'rgba(239, 68, 68, 0.12)'
-                  : item.id === 'meetings'
+                  : item.id === 'meetings' || item.id === 'campaigns'
                     ? 'rgba(139, 92, 246, 0.12)'
                     : item.id === 'admin'
                       ? 'rgba(59, 130, 246, 0.12)'
-                      : item.id === 'issues'
+                      : item.id === 'issues' || item.id === 'challenges'
                         ? 'rgba(245, 158, 11, 0.12)'
                         : 'rgba(236, 72, 153, 0.12)';
-                const unreleasedBadgeBorder = item.id === 'tarun-meetings'
+                const unreleasedBadgeBorder = item.id === 'tarun-meetings' || item.id === 'calendar'
                   ? '1px solid rgba(239, 68, 68, 0.25)'
-                  : item.id === 'meetings'
+                  : item.id === 'meetings' || item.id === 'campaigns'
                     ? '1px solid rgba(139, 92, 246, 0.25)'
                     : item.id === 'admin'
                       ? '1px solid rgba(59, 130, 246, 0.25)'
-                      : item.id === 'issues'
+                      : item.id === 'issues' || item.id === 'challenges'
                         ? '1px solid rgba(245, 158, 11, 0.25)'
                         : '1px solid rgba(236, 72, 153, 0.25)';
 
                 return (
                   <button
                     key={item.id}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => {
+                      setHoveredNavTip(null);
+                      setActiveTab(item.id);
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isCollapsed) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setHoveredNavTip({
+                        label: item.label,
+                        sub: showsUnreleasedCount && unreleasedCount > 0
+                          ? countSubText
+                          : item.id === 'feature-requests' && unreadCommentsCount > 0
+                            ? `${unreadCommentsCount} unread`
+                            : undefined,
+                        top: rect.top + rect.height / 2,
+                        left: rect.right + 10
+                      });
+                    }}
+                    onMouseLeave={() => setHoveredNavTip(null)}
                     className={`menu-item ${activeTab === item.id ? 'active' : ''}`}
                     style={{
                       position: 'relative',
@@ -2162,15 +2191,16 @@ const DashboardContent: React.FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: isCollapsed ? 'center' : 'flex-start',
-                      gap: isCollapsed ? '0' : '0.65rem',
-                      height: '35px',
-                      padding: '0.4rem 0.65rem',
+                      gap: isCollapsed ? '0' : '0.6rem',
+                      height: '34px',
+                      padding: isCollapsed ? '0' : '0 0.65rem',
                       borderRadius: '8px',
-                      fontSize: '0.775rem'
+                      fontSize: '0.79rem',
+                      flexShrink: 0
                     }}
                     title={
                       showsUnreleasedCount && unreleasedCount > 0
-                        ? `${item.label} (${unreleasedCount} unreleased task${unreleasedCount === 1 ? '' : 's'})`
+                        ? `${item.label} (${countSubText})`
                         : item.label
                     }
                   >
@@ -2211,7 +2241,7 @@ const DashboardContent: React.FC = () => {
                     )}
                     {showsUnreleasedCount && unreleasedCount > 0 && (
                       <span
-                        title={`${unreleasedCount} unreleased task${unreleasedCount === 1 ? '' : 's'}`}
+                        title={countSubText}
                         style={isCollapsed ? {
                           position: 'absolute',
                           top: '2px',
@@ -2251,6 +2281,37 @@ const DashboardContent: React.FC = () => {
             </div>
           ))}
         </nav>
+
+        {isCollapsed && hoveredNavTip && (
+          <div
+            style={{
+              position: 'fixed',
+              top: hoveredNavTip.top,
+              left: hoveredNavTip.left,
+              transform: 'translateY(-50%)',
+              zIndex: 9999,
+              pointerEvents: 'none',
+              backgroundColor: 'var(--text-primary, #0f172a)',
+              color: 'var(--panel-bg, #ffffff)',
+              padding: '5px 10px',
+              borderRadius: '7px',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              boxShadow: '0 6px 18px rgba(15, 23, 42, 0.22)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <span>{hoveredNavTip.label}</span>
+            {hoveredNavTip.sub && (
+              <span style={{ opacity: 0.78, fontSize: '0.68rem', fontWeight: 500 }}>
+                · {hoveredNavTip.sub}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Sidebar Footer */}
         <div style={{

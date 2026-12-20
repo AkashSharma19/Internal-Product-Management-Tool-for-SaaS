@@ -437,7 +437,7 @@ export default async function handler(req: any, res: any) {
             ]
           };
 
-          const [tarunCount, studentCount, adminCount, dailyIssuesCount, requestedFeaturesCount] = await Promise.all([
+          const [tarunCount, studentCount, adminCount, dailyIssuesCount, requestedFeaturesCount, challengesCount, campaignsCount, calProducts, calProjects, calIssues, calMeetings] = await Promise.all([
             ProductItem.countDocuments(tarunQuery),
             ProductItem.countDocuments(studentQuery),
             ProductItem.countDocuments(adminQuery),
@@ -448,8 +448,58 @@ export default async function handler(req: any, res: any) {
             DailyIssue.countDocuments({
               ...dailyIssueUnreleasedCondition,
               type: { $in: requestedFeatureTypes }
-            })
+            }),
+            ChallengeModel.countDocuments({
+              ...NOT_DELETED_FILTER,
+              status: { $nin: ['Solved', 'solved', 'Completed', 'completed', 'Closed', 'closed'] }
+            }),
+            CampaignModel.countDocuments({
+              status: { $nin: ['Completed', 'completed', 'Cancelled', 'cancelled'] }
+            }),
+            ProductItemModel.find(
+              { ...NOT_DELETED_FILTER, finalReleaseCompleted: { $ne: true }, status: { $nin: completedStatuses } },
+              'productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted'
+            ).lean(),
+            StudentProjectModel.find(
+              { ...NOT_DELETED_FILTER, finalReleaseCompleted: { $ne: true }, status: { $nin: completedStatuses } },
+              'productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted'
+            ).lean(),
+            DailyIssueModel.find(
+              { ...NOT_DELETED_FILTER, finalReleaseCompleted: { $ne: true }, status: { $nin: completedStatuses } },
+              'productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted'
+            ).lean(),
+            StudentMeetingModel.find(
+              { ...NOT_DELETED_FILTER, finalReleaseCompleted: { $ne: true }, status: { $nin: completedStatuses } },
+              'productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted'
+            ).lean()
           ]);
+
+          const nowCal = new Date();
+          const todayCalIso = `${nowCal.getFullYear()}-${String(nowCal.getMonth() + 1).padStart(2, '0')}-${String(nowCal.getDate()).padStart(2, '0')}`;
+          const toCalIso = (val?: string): string => {
+            if (!val) return '';
+            const s = String(val).trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+            const d = new Date(s);
+            if (isNaN(d.getTime())) return '';
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          };
+          let calendarOverdueCount = 0;
+          [...calProducts, ...calProjects, ...calIssues, ...calMeetings].forEach((doc: any) => {
+            const checks: Array<[string, boolean]> = [
+              [doc.productDeadline, doc.productDeadlineCompleted],
+              [doc.uiux, doc.uiuxCompleted],
+              [doc.review, doc.reviewCompleted],
+              [doc.deadline, doc.deadlineCompleted],
+              [doc.finalRelease, doc.finalReleaseCompleted]
+            ];
+            const hasOverdue = checks.some(([d, done]) => {
+              if (!d || done) return false;
+              const iso = toCalIso(d);
+              return Boolean(iso && iso < todayCalIso);
+            });
+            if (hasOverdue) calendarOverdueCount++;
+          });
 
           return res.status(200).json({
             success: true,
@@ -458,7 +508,10 @@ export default async function handler(req: any, res: any) {
               'meetings': studentCount,
               'admin': adminCount,
               'issues': dailyIssuesCount,
-              'feature-requests': requestedFeaturesCount
+              'feature-requests': requestedFeaturesCount,
+              'calendar': calendarOverdueCount,
+              'challenges': challengesCount,
+              'campaigns': campaignsCount
             }
           });
         }

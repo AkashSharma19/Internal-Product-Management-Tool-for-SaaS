@@ -824,6 +824,32 @@ export const getDateDiffDays = (dateStr1: string | undefined, dateStr2: string |
   return diffDays >= 0 ? `+${diffDays}d` : `${diffDays}d`;
 };
 
+/**
+ * Adds N configured working days (skipping non-working days and holidays) to a date string.
+ * Falls back to today if dateStr is empty or invalid. Returns YYYY-MM-DD.
+ */
+export const addWorkingDays = (dateStr: string | undefined, workingDaysToAdd: number): string => {
+  const iso = dateStr ? parseDateToYYYYMMDD(dateStr) : '';
+  const cursor = iso ? new Date(`${iso}T12:00:00`) : new Date();
+  if (isNaN(cursor.getTime())) {
+    const fallback = new Date();
+    fallback.setHours(12, 0, 0, 0);
+    return toIsoYMD(fallback);
+  }
+  cursor.setHours(12, 0, 0, 0);
+
+  let remaining = Math.max(0, Math.round(workingDaysToAdd));
+  let guard = 0;
+  while (remaining > 0 && guard < 3650) {
+    cursor.setDate(cursor.getDate() + 1);
+    if (configuredWorkingDaysSet.has(cursor.getDay()) && !configuredHolidaysSet.has(toIsoYMD(cursor))) {
+      remaining--;
+    }
+    guard++;
+  }
+  return toIsoYMD(cursor);
+};
+
 export const isDateOverdue = (dateStr: string | undefined, isCompleted: boolean | undefined): boolean => {
   if (!dateStr || isCompleted) return false;
   try {

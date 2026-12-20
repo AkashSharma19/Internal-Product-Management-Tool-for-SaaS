@@ -35,7 +35,7 @@ export const TabContainer: React.FC<TabContainerProps> = ({
     <div className="full-canvas-workspace">
       <div className="sheet-toolbar">
         <div className="toolbar-left">
-          <h2 style={{ fontSize: '1.25rem', marginRight: '1rem' }}>{title}</h2>
+          <h2 style={{ fontSize: '1.1rem', marginRight: '0.25rem', whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</h2>
           
           <div className="search-input-wrapper" style={{ position: 'relative' }}>
             <Search size={16} />

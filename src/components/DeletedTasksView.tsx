@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Trash2, RotateCcw, RefreshCw } from 'lucide-react';
 import { TabContainer } from './TabContainer';
+import { SkeletonTableRows } from './common/Skeleton';
 import { useDashboard } from '../context/DashboardContext';
 
 interface DeletedTaskRow {
@@ -135,18 +136,9 @@ export const DeletedTasksView: React.FC = () => {
       filterComponent={
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <select
+            className="filter-select"
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value)}
-            style={{
-              height: '32px',
-              padding: '0 8px',
-              borderRadius: '6px',
-              border: '1px solid var(--border)',
-              backgroundColor: 'var(--panel-bg)',
-              color: 'var(--text-secondary)',
-              fontSize: '0.78rem',
-              fontFamily: 'inherit'
-            }}
           >
             <option value="All">All Sources ({items.length})</option>
             {sources.map(src => (
@@ -167,8 +159,12 @@ export const DeletedTasksView: React.FC = () => {
       }
     >
       {loading ? (
-        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-          Loading deleted tasks...
+        <div className="table-responsive">
+          <table className="grid-table">
+            <tbody>
+              <SkeletonTableRows rows={6} cols={5} />
+            </tbody>
+          </table>
         </div>
       ) : filtered.length === 0 ? (
         <div style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>

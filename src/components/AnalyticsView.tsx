@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Rocket,
-  Sparkles,
   RefreshCw,
   ShieldAlert,
   TrendingUp,
@@ -16,6 +15,7 @@ import {
 import { TabContainer } from './TabContainer';
 import { useDashboard } from '../context/DashboardContext';
 import { getClickupBadgeStyle, formatDateToShortPattern } from './common/tableUtils';
+import { AnalyticsSkeleton, SkeletonTableRows } from './common/Skeleton';
 
 interface AnalyticsSummary {
   total: number;
@@ -307,19 +307,9 @@ export const AnalyticsView: React.FC = () => {
       filterComponent={
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
           <select
+            className="filter-select"
             value={datePreset}
             onChange={(e) => setDatePreset(e.target.value as DatePreset)}
-            style={{
-              height: '32px',
-              padding: '0 8px',
-              borderRadius: '6px',
-              border: '1px solid var(--border)',
-              backgroundColor: 'var(--panel-bg)',
-              color: 'var(--text-secondary)',
-              fontSize: '0.76rem',
-              fontFamily: 'inherit',
-              fontWeight: 600
-            }}
           >
             <option value="all">All Time</option>
             <option value="this-month">This Month</option>
@@ -394,19 +384,9 @@ export const AnalyticsView: React.FC = () => {
             </div>
           )}
           <select
+            className="filter-select"
             value={productFilter}
             onChange={(e) => setProductFilter(e.target.value)}
-            style={{
-              height: '32px',
-              padding: '0 8px',
-              borderRadius: '6px',
-              border: '1px solid var(--border)',
-              backgroundColor: 'var(--panel-bg)',
-              color: 'var(--text-secondary)',
-              fontSize: '0.76rem',
-              fontFamily: 'inherit',
-              fontWeight: 600
-            }}
           >
             <option value="All">All Products</option>
             {productGroups.map(pg => (
@@ -414,46 +394,25 @@ export const AnalyticsView: React.FC = () => {
             ))}
           </select>
           <select
+            className="filter-select"
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value)}
-            style={{
-              height: '32px',
-              padding: '0 8px',
-              borderRadius: '6px',
-              border: '1px solid var(--border)',
-              backgroundColor: 'var(--panel-bg)',
-              color: 'var(--text-secondary)',
-              fontSize: '0.76rem',
-              fontFamily: 'inherit',
-              fontWeight: 600
-            }}
           >
             <option value="All">All Sources</option>
             {sourcesList.map(src => (
               <option key={src} value={src}>{src}</option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={() => setSuperPriorityOnly(p => !p)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              height: '32px',
-              padding: '0 9px',
-              borderRadius: '6px',
-              fontSize: '0.74rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              border: superPriorityOnly ? '1px solid #f59e0b' : '1px solid var(--border)',
-              backgroundColor: superPriorityOnly ? 'rgba(245, 158, 11, 0.14)' : 'var(--panel-bg)',
-              color: superPriorityOnly ? '#b45309' : 'var(--text-secondary)'
-            }}
-          >
-            <Sparkles size={12} />
-            Super Priority
-          </button>
+          <label style={{ cursor: 'pointer', userSelect: 'none' }}>
+            <input
+              type="checkbox"
+              className="form-checkbox"
+              checked={superPriorityOnly}
+              onChange={(e) => setSuperPriorityOnly(e.target.checked)}
+              style={{ cursor: 'pointer' }}
+            />
+            Super Priority Only
+          </label>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -468,9 +427,7 @@ export const AnalyticsView: React.FC = () => {
       }
     >
       {loading || !summary ? (
-        <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-          Loading analytics...
-        </div>
+        <AnalyticsSkeleton />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', padding: '1rem 1.25rem 2rem 1.25rem', overflowY: 'auto' }}>
           {/* 1. Top KPI Strip */}
@@ -1313,9 +1270,19 @@ export const AnalyticsView: React.FC = () => {
 
             <div className="table-responsive" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
               {drilldownLoading ? (
-                <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  Loading tasks...
-                </div>
+                <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ width: '46%' }}>Task</th>
+                      <th style={{ width: '18%' }}>Status</th>
+                      <th style={{ width: '20%' }}>POC / CU</th>
+                      <th style={{ width: '16%' }}>Release</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <SkeletonTableRows rows={6} cols={4} />
+                  </tbody>
+                </table>
               ) : drilldownTasks.length === 0 ? (
                 <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
                   No tasks match this filter.

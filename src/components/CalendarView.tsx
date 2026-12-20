@@ -1299,7 +1299,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
                   </span>
                 )}
               </h3>
-              <div className="search-input-wrapper" style={{ width: '220px', height: '32px', position: 'relative' }}>
+              <div className="search-input-wrapper" style={{ width: '215px', minWidth: '205px', maxWidth: '230px', height: '32px', position: 'relative' }}>
                 <Search size={14} />
                 <input 
                   type="text" 
@@ -1367,7 +1367,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
             }}
           >
             {/* Left side: Section Label & Milestone Category Badges */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
               <div 
                 style={{ 
                   display: 'inline-flex', 
@@ -1399,11 +1399,12 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '6px',
-                      padding: '3px 10px',
+                      gap: '5px',
+                      padding: '2px 8px',
                       borderRadius: '999px',
-                      fontSize: '0.72rem',
+                      fontSize: '0.7rem',
                       fontWeight: 700,
+                      whiteSpace: 'nowrap',
                       cursor: 'pointer',
                       transition: 'all 0.18s cubic-bezier(0.4, 0, 0.2, 1)',
                       border: isSelected 

@@ -61,7 +61,7 @@ export const MyTasksView: React.FC = () => {
 
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [filterProducts, setFilterProducts] = useState<string[]>([]);
-  const [hideReleased, setHideReleased] = useState(false);
+  const [hideReleased, setHideReleased] = useState(true);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -150,68 +150,10 @@ export const MyTasksView: React.FC = () => {
     <div className="full-canvas-workspace">
       {/* Header matching standard sheet pages */}
       <div className="sheet-toolbar" style={{ borderBottom: allowedStatuses.length > 0 ? 'none' : '1px solid var(--border)' }}>
-        <div className="toolbar-left" style={{ flex: 1, overflow: 'hidden', flexWrap: 'nowrap' }}>
-          <h2 style={{ fontSize: '1.25rem', marginRight: '1.5rem', whiteSpace: 'nowrap' }}>
+        <div className="toolbar-left">
+          <h2 style={{ fontSize: '1.1rem', marginRight: '0.25rem', whiteSpace: 'nowrap', flexShrink: 0 }}>
             My Tasks
           </h2>
-        </div>
-        <div className="toolbar-right" style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexShrink: 0 }}>
-          <div
-            onClick={() => {
-              setHideReleased(prev => !prev);
-              setCurrentPage(1);
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '5px 10px',
-              borderRadius: '8px',
-              border: '1px solid var(--border)',
-              backgroundColor: 'var(--panel-bg)',
-              cursor: 'pointer',
-              userSelect: 'none',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              color: 'var(--text-secondary)',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            <div
-              style={{
-                width: '28px',
-                height: '16px',
-                borderRadius: '999px',
-                backgroundColor: hideReleased ? 'var(--primary)' : 'var(--border)',
-                position: 'relative',
-                transition: 'background-color 0.2s'
-              }}
-            >
-              <div
-                style={{
-                  width: '12px',
-                  height: '12px',
-                  borderRadius: '50%',
-                  backgroundColor: '#fff',
-                  position: 'absolute',
-                  top: '2px',
-                  left: hideReleased ? '14px' : '2px',
-                  transition: 'left 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
-                }}
-              />
-            </div>
-            <span>Hide Released Tasks</span>
-          </div>
-          <MultiSelectDropdown
-            options={productOptions}
-            selectedValues={filterProducts}
-            onChange={(vals) => {
-              setFilterProducts(vals);
-              setCurrentPage(1);
-            }}
-            placeholder="Product"
-          />
           <div className="search-input-wrapper" style={{ position: 'relative' }}>
             <Search size={16} />
             <input
@@ -251,7 +193,68 @@ export const MyTasksView: React.FC = () => {
               </button>
             )}
           </div>
+          <MultiSelectDropdown
+            options={productOptions}
+            selectedValues={filterProducts}
+            onChange={(vals) => {
+              setFilterProducts(vals);
+              setCurrentPage(1);
+            }}
+            placeholder="Product"
+          />
+          <div
+            onClick={() => {
+              setHideReleased(prev => !prev);
+              setCurrentPage(1);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              height: '32px',
+              padding: '0 10px',
+              borderRadius: '8px',
+              border: '1px solid var(--border)',
+              backgroundColor: 'var(--background)',
+              cursor: 'pointer',
+              userSelect: 'none',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              color: hideReleased ? 'var(--text-primary)' : 'var(--text-secondary)',
+              whiteSpace: 'nowrap',
+              boxSizing: 'border-box',
+              transition: 'border-color 0.2s'
+            }}
+          >
+            <div
+              style={{
+                width: '28px',
+                height: '16px',
+                borderRadius: '999px',
+                backgroundColor: hideReleased ? 'var(--primary)' : 'var(--border)',
+                position: 'relative',
+                transition: 'background-color 0.2s',
+                flexShrink: 0
+              }}
+            >
+              <div
+                style={{
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '50%',
+                  backgroundColor: '#fff',
+                  position: 'absolute',
+                  top: '2px',
+                  left: hideReleased ? '14px' : '2px',
+                  transition: 'left 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                }}
+              />
+            </div>
+            <span>Hide Released Tasks</span>
+          </div>
         </div>
+        <div className="toolbar-right" />
       </div>
 
       {/* Sub-tabs strip matching Product Breakdown */}

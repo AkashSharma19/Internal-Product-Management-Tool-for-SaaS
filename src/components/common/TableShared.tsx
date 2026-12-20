@@ -2458,6 +2458,7 @@ export const CreateClickupTaskModal: React.FC<CreateClickupTaskModalProps> = ({
   featureDesc,
   onTaskCreated
 }) => {
+  const { teamClickupMembers } = useDashboard();
   const [teams, setTeams] = useState<{ id: string; name: string; members?: any[] }[]>([]);
   const [spaces, setSpaces] = useState<{ id: string; name: string }[]>([]);
   const [folders, setFolders] = useState<{ id: string; name: string; lists: { id: string; name: string }[] }[]>([]);
@@ -2872,10 +2873,18 @@ export const CreateClickupTaskModal: React.FC<CreateClickupTaskModalProps> = ({
                 {(() => {
                   const currentTeam = teams.find(t => t.id === selectedTeamId) as any;
                   const members = currentTeam?.members || [];
+                  const allowedSet = new Set(teamClickupMembers.map(name => name.toLowerCase()));
+                  const q = assigneeSearchQuery.trim().toLowerCase();
                   const filteredMembers = members.filter((m: any) => {
                     const u = m.user;
                     if (!u) return false;
-                    return u.username.toLowerCase().includes(assigneeSearchQuery.toLowerCase());
+                    const uname = String(u.username || u.email || '').trim().toLowerCase();
+                    const uemail = String(u.email || '').trim().toLowerCase();
+                    if (allowedSet.size > 0 && !selectedAssigneeIds.includes(u.id) && !allowedSet.has(uname) && !allowedSet.has(uemail)) {
+                      return false;
+                    }
+                    if (!q) return true;
+                    return uname.includes(q) || uemail.includes(q);
                   });
                   if (filteredMembers.length === 0) {
                     return <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>No matching members.</span>;
@@ -2898,7 +2907,14 @@ export const CreateClickupTaskModal: React.FC<CreateClickupTaskModalProps> = ({
                           style={{ cursor: 'pointer' }}
                           disabled={creatingTask}
                         />
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-primary)' }}>{u.username}</span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-primary)' }}>
+                          {u.username || u.email}
+                          {u.email && u.username && (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.68rem', marginLeft: '6px' }}>
+                              {u.email}
+                            </span>
+                          )}
+                        </span>
                       </label>
                     );
                   });

@@ -49,6 +49,7 @@ import {
   getDateDiffDays,
   getWorkingDaysDiffCount,
   getWorkingHoursBetween,
+  addWorkingDays,
   isCompletedStatus,
   isDateOverdue
 } from './tableUtils';
@@ -1325,6 +1326,29 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                         >
                           {step.label === 'Created' ? (item.createdAt ? formatDateToShortPattern(item.createdAt) : 'Set Date') : step.dateVal}
                         </span>
+
+                        {canUserEdit && step.label !== 'Created' && !step.completed && step.historyField && (
+                          <div className="milestone-nudge-row" onClick={(e) => e.stopPropagation()}>
+                            {[
+                              { label: '+1d', days: 1, title: 'Push by 1 working day' },
+                              { label: '+3d', days: 3, title: 'Push by 3 working days' },
+                              { label: '+1w', days: 5, title: 'Push by 1 working week (5 working days)' }
+                            ].map(nudge => (
+                              <button
+                                key={nudge.label}
+                                type="button"
+                                className="milestone-nudge-btn"
+                                title={nudge.title}
+                                onClick={() => {
+                                  const nextDate = addWorkingDays(step.date, nudge.days);
+                                  handleFieldUpdate(step.historyField as any, nextDate);
+                                }}
+                              >
+                                {nudge.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
 
                         {step.isEditing && (
                           <CustomDatePicker

@@ -1208,21 +1208,14 @@ export const PlanTable: React.FC = () => {
               </button>
             </div>
             <select
+              className="filter-select"
               value={selectedPoc}
               onChange={(e) => setSelectedPoc(e.target.value)}
               title="Filter by ClickUp Assignee (POC Load)"
               style={{
-                fontFamily: 'inherit',
-                fontSize: '0.74rem',
-                fontWeight: 600,
-                height: '32px',
-                maxWidth: '122px',
-                padding: '0 6px',
-                borderRadius: '6px',
-                border: selectedPoc !== 'All' ? '1px solid var(--primary)' : '1px solid var(--border)',
-                backgroundColor: 'var(--panel-bg)',
-                color: selectedPoc !== 'All' ? 'var(--primary)' : 'var(--text-secondary)',
-                cursor: 'pointer'
+                maxWidth: '132px',
+                borderColor: selectedPoc !== 'All' ? 'var(--primary)' : undefined,
+                color: selectedPoc !== 'All' ? 'var(--primary)' : undefined
               }}
             >
               <option value="All">POC: All ({cuAssigneeCounts.totalActive})</option>
