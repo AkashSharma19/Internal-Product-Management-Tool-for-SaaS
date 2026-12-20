@@ -572,7 +572,7 @@ export default async function handler(req: any, res: any) {
         }
 
         if (action === 'analytics-data' || action === 'analytics-list') {
-          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, rawSettings, campaignsRaw] = await Promise.all([
+          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, rawSettings, campaignsRaw, cuStatusHistoryRaw] = await Promise.all([
             ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc notes').lean(),
             StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
             Promise.resolve([]),
@@ -582,8 +582,25 @@ export default async function handler(req: any, res: any) {
             AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
             GlobalSettingsModel.find({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay'] } }).lean(),
-            CampaignModel.find({}, 'id name channel ownerName sentTo recipientProgress sentDate trackingDays viewsCount viewsUpdatedAt').lean()
+            CampaignModel.find({}, 'id name channel ownerName sentTo recipientProgress sentDate trackingDays viewsCount viewsUpdatedAt').lean(),
+            ChangeHistoryModel.aggregate([
+              { $match: { fieldName: 'clickupStatus' } },
+              { $sort: { createdAt: -1 } },
+              { $group: { _id: '$itemId', statusChangedAt: { $first: '$createdAt' } } }
+            ])
           ]);
+          const statusChangedMap = new Map<string, string>();
+          (cuStatusHistoryRaw as any[]).forEach(h => {
+            if (h?._id && h?.statusChangedAt) {
+              const d = new Date(h.statusChangedAt);
+              if (!isNaN(d.getTime())) {
+                statusChangedMap.set(
+                  String(h._id),
+                  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+                );
+              }
+            }
+          });
           const amaIdSet = new Set(amaSessionsRaw.map((a: any) => a.id || String(a._id)));
           const callIdSet = new Set(adminCallsRaw.map((c: any) => c.id || String(c._id)));
           const tarunIdSet = new Set(tarunSirMeetingsRaw.map((t: any) => t.id || String(t._id)));
@@ -709,15 +726,37 @@ export default async function handler(req: any, res: any) {
               }),
             ...projectsRaw.map((p: any) => mapAnalyticsItem('Student Projects', p.title, p)),
             ...contentRaw.map((c: any) => mapAnalyticsItem('Content Pipeline', c.module, c)),
-            ...issuesRaw.map((i: any) => mapAnalyticsItem(
-              requestedFeatureTypes.includes(i.type) ? 'Requested Features' : 'Daily Needs',
-              i.module || i.issues,
-              i
-            )),
+            ...issuesRaw.map((i: any) => {
+              const src = requestedFeatureTypes.includes(i.type)
+                ? (i.type === 'BUG' ? 'Requested Features (Bugs)' : 'Requested Features (Features)')
+                : (i.type === 'Improvement' ? 'Daily Needs (Improvements)' : 'Daily Needs (Bugs)');
+              return mapAnalyticsItem(src, i.module || i.issues, i);
+            }),
             ...meetingsRaw.map((m: any) => mapAnalyticsItem('Student Meetings', m.summary || m.cohort, m))
           ];
 
-          const sourcesList = Array.from(new Set(allItems.map(i => i.source).filter(Boolean))).sort();
+          const SOURCE_SIDEBAR_ORDER = [
+            'Product Breakdown',
+            'Priority Requests',
+            'Requested Features (Features)',
+            'Requested Features (Bugs)',
+            'Daily Needs (Bugs)',
+            'Daily Needs (Improvements)',
+            'Tarun Sir Meetings',
+            'Admin Meetings',
+            'Student Meetings',
+            'Student Projects'
+          ];
+          const compareBySidebarOrder = (aName: string, bName: string) => {
+            const ia = SOURCE_SIDEBAR_ORDER.indexOf(aName);
+            const ib = SOURCE_SIDEBAR_ORDER.indexOf(bName);
+            if (ia !== -1 && ib !== -1) return ia - ib;
+            if (ia !== -1) return -1;
+            if (ib !== -1) return 1;
+            return aName.localeCompare(bName);
+          };
+
+          const sourcesList = Array.from(new Set(allItems.map(i => i.source).filter(Boolean))).sort(compareBySidebarOrder);
 
           // Apply top-bar filters
           const datePreset = url.searchParams.get('datePreset') || 'all';
@@ -929,8 +968,9 @@ export default async function handler(req: any, res: any) {
                 return Boolean(rIso && rIso >= weekStart && rIso <= weekEnd);
               }
               if (bucket === 'aging' && ageRange) {
-                if (isReleased(item) || !item.createdAt) return false;
-                const d = getWorkingDaysDiffServer(item.createdAt, todayIso);
+                const ageStart = rowClickupStatus ? (statusChangedMap.get(item.id) || item.createdAt) : item.createdAt;
+                if (isReleased(item) || !ageStart) return false;
+                const d = getWorkingDaysDiffServer(ageStart, todayIso);
                 if (d === null || d < 0) return false;
                 if (ageRange === '0-7d') return d <= 7;
                 if (ageRange === '8-14d') return d >= 8 && d <= 14;
@@ -995,7 +1035,7 @@ export default async function handler(req: any, res: any) {
           ];
 
           const byProduct = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
-          const bySource = new Map<string, { total: number; active: number; released: number; overdue: number }>();
+          const bySource = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
           const byAssignee = new Map<string, { total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>();
           const byMilestonePoc = new Map<string, { assigned: number; completed: number; overdue: number; daysSum: number; hoursSum: number; cycleCount: number }>();
           const prevMonthByMilestonePoc = new Map<string, { assigned: number; completed: number; overdue: number; daysSum: number; hoursSum: number; cycleCount: number }>();
@@ -1125,6 +1165,7 @@ export default async function handler(req: any, res: any) {
             }
           });
           const byClickupStatus = new Map<string, number>();
+          const byClickupAging = new Map<string, { '0-7d': number; '8-14d': number; '15-30d': number; '30d+': number }>();
           const agingCounts = { '0-7d': 0, '8-14d': 0, '15-30d': 0, '30d+': 0 };
 
           filtered.forEach(item => {
@@ -1193,13 +1234,18 @@ export default async function handler(req: any, res: any) {
 
             const srcKey = item.source || 'Other';
             if (!bySource.has(srcKey)) {
-              bySource.set(srcKey, { total: 0, active: 0, released: 0, overdue: 0 });
+              bySource.set(srcKey, { total: 0, active: 0, released: 0, overdue: 0, cycleDaysSum: 0, cycleHoursSum: 0, cycleCount: 0 });
             }
             const sEntry = bySource.get(srcKey)!;
             sEntry.total++;
             if (isRel) sEntry.released++;
             else sEntry.active++;
             if (isOvd) sEntry.overdue++;
+            if (itemCycleDays !== null && itemCycleHours !== null) {
+              sEntry.cycleDaysSum += itemCycleDays;
+              sEntry.cycleHoursSum += itemCycleHours;
+              sEntry.cycleCount++;
+            }
 
             const rawAssignees = (item.clickupAssignee || item.poc || '').trim();
             const assigneeParts = rawAssignees
@@ -1226,6 +1272,20 @@ export default async function handler(req: any, res: any) {
             if (!isRel) {
               const cuKey = (item.clickupStatus || '').trim().toUpperCase() || 'NO CLICKUP STATUS';
               byClickupStatus.set(cuKey, (byClickupStatus.get(cuKey) || 0) + 1);
+              if (!byClickupAging.has(cuKey)) {
+                byClickupAging.set(cuKey, { '0-7d': 0, '8-14d': 0, '15-30d': 0, '30d+': 0 });
+              }
+              const cuAgeEntry = byClickupAging.get(cuKey)!;
+              const statusStartDate = statusChangedMap.get(item.id) || item.createdAt;
+              if (statusStartDate) {
+                const statusAgeDays = getWorkingDaysDiffServer(statusStartDate, todayIso);
+                if (statusAgeDays !== null && statusAgeDays >= 0) {
+                  if (statusAgeDays <= 7) cuAgeEntry['0-7d']++;
+                  else if (statusAgeDays <= 14) cuAgeEntry['8-14d']++;
+                  else if (statusAgeDays <= 30) cuAgeEntry['15-30d']++;
+                  else cuAgeEntry['30d+']++;
+                }
+              }
               if (item.createdAt) {
                 const ageDays = getWorkingDaysDiffServer(item.createdAt, todayIso);
                 if (ageDays !== null && ageDays >= 0) {
@@ -1408,12 +1468,16 @@ export default async function handler(req: any, res: any) {
                 .sort((a, b) => b.total - a.total),
               sourceRows: Array.from(bySource.entries())
                 .map(([name, val]) => ({ name, ...val }))
-                .sort((a, b) => b.total - a.total),
+                .sort((a, b) => compareBySidebarOrder(a.name, b.name)),
               assigneeRows: Array.from(byAssignee.entries())
                 .map(([name, val]) => ({ name, ...val }))
                 .sort((a, b) => b.active - a.active || b.total - a.total),
               clickupStatusRows: Array.from(byClickupStatus.entries())
-                .map(([status, count]) => ({ status, count }))
+                .map(([status, count]) => ({
+                  status,
+                  count,
+                  aging: byClickupAging.get(status) || { '0-7d': 0, '8-14d': 0, '15-30d': 0, '30d+': 0 }
+                }))
                 .sort((a, b) => b.count - a.count),
               weeklyTrend,
               agingRows,

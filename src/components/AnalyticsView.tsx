@@ -40,8 +40,12 @@ interface AnalyticsSummary {
   } | null;
   stageRows: Array<{ index: number; label: string; count: number; avgDays: number | null; avgHours: number | null }>;
   productRows: Array<{ name: string; total: number; active: number; released: number; overdue: number; cycleDaysSum: number; cycleHoursSum: number; cycleCount: number }>;
-  sourceRows: Array<{ name: string; total: number; active: number; released: number; overdue: number }>;
-  clickupStatusRows: Array<{ status: string; count: number }>;
+  sourceRows: Array<{ name: string; total: number; active: number; released: number; overdue: number; cycleDaysSum?: number; cycleHoursSum?: number; cycleCount?: number }>;
+  clickupStatusRows: Array<{
+    status: string;
+    count: number;
+    aging?: { '0-7d': number; '8-14d': number; '15-30d': number; '30d+': number };
+  }>;
   weeklyTrend: Array<{ label: string; startIso: string; endIso: string; created: number; released: number }>;
   agingRows?: Array<{ key: string; label: string; count: number }>;
   milestonePocRows?: Array<{
@@ -429,12 +433,15 @@ export const AnalyticsView: React.FC = () => {
       {loading || !summary ? (
         <AnalyticsSkeleton />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', padding: '1rem 1.25rem 2rem 1.25rem', overflowY: 'auto' }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1rem 1.25rem 2rem 1.25rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {/* 1. Top KPI Strip */}
           <div style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
             border: '1px solid var(--border)',
+            borderRadius: '10px',
+            overflow: 'hidden',
             backgroundColor: 'var(--panel-bg)'
           }}>
             {[
@@ -564,8 +571,8 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           {/* 2. Stage Bottlenecks + Weekly Trend */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem' }}>
-            <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem', alignItems: 'stretch' }}>
+            <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
               <div style={{
                 padding: '0.65rem 0.9rem',
                 borderBottom: '1px solid var(--border)',
@@ -611,7 +618,7 @@ export const AnalyticsView: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+            <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
               <div style={{
                 padding: '0.65rem 0.9rem',
                 borderBottom: '1px solid var(--border)',
@@ -802,9 +809,10 @@ export const AnalyticsView: React.FC = () => {
             </div>
           </div>
 
-          {/* 3. Product Group & Source Breakdown */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem' }}>
-            <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+          {/* 3. Product Group + Aging (left) & By Source (right) */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem', alignItems: 'start' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
               <div style={{ padding: '0.65rem 0.9rem', borderBottom: '1px solid var(--border)', backgroundColor: 'var(--background-alt)', fontSize: '0.8rem', fontWeight: 700 }}>
                 By Product Group
               </div>
@@ -846,9 +854,67 @@ export const AnalyticsView: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              </div>
+
+              <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
+                <div style={{
+                  padding: '0.65rem 0.9rem',
+                  borderBottom: '1px solid var(--border)',
+                  backgroundColor: 'var(--background-alt)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between'
+                }}>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Active Task Aging / Stale Queue
+                  </span>
+                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                    Working days since created
+                  </span>
+                </div>
+                <div className="table-responsive">
+                  <table className="grid-table">
+                    <thead>
+                      <tr>
+                        {renderSortTh('aging', 'label', 'Age Bucket', true)}
+                        {renderSortTh('aging', 'count', 'Active Tasks')}
+                        {renderSortTh('aging', 'share', 'Share')}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortRows(summary.agingRows || [], 'aging', (row, f) => {
+                        if (f === 'label') return row.label;
+                        if (f === 'count' || f === 'share') return row.count;
+                        return 0;
+                      }).map(row => {
+                        const share = summary.active > 0 ? Math.round((row.count / summary.active) * 100) : 0;
+                        const isStale = row.key === '30d+';
+                        const isMid = row.key === '15-30d';
+                        const color = isStale ? '#ef4444' : isMid ? '#f59e0b' : 'var(--text-primary)';
+                        return (
+                          <tr key={row.key}>
+                            <td style={{ fontWeight: 600, color: isStale ? '#ef4444' : 'var(--text-primary)' }}>
+                              {row.label}
+                            </td>
+                            <td>
+                              {renderClickableNum(
+                                row.count,
+                                { title: `Active Tasks — ${row.label}`, bucket: 'aging', ageRange: row.key },
+                                color,
+                                isStale || isMid
+                              )}
+                            </td>
+                            <td style={{ color: 'var(--text-secondary)' }}>{share}%</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
 
-            <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+            <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
               <div style={{ padding: '0.65rem 0.9rem', borderBottom: '1px solid var(--border)', backgroundColor: 'var(--background-alt)', fontSize: '0.8rem', fontWeight: 700 }}>
                 By Source
               </div>
@@ -861,6 +927,7 @@ export const AnalyticsView: React.FC = () => {
                       {renderSortTh('source', 'active', 'Active')}
                       {renderSortTh('source', 'released', 'Released')}
                       {renderSortTh('source', 'completion', 'Completion')}
+                      {renderSortTh('source', 'avgRelease', 'Avg Release')}
                     </tr>
                   </thead>
                   <tbody>
@@ -870,6 +937,7 @@ export const AnalyticsView: React.FC = () => {
                       if (f === 'active') return r.active;
                       if (f === 'released') return r.released;
                       if (f === 'completion') return r.total > 0 ? (r.released / r.total) * 100 : 0;
+                      if (f === 'avgRelease') return r.cycleCount ? (r.cycleHoursSum || 0) / r.cycleCount : null;
                       return 0;
                     }).map(r => {
                       const pct = r.total > 0 ? Math.round((r.released / r.total) * 100) : 0;
@@ -880,6 +948,11 @@ export const AnalyticsView: React.FC = () => {
                           <td>{renderClickableNum(r.active, { title: `${r.name} — Active Tasks`, bucket: 'active', rowSource: r.name })}</td>
                           <td>{renderClickableNum(r.released, { title: `${r.name} — Released Tasks`, bucket: 'released', rowSource: r.name }, '#10b981', true)}</td>
                           <td>{pct}%</td>
+                          <td style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                            {r.cycleCount && r.cycleCount > 0
+                              ? `${Math.round(((r.cycleDaysSum || 0) / r.cycleCount) * 10) / 10}d (${Math.round(((r.cycleHoursSum || 0) / r.cycleCount) * 10) / 10}h)`
+                              : '—'}
+                          </td>
                         </tr>
                       );
                     })}
@@ -889,108 +962,125 @@ export const AnalyticsView: React.FC = () => {
             </div>
           </div>
 
-          {/* 4. ClickUp Status Distribution + Active Task Aging / Stale Queue */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem' }}>
-            <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
-              <div style={{ padding: '0.65rem 0.9rem', borderBottom: '1px solid var(--border)', backgroundColor: 'var(--background-alt)', fontSize: '0.8rem', fontWeight: 700 }}>
-                Active Tasks by ClickUp Status
-              </div>
-              <div className="table-responsive" style={{ maxHeight: '340px', overflowY: 'auto' }}>
-                <table className="grid-table">
-                  <thead>
-                    <tr>
-                      {renderSortTh('clickupStatus', 'status', 'ClickUp Status', true)}
-                      {renderSortTh('clickupStatus', 'count', 'Active Tasks')}
-                      {renderSortTh('clickupStatus', 'share', 'Share')}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortRows(summary.clickupStatusRows, 'clickupStatus', (r, f) => {
-                      if (f === 'status') return r.status;
-                      if (f === 'count' || f === 'share') return r.count;
-                      return 0;
-                    }).map(r => {
-                      const share = summary.active > 0 ? Math.round((r.count / summary.active) * 100) : 0;
-                      return (
-                        <tr key={r.status}>
-                          <td>
-                            {r.status === 'NO CLICKUP STATUS' ? (
-                              <span style={{ color: 'var(--text-muted)', fontSize: '0.74rem' }}>No ClickUp Status</span>
-                            ) : (
-                              <span style={getClickupBadgeStyle(r.status)}>{r.status}</span>
-                            )}
-                          </td>
-                          <td>{renderClickableNum(r.count, { title: `ClickUp Status: ${r.status}`, bucket: 'active', rowClickupStatus: r.status }, 'var(--text-primary)', true)}</td>
-                          <td style={{ color: 'var(--text-secondary)' }}>{share}%</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+          {/* 3. Active Tasks by ClickUp Status (Heatmap Matrix) */}
+          <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
+            <div style={{
+              padding: '0.6rem 0.9rem',
+              borderBottom: '1px solid var(--border)',
+              backgroundColor: 'var(--background-alt)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.5rem'
+            }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Active Tasks by ClickUp Status — Time in Status Heatmap
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                <span>Working days in current status · Low</span>
+                <div style={{ display: 'inline-flex', gap: '2px' }}>
+                  {[0.12, 0.28, 0.5, 0.78].map(alpha => (
+                    <span
+                      key={alpha}
+                      style={{
+                        width: '12px',
+                        height: '12px',
+                        borderRadius: '3px',
+                        backgroundColor: `rgba(123, 97, 255, ${alpha})`,
+                        border: '1px solid var(--border-light)'
+                      }}
+                    />
+                  ))}
+                </div>
+                <span>High · Click any cell to drill down</span>
               </div>
             </div>
-
-            <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
-              <div style={{
-                padding: '0.65rem 0.9rem',
-                borderBottom: '1px solid var(--border)',
-                backgroundColor: 'var(--background-alt)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Active Task Aging / Stale Queue
-                </span>
-                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                  Working days since created
-                </span>
-              </div>
-              <div className="table-responsive">
-                <table className="grid-table">
-                  <thead>
-                    <tr>
-                      {renderSortTh('aging', 'label', 'Age Bucket', true)}
-                      {renderSortTh('aging', 'count', 'Active Tasks')}
-                      {renderSortTh('aging', 'share', 'Share')}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortRows(summary.agingRows || [], 'aging', (r, f) => {
-                      if (f === 'label') return r.label;
-                      if (f === 'count' || f === 'share') return r.count;
-                      return 0;
-                    }).map(row => {
-                      const share = summary.active > 0 ? Math.round((row.count / summary.active) * 100) : 0;
-                      const isStale = row.key === '30d+';
-                      const isMid = row.key === '15-30d';
-                      const color = isStale ? '#ef4444' : isMid ? '#f59e0b' : 'var(--text-primary)';
-                      return (
-                        <tr key={row.key}>
-                          <td style={{ fontWeight: 600, color: isStale ? '#ef4444' : 'var(--text-primary)' }}>
-                            {row.label}
-                          </td>
-                          <td>
-                            {renderClickableNum(
-                              row.count,
-                              { title: `Active Tasks — ${row.label}`, bucket: 'aging', ageRange: row.key },
-                              color,
-                              isStale || isMid
-                            )}
-                          </td>
-                          <td style={{ color: 'var(--text-secondary)' }}>{share}%</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            {(() => {
+              const ageCols: Array<{ key: '0-7d' | '8-14d' | '15-30d' | '30d+'; label: string; rgb: string }> = [
+                { key: '0-7d', label: '0–7d', rgb: '123, 97, 255' },
+                { key: '8-14d', label: '8–14d', rgb: '59, 130, 246' },
+                { key: '15-30d', label: '15–30d', rgb: '245, 158, 11' },
+                { key: '30d+', label: '30d+ (Stale)', rgb: '239, 68, 68' }
+              ];
+              const maxCell = Math.max(
+                1,
+                ...summary.clickupStatusRows.flatMap(r => ageCols.map(c => r.aging?.[c.key] || 0))
+              );
+              return (
+                <div className="table-responsive">
+                  <table className="grid-table">
+                    <thead>
+                      <tr>
+                        {renderSortTh('clickupStatus', 'status', 'ClickUp Status', true)}
+                        {ageCols.map(col => (
+                          <th key={col.key} style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{col.label}</th>
+                        ))}
+                        {renderSortTh('clickupStatus', 'count', 'Total')}
+                        {renderSortTh('clickupStatus', 'share', 'Share')}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortRows(summary.clickupStatusRows, 'clickupStatus', (r, f) => {
+                        if (f === 'status') return r.status;
+                        if (f === 'count' || f === 'share') return r.count;
+                        return 0;
+                      }).map(r => {
+                        const share = summary.active > 0 ? Math.round((r.count / summary.active) * 100) : 0;
+                        return (
+                          <tr key={r.status}>
+                            <td>
+                              {r.status === 'NO CLICKUP STATUS' ? (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.74rem', fontWeight: 600 }}>No ClickUp Status</span>
+                              ) : (
+                                <span style={getClickupBadgeStyle(r.status)}>{r.status}</span>
+                              )}
+                            </td>
+                            {ageCols.map(col => {
+                              const val = r.aging?.[col.key] || 0;
+                              const ratio = val > 0 ? val / maxCell : 0;
+                              const alpha = val > 0 ? Math.min(0.82, 0.12 + ratio * 0.7) : 0;
+                              const useWhiteText = ratio > 0.58;
+                              return (
+                                <td
+                                  key={col.key}
+                                  onClick={() => val > 0 && openDrilldown({
+                                    title: `${r.status} · ${col.label}`,
+                                    bucket: 'aging',
+                                    rowClickupStatus: r.status,
+                                    ageRange: col.key
+                                  }, val)}
+                                  title={val > 0 ? `View ${val} active task${val === 1 ? '' : 's'} in ${r.status} (${col.label})` : undefined}
+                                  style={{
+                                    textAlign: 'center',
+                                    fontWeight: val > 0 ? 700 : 500,
+                                    backgroundColor: val > 0 ? `rgba(${col.rgb}, ${alpha})` : 'transparent',
+                                    color: val === 0 ? 'var(--text-muted)' : useWhiteText ? '#ffffff' : 'var(--text-primary)',
+                                    cursor: val > 0 ? 'pointer' : 'default',
+                                    transition: 'filter 0.15s',
+                                    borderLeft: '1px solid var(--border-light)'
+                                  }}
+                                >
+                                  {val > 0 ? val : '—'}
+                                </td>
+                              );
+                            })}
+                            <td style={{ borderLeft: '1px solid var(--border-light)' }}>
+                              {renderClickableNum(r.count, { title: `ClickUp Status: ${r.status}`, bucket: 'active', rowClickupStatus: r.status }, 'var(--text-primary)', true)}
+                            </td>
+                            <td style={{ color: 'var(--text-secondary)' }}>{share}%</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
           </div>
 
-          {/* 5. Campaign / Comms Analytics + Milestone POC Performance (side by side) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem' }}>
-          <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+          {/* 4. Campaign / Comms Analytics */}
+          <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
               <div style={{
                 padding: '0.65rem 0.9rem',
                 borderBottom: '1px solid var(--border)',
@@ -1034,7 +1124,8 @@ export const AnalyticsView: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                  <div className="table-responsive" style={{ maxHeight: '190px', overflowY: 'auto', borderBottom: '1px solid var(--border)' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', alignItems: 'start' }}>
+                  <div className="table-responsive" style={{ borderRight: '1px solid var(--border)' }}>
                     <table className="grid-table" style={{ tableLayout: 'fixed', width: '100%' }}>
                       <colgroup>
                         <col style={{ width: '36%' }} />
@@ -1080,7 +1171,7 @@ export const AnalyticsView: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
-                  <div className="table-responsive" style={{ maxHeight: '220px', overflowY: 'auto' }}>
+                  <div className="table-responsive">
                     <table className="grid-table" style={{ tableLayout: 'fixed', width: '100%' }}>
                       <colgroup>
                         <col style={{ width: '36%' }} />
@@ -1126,12 +1217,13 @@ export const AnalyticsView: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
+                  </div>
                 </>
               )}
           </div>
 
-          {/* 6. Milestone POC Performance */}
-          <div style={{ border: '1px solid var(--border)', backgroundColor: 'var(--panel-bg)' }}>
+          {/* 5. Milestone POC Performance (Full Width — No Clipping) */}
+          <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
             <div style={{
               padding: '0.65rem 0.9rem',
               borderBottom: '1px solid var(--border)',
@@ -1147,7 +1239,7 @@ export const AnalyticsView: React.FC = () => {
                 Based on per-milestone ClickUp POCs
               </span>
             </div>
-            <div className="table-responsive" style={{ maxHeight: '340px', overflowY: 'auto' }}>
+            <div className="table-responsive">
               <table className="grid-table">
                 <thead>
                   <tr>
