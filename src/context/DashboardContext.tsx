@@ -17,6 +17,7 @@ import type {
   ConfigSpeaker,
   ConfigProductGroup,
   ConfigStatus,
+  ConfigOrganization,
   ConfigCategory,
   ConfigProgram,
   ConfigCohort,
@@ -168,6 +169,11 @@ interface DashboardContextType {
   addStatus: (item: ConfigStatus) => void;
   updateStatus: (id: string, updated: Partial<ConfigStatus>) => void;
   deleteStatus: (id: string) => void;
+
+  organizations: ConfigOrganization[];
+  addOrganization: (item: ConfigOrganization) => Promise<boolean>;
+  updateOrganization: (id: string, updated: Partial<ConfigOrganization>) => Promise<boolean>;
+  deleteOrganization: (id: string) => void;
 
   categories: ConfigCategory[];
   addCategory: (item: ConfigCategory) => Promise<boolean>;
@@ -849,6 +855,11 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [statuses, setStatuses] = useState<ConfigStatus[]>(() => {
     const data = localStorage.getItem('config-statuses');
     return data ? JSON.parse(data) : initialStatuses;
+  });
+
+  const [organizations, setOrganizations] = useState<ConfigOrganization[]>(() => {
+    const data = localStorage.getItem('config-organizations');
+    return data ? JSON.parse(data) : [];
   });
 
   const [categories, setCategories] = useState<ConfigCategory[]>(() => {
@@ -2017,6 +2028,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
         if (db.productGroups !== undefined)                  { setProductGroups(db.productGroups); updatedSheets++; }
         if (db.statuses !== undefined)                       { setStatuses(db.statuses);           updatedSheets++; }
+        if (db.organizations !== undefined)                  { setOrganizations(db.organizations); updatedSheets++; }
         if (db.categories !== undefined)                     { setCategories(db.categories);       updatedSheets++; }
         if (db.programs !== undefined)                       { setPrograms(db.programs);           updatedSheets++; }
         if (db.cohorts !== undefined)                         { setCohorts(db.cohorts);             updatedSheets++; }
@@ -3167,6 +3179,34 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     persistChange('delete', 'statuses', id, null);
   };
 
+  const addOrganization = async (item: ConfigOrganization): Promise<boolean> => {
+    setOrganizations(prev => [...prev, item]);
+    const saved = await persistChange('create', 'organizations', null, item);
+    if (!saved.success) setOrganizations(prev => prev.filter(org => org.id !== item.id));
+    return saved.success;
+  };
+  const updateOrganization = async (id: string, updated: Partial<ConfigOrganization>): Promise<boolean> => {
+    const previous = organizations.find(org => org.id === id);
+    const nextItem = previous ? { ...previous, ...updated } : undefined;
+    if (!nextItem) return false;
+    setOrganizations(prev => prev.map(org => org.id === id ? nextItem : org));
+    const saved = await persistChange('update', 'organizations', id, nextItem);
+    if (!saved.success && previous) {
+      setOrganizations(prev => prev.map(org => org.id === id ? previous : org));
+    }
+    return saved.success;
+  };
+  const deleteOrganization = (id: string) => {
+    setCategories(prev => prev.map(cat => {
+      if (cat.organizationId !== id) return cat;
+      const updated = { ...cat, organizationId: '' };
+      persistChange('update', 'categories', cat.id, updated);
+      return updated;
+    }));
+    setOrganizations(prev => prev.filter(org => org.id !== id));
+    persistChange('delete', 'organizations', id, null);
+  };
+
   const addCategory = async (item: ConfigCategory): Promise<boolean> => {
     setCategories(prev => [...prev, item]);
     const saved = await persistChange('create', 'categories', null, item);
@@ -3581,6 +3621,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       speakers, addSpeaker, updateSpeaker, deleteSpeaker,
       productGroups, addProductGroup, updateProductGroup, deleteProductGroup,
       statuses, addStatus, updateStatus, deleteStatus,
+      organizations, addOrganization, updateOrganization, deleteOrganization,
       categories, addCategory, updateCategory, deleteCategory,
       programs, addProgram, updateProgram, deleteProgram,
       cohorts, addCohort, updateCohort, deleteCohort,

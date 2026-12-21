@@ -870,13 +870,25 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
             <ArrowLeft size={12} />
           </button>
           <span>
-            {activeTab === 'issues' ? 'Daily Needs' :
-              activeTab === 'projects' ? 'Student Projects' :
-                activeTab === 'meetings' ? 'Student Meetings' :
-                  activeTab === 'admin' ? 'Admin Meetings' :
-                    activeTab === 'content' ? 'Content Pipeline' :
-                      activeTab === 'plan' ? 'Sprint Planning' :
-                        'Priority Requests'}
+            {({
+              dashboard: 'Dashboard',
+              'my-tasks': 'My Tasks',
+              plan: 'Sprint Planning',
+              calendar: 'Calendar View',
+              analytics: 'Analytics',
+              'product-wise': 'Product Breakdown',
+              'feature-requests': 'Requested Features',
+              issues: 'Daily Needs',
+              challenges: 'Challenges Tracker',
+              campaigns: 'Campaign Builder',
+              repository: 'Repository',
+              'tarun-meetings': 'Tarun Sir Meetings',
+              admin: 'Admin Meetings',
+              meetings: 'Student Meetings',
+              projects: 'Student Projects',
+              content: 'Content Pipeline',
+              deleted: 'Deleted',
+            } as Record<string, string>)[activeTab] || 'Priority Requests'}
           </span>
           <span>/</span>
           <span style={{ color: !item.product ? '#f97316' : 'var(--text-primary)', fontWeight: 600 }}>

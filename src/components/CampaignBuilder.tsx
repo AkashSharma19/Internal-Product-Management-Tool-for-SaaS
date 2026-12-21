@@ -84,7 +84,7 @@ export const CampaignBuilder: React.FC = () => {
   const {
     campaigns,
     speakers,
-    categories,
+    organizations,
     currentUser,
     canUserEdit,
     addCampaign,
@@ -110,14 +110,19 @@ export const CampaignBuilder: React.FC = () => {
 
   const owners = useMemo(() => speakers.filter(speaker => speaker.role !== 'Guest'), [speakers]);
 
-  const allRecipients = useMemo(() => {
+  const organizationRecipients = useMemo(() => {
     const set = new Set<string>();
-    categories.forEach(c => c.name && set.add(c.name.trim()));
+    organizations.forEach(o => o.name && set.add(o.name.trim()));
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [organizations]);
+
+  const allRecipients = useMemo(() => {
+    const set = new Set<string>(organizationRecipients);
     campaigns.forEach(c => {
       (c.sentTo || []).forEach(r => r && set.add(r.trim()));
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [categories, campaigns]);
+  }, [organizationRecipients, campaigns]);
 
   const allChannels = useMemo(() => {
     const set = new Set<string>(CHANNEL_PRESETS);
@@ -685,7 +690,7 @@ export const CampaignBuilder: React.FC = () => {
               <div className="campaign-field campaign-form-full" style={{ marginTop: 10 }}>
                 <label>Sent To (Recipients)</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
-                  {Array.from(new Set([...allRecipients, ...(featureEditor.sentTo || [])])).map(rec => {
+                  {Array.from(new Set([...organizationRecipients, ...(featureEditor.sentTo || [])])).map(rec => {
                     const selected = (featureEditor.sentTo || []).some(r => r.toLowerCase() === rec.toLowerCase());
                     return (
                       <button

@@ -22,6 +22,7 @@ import {
   ConfigSpeakerModel,
   ConfigProductGroupModel,
   ConfigStatusModel,
+  ConfigOrganizationModel,
   ConfigCategoryModel,
   ConfigProgramModel,
   ConfigCohortModel,
@@ -56,6 +57,7 @@ const modelsMap: Record<string, any> = {
   speakers: ConfigSpeakerModel,
   productGroups: ConfigProductGroupModel,
   statuses: ConfigStatusModel,
+  organizations: ConfigOrganizationModel,
   categories: ConfigCategoryModel,
   programs: ConfigProgramModel,
   cohorts: ConfigCohortModel,
@@ -249,7 +251,7 @@ export default async function handler(req: any, res: any) {
         if (action === 'init') {
           const results: Record<string, any[]> = {};
           const allowedKeys = [
-            'settings', 'speakers', 'statuses', 'productGroups', 'categories', 'programs', 'cohorts',
+            'settings', 'speakers', 'statuses', 'productGroups', 'organizations', 'categories', 'programs', 'cohorts',
             'formConfigs', 'products', 'feedbackSubmissions', 'comments', 'directoryContacts', 
             'repoTabs', 'repoDocs', 'challenges', 'stickyNotes',
             'plans', 'projects', 'amaSessions', 'studentMeetings', 'adminCalls', 'tarunSirMeetings', 
@@ -308,7 +310,7 @@ export default async function handler(req: any, res: any) {
                   }
                   return formatted;
                 });
-              } else if (key === 'categories' || key === 'programs' || key === 'cohorts') {
+              } else if (key === 'organizations' || key === 'categories' || key === 'programs' || key === 'cohorts') {
                 results[key] = [...rawItems].sort((a: any, b: any) => (a.order || 0) - (b.order || 0));
               } else {
                 results[key] = rawItems.map((item: any) => ({
@@ -318,6 +320,48 @@ export default async function handler(req: any, res: any) {
               }
             }
           }));
+          // Auto-seed MU & TETR organizations if none exist, and link unmapped MU / TETR categories
+          if (!results['organizations'] || results['organizations'].length === 0) {
+            await Promise.all([
+              ConfigOrganizationModel.findOneAndUpdate(
+                { id: 'org-mu' },
+                { $setOnInsert: { id: 'org-mu', name: 'MU', order: 0, active: true } },
+                { upsert: true, new: true }
+              ),
+              ConfigOrganizationModel.findOneAndUpdate(
+                { id: 'org-tetr' },
+                { $setOnInsert: { id: 'org-tetr', name: 'TETR', order: 1, active: true } },
+                { upsert: true, new: true }
+              )
+            ]);
+            const seededOrgs = await ConfigOrganizationModel.find({}).lean();
+            results['organizations'] = [...seededOrgs].sort((a: any, b: any) => (a.order || 0) - (b.order || 0));
+          }
+          const muOrg = (results['organizations'] || []).find((o: any) => String(o.name || '').trim().toLowerCase() === 'mu');
+          const tetrOrg = (results['organizations'] || []).find((o: any) => String(o.name || '').trim().toLowerCase() === 'tetr');
+          if ((muOrg || tetrOrg) && Array.isArray(results['categories'])) {
+            const muIds: string[] = [];
+            const tetrIds: string[] = [];
+            results['categories'] = results['categories'].map((cat: any) => {
+              if (cat.organizationId) return cat;
+              const nm = String(cat.name || '').trim();
+              if (muOrg && /^mu(\s*-|\s+|$)/i.test(nm)) {
+                muIds.push(cat.id);
+                return { ...cat, organizationId: muOrg.id };
+              }
+              if (tetrOrg && /^tetr(\s*-|\s+|$)/i.test(nm)) {
+                tetrIds.push(cat.id);
+                return { ...cat, organizationId: tetrOrg.id };
+              }
+              return cat;
+            });
+            if (muIds.length > 0 && muOrg) {
+              await ConfigCategoryModel.updateMany({ id: { $in: muIds } }, { $set: { organizationId: muOrg.id } });
+            }
+            if (tetrIds.length > 0 && tetrOrg) {
+              await ConfigCategoryModel.updateMany({ id: { $in: tetrIds } }, { $set: { organizationId: tetrOrg.id } });
+            }
+          }
           return res.status(200).json({ success: true, data: results });
         }
 
@@ -6096,7 +6140,7 @@ export default async function handler(req: any, res: any) {
               }
               return s;
             });
-          } else if (key === 'statuses' || key === 'productGroups' || key === 'categories' || key === 'programs' || key === 'cohorts' || key === 'comments') {
+          } else if (key === 'statuses' || key === 'productGroups' || key === 'organizations' || key === 'categories' || key === 'programs' || key === 'cohorts' || key === 'comments') {
             results[key] = await modelsMap[key].find({}).lean();
           } else if (key === 'speakers') {
             // Return speakers (without passwords) so the frontend can restore guest sessions on refresh
@@ -8499,6 +8543,17 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           commentSyncParent = await DailyIssueModel.findOne({ id: data.itemId }).lean();
           data.syncStatus = commentSyncParent?.externalSource === 'coachlms' ? 'pending' : 'local';
         }
+        if (type === 'organizations') {
+          const orgName = String(data?.name || '').trim();
+          if (!orgName) {
+            return res.status(400).json({ success: false, error: 'Organization name is required.' });
+          }
+          const duplicate = await Model.findOne({ name: { $regex: `^${orgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }).lean();
+          if (duplicate) {
+            return res.status(409).json({ success: false, error: `An organization named "${orgName}" already exists.` });
+          }
+          data.name = orgName;
+        }
         if (type === 'categories') {
           const categoryName = String(data?.name || '').trim();
           if (!categoryName) {
@@ -8546,6 +8601,21 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           if (data.committedDate !== undefined && String(data.committedDate || '').trim() && !parseDate(String(data.committedDate))) {
             return res.status(400).json({ success: false, error: 'Committed Date is invalid.' });
           }
+        }
+
+        if (type === 'organizations' && data?.name !== undefined) {
+          const orgName = String(data.name).trim();
+          if (!orgName) {
+            return res.status(400).json({ success: false, error: 'Organization name is required.' });
+          }
+          const duplicate = await Model.findOne({
+            id: { $ne: id },
+            name: { $regex: `^${orgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' }
+          }).lean();
+          if (duplicate) {
+            return res.status(409).json({ success: false, error: `An organization named "${orgName}" already exists.` });
+          }
+          data.name = orgName;
         }
 
         if (type === 'categories' && data?.name !== undefined) {
@@ -8874,6 +8944,9 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
         
         // Use key for settings, and id for all other tables
         const query = type === 'settings' ? { key: id } : { id };
+        if (type === 'organizations') {
+          await modelsMap['categories'].updateMany({ organizationId: id }, { $set: { organizationId: '' } });
+        }
         if (type === 'categories') {
           await Promise.all([
             modelsMap['programs'].updateMany({ categoryId: id }, { $set: { categoryId: '' } }),

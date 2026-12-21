@@ -450,9 +450,17 @@ export interface ConfigStatus {
   scope: 'product' | 'ama' | 'student' | 'content' | 'all'; // which dropdowns this applies to
 }
 
+export interface ConfigOrganization {
+  id: string;
+  name: string;
+  order?: number;
+  active?: boolean;
+}
+
 export interface ConfigCategory {
   id: string;
   name: string;
+  organizationId?: string;
   order?: number;
   active?: boolean;
 }

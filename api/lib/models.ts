@@ -375,10 +375,23 @@ const ConfigStatusSchema = new Schema({
   scope: { type: String, default: "all" }
 });
 
+// Organization
+const ConfigOrganizationSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  name: { type: String, required: true, trim: true },
+  order: { type: Number, default: 0 },
+  active: { type: Boolean, default: true }
+});
+ConfigOrganizationSchema.index(
+  { name: 1 },
+  { unique: true, collation: { locale: 'en', strength: 2 } }
+);
+
 // Category
 const ConfigCategorySchema = new Schema({
   id: { type: String, required: true, unique: true },
   name: { type: String, required: true, trim: true },
+  organizationId: { type: String, default: "" },
   order: { type: Number, default: 0 },
   active: { type: Boolean, default: true }
 });
@@ -470,6 +483,7 @@ export const FeatureAdoptionModel = mongoose.models.FeatureAdoption || mongoose.
 export const ConfigSpeakerModel = mongoose.models.ConfigSpeaker || mongoose.model('ConfigSpeaker', ConfigSpeakerSchema);
 export const ConfigProductGroupModel = mongoose.models.ConfigProductGroup || mongoose.model('ConfigProductGroup', ConfigProductGroupSchema);
 export const ConfigStatusModel = mongoose.models.ConfigStatus || mongoose.model('ConfigStatus', ConfigStatusSchema);
+export const ConfigOrganizationModel = mongoose.models.ConfigOrganization || mongoose.model('ConfigOrganization', ConfigOrganizationSchema);
 export const ConfigCategoryModel = mongoose.models.ConfigCategory || mongoose.model('ConfigCategory', ConfigCategorySchema);
 export const ConfigProgramModel = mongoose.models.ConfigProgram || mongoose.model('ConfigProgram', ConfigProgramSchema);
 export const ConfigCohortModel = mongoose.models.ConfigCohort || mongoose.model('ConfigCohort', ConfigCohortSchema);

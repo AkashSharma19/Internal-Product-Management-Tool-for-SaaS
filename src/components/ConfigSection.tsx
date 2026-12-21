@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useDashboard } from '../context/DashboardContext';
-import type { ConfigSpeaker, ConfigProductGroup, ConfigStatus, ConfigCategory, ConfigProgram, ConfigCohort, FeedbackFormField, FeedbackFormConfig } from '../types';
+import type { ConfigSpeaker, ConfigProductGroup, ConfigStatus, ConfigOrganization, ConfigCategory, ConfigProgram, ConfigCohort, FeedbackFormField, FeedbackFormConfig } from '../types';
 import { APP_TAB_GROUPS, ALL_APP_TAB_IDS } from '../constants/tabs';
 import { Plus, Trash2, Check, X, Pencil, Users, Layers, Tag, Key, Eye, EyeOff, RefreshCw, AlertCircle, ClipboardList, ChevronUp, ChevronDown, Shield, Calendar, Copy, Link, Zap, Mail, Sparkles, Lock, GripVertical, CheckCircle, Info, Search } from 'lucide-react';
 
@@ -1654,10 +1654,17 @@ const ClickUpStatusesSection: React.FC = () => {
 
 const ProgramsSection: React.FC = () => {
   const { 
+    organizations, addOrganization, updateOrganization, deleteOrganization,
     categories, addCategory, updateCategory, deleteCategory,
     programs, addProgram, updateProgram, deleteProgram,
     cohorts, addCohort, updateCohort, deleteCohort, canUserEdit, confirm, alert
   } = useDashboard();
+
+  const [activeOrganizationId, setActiveOrganizationId] = useState<string>('__all__');
+  const [editingOrganizationId, setEditingOrganizationId] = useState<string | null>(null);
+  const [organizationName, setOrganizationName] = useState('');
+  const [showAddOrganization, setShowAddOrganization] = useState(false);
+  const [newOrganizationName, setNewOrganizationName] = useState('');
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>('__all__');
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
@@ -1848,21 +1855,76 @@ const ProgramsSection: React.FC = () => {
     setAddingCohortForProgramId(null);
   };
 
-  const sortedCategories: ConfigCategory[] = [...categories].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const sortedOrganizations: ConfigOrganization[] = [...organizations].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const activeOrgKey = activeOrganizationId === '__all__'
+    ? null
+    : activeOrganizationId === '__uncategorized__'
+      ? ''
+      : activeOrganizationId;
+
+  const sortedCategories: ConfigCategory[] = [...categories]
+    .filter(c => activeOrgKey === null || (c.organizationId || '') === activeOrgKey)
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+  const allSortedCategories: ConfigCategory[] = [...categories].sort((a, b) => (a.order || 0) - (b.order || 0));
   const activeCategoryKey = activeCategoryId === '__all__'
     ? null
     : activeCategoryId === '__uncategorized__'
       ? ''
       : activeCategoryId;
-  const filteredPrograms = localPrograms.filter(p => 
-    (activeCategoryKey === null || (p.categoryId || '') === activeCategoryKey) &&
-    p.name.toLowerCase().includes(programSearch.toLowerCase())
-  );
+  const orgCategoryIds = new Set(sortedCategories.map(c => c.id));
+  const filteredPrograms = localPrograms.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(programSearch.toLowerCase());
+    if (!matchesSearch) return false;
+    if (activeCategoryKey === null) {
+      if (activeOrgKey === null) return true;
+      return orgCategoryIds.has(p.categoryId || '');
+    }
+    return (p.categoryId || '') === activeCategoryKey;
+  });
 
   const activeProgram = filteredPrograms.find(p => p.id === activeProgramId);
   const activeProgramCohorts = activeProgram 
     ? localCohorts.filter(c => c.programId === activeProgram.id && c.name.toLowerCase().includes(cohortSearch.toLowerCase()))
     : [];
+
+  const orgNameExists = (name: string, excludeId?: string) => organizations.some(org =>
+    org.id !== excludeId && org.name.trim().toLowerCase() === name.trim().toLowerCase()
+  );
+
+  const handleAddOrganization = async () => {
+    const name = newOrganizationName.trim();
+    if (!name) return;
+    if (orgNameExists(name)) {
+      await alert(`An organization named "${name}" already exists.`, 'Duplicate Organization', 'OK', 'warning');
+      return;
+    }
+    const id = `org-${Date.now()}`;
+    const saved = await addOrganization({ id, name, order: organizations.length, active: true });
+    if (!saved) {
+      await alert('The organization could not be saved. Verify that the name is unique.', 'Organization Not Saved', 'OK', 'danger');
+      return;
+    }
+    setActiveOrganizationId(id);
+    setActiveCategoryId('__all__');
+    setActiveProgramId(null);
+    setNewOrganizationName('');
+    setShowAddOrganization(false);
+  };
+
+  const handleSaveOrganization = async (orgId: string) => {
+    const name = organizationName.trim();
+    if (!name) return;
+    if (orgNameExists(name, orgId)) {
+      await alert(`An organization named "${name}" already exists.`, 'Duplicate Organization', 'OK', 'warning');
+      return;
+    }
+    const saved = await updateOrganization(orgId, { name });
+    if (!saved) {
+      await alert('The organization could not be renamed. Verify that the name is unique.', 'Organization Not Saved', 'OK', 'danger');
+      return;
+    }
+    setEditingOrganizationId(null);
+  };
 
   const categoryNameExists = (name: string, excludeId?: string) => categories.some(category =>
     category.id !== excludeId && category.name.trim().toLowerCase() === name.trim().toLowerCase()
@@ -1876,7 +1938,8 @@ const ProgramsSection: React.FC = () => {
       return;
     }
     const id = `cat-${Date.now()}`;
-    const saved = await addCategory({ id, name, order: categories.length, active: true });
+    const orgId = activeOrgKey && activeOrgKey !== '' ? activeOrgKey : '';
+    const saved = await addCategory({ id, name, organizationId: orgId, order: categories.length, active: true });
     if (!saved) {
       await alert('The category could not be saved. Refresh the page and verify that the name is unique.', 'Category Not Saved', 'OK', 'danger');
       return;
@@ -1901,19 +1964,96 @@ const ProgramsSection: React.FC = () => {
     setEditingCategoryId(null);
   };
 
+  const selectedCategoryObj = categories.find(c => c.id === activeCategoryId);
+
   return (
     <SectionCard
       icon={<Layers size={16} />}
-      title="Categories, Programs & Cohorts"
-      subtitle="Manage the three-level academic hierarchy used to classify meetings and student cohorts"
+      title="Organizations, Categories, Programs & Cohorts"
+      subtitle="Manage the four-level academic hierarchy used to classify programs and student cohorts"
     >
-      <div style={{ display: 'flex', gap: '1.25rem', minHeight: '450px' }}>
-        {/* LEVEL 1: Categories */}
-        <div style={{ width: '230px', flexShrink: 0, borderRight: '1.5px solid var(--border)', paddingRight: '1rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+      <div style={{ display: 'flex', gap: '1.15rem', minHeight: '450px', overflowX: 'auto' }}>
+        {/* LEVEL 1: Organizations */}
+        <div style={{ width: '190px', flexShrink: 0, borderRight: '1.5px solid var(--border)', paddingRight: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Organizations</span>
+            {canUserEdit && <button onClick={() => setShowAddOrganization(true)} style={{ background: 'none', border: 0, color: 'var(--primary)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600 }}><Plus size={12} /> Add</button>}
+          </div>
+          {showAddOrganization && (
+            <div style={{ display: 'flex', gap: 4 }}>
+              <input autoFocus className="config-input" placeholder="Org name" value={newOrganizationName} onChange={e => setNewOrganizationName(e.target.value)} onKeyDown={e => {
+                if (e.key === 'Enter') void handleAddOrganization();
+                if (e.key === 'Escape') setShowAddOrganization(false);
+              }} style={{ minWidth: 0, width: '100%', padding: '5px 7px' }} />
+              <IconBtn onClick={() => { void handleAddOrganization(); }} success title="Add"><Check size={11} /></IconBtn>
+            </div>
+          )}
+          {[
+            { id: '__all__', name: 'All Categories', active: true } as ConfigOrganization,
+            ...sortedOrganizations,
+            { id: '__uncategorized__', name: 'Unassigned', active: true } as ConfigOrganization
+          ].map(org => {
+            const isAll = org.id === '__all__';
+            const isUncat = org.id === '__uncategorized__';
+            const isVirtual = isAll || isUncat;
+            const selected = activeOrganizationId === org.id;
+            const count = isAll
+              ? categories.length
+              : categories.filter(c => (c.organizationId || '') === (isUncat ? '' : org.id)).length;
+            return <div key={org.id} onClick={() => {
+              setActiveOrganizationId(org.id);
+              setActiveCategoryId('__all__');
+              const matchingCats = new Set(
+                categories.filter(c => isAll || (c.organizationId || '') === (isUncat ? '' : org.id)).map(c => c.id)
+              );
+              const firstProg = localPrograms.find(p => isAll || matchingCats.has(p.categoryId || ''));
+              setActiveProgramId(firstProg?.id || null);
+            }} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 9px', borderRadius: 8, cursor: 'pointer', background: selected ? 'var(--primary-glow)' : 'transparent', border: `1px solid ${selected ? 'var(--primary)' : 'transparent'}` }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {editingOrganizationId === org.id ? <input autoFocus className="config-input" value={organizationName} onClick={e => e.stopPropagation()} onChange={e => setOrganizationName(e.target.value)} onKeyDown={e => {
+                  if (e.key === 'Enter') void handleSaveOrganization(org.id);
+                  if (e.key === 'Escape') setEditingOrganizationId(null);
+                }} style={{ width: '100%', padding: '2px 5px' }} /> : <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>{org.name}</span>}
+              </div>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{count}</span>
+              {canUserEdit && selected && !isVirtual && editingOrganizationId !== org.id && <>
+                <IconBtn onClick={() => { setEditingOrganizationId(org.id); setOrganizationName(org.name); }} title="Rename"><Pencil size={10} /></IconBtn>
+                <IconBtn onClick={async () => {
+                  if (await confirm(`Delete organization "${org.name}"? Its categories will become Unassigned.`, 'Delete Organization')) {
+                    deleteOrganization(org.id); setActiveOrganizationId('__uncategorized__'); setActiveCategoryId('__all__'); setActiveProgramId(null);
+                  }
+                }} danger title="Delete"><Trash2 size={10} /></IconBtn>
+              </>}
+            </div>;
+          })}
+        </div>
+
+        {/* LEVEL 2: Categories */}
+        <div style={{ width: '220px', flexShrink: 0, borderRight: '1.5px solid var(--border)', paddingRight: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Categories</span>
             {canUserEdit && <button onClick={() => setShowAddCategory(true)} style={{ background: 'none', border: 0, color: 'var(--primary)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600 }}><Plus size={12} /> Add</button>}
           </div>
+          {canUserEdit && selectedCategoryObj && sortedOrganizations.length > 0 && (
+            <select
+              className="config-input"
+              value={selectedCategoryObj.organizationId || ''}
+              onChange={(e) => {
+                const orgId = e.target.value;
+                void updateCategory(selectedCategoryObj.id, { organizationId: orgId });
+                if (activeOrgKey !== null && orgId !== activeOrgKey) {
+                  setActiveOrganizationId(orgId || '__uncategorized__');
+                }
+              }}
+              title={`Move "${selectedCategoryObj.name}" to another organization`}
+              style={{ padding: '4px 7px', fontSize: '0.74rem', width: '100%' }}
+            >
+              <option value="">Org: Unassigned</option>
+              {sortedOrganizations.map(org => (
+                <option key={org.id} value={org.id}>Org: {org.name}</option>
+              ))}
+            </select>
+          )}
           {showAddCategory && (
             <div style={{ display: 'flex', gap: 4 }}>
               <input autoFocus className="config-input" placeholder="Category name" value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} onKeyDown={e => {
@@ -1933,11 +2073,15 @@ const ProgramsSection: React.FC = () => {
             const isVirtual = isAll || isUncategorized;
             const selected = activeCategoryId === category.id;
             const count = isAll
-              ? programs.length
+              ? (activeOrgKey === null ? programs.length : programs.filter(p => orgCategoryIds.has(p.categoryId || '')).length)
               : programs.filter(p => (p.categoryId || '') === (isUncategorized ? '' : category.id)).length;
             return <div key={category.id} onClick={() => {
               setActiveCategoryId(category.id);
-              const first = localPrograms.find(p => isAll || (p.categoryId || '') === (isUncategorized ? '' : category.id));
+              const first = localPrograms.find(p =>
+                isAll
+                  ? (activeOrgKey === null || orgCategoryIds.has(p.categoryId || ''))
+                  : (p.categoryId || '') === (isUncategorized ? '' : category.id)
+              );
               setActiveProgramId(first?.id || null);
             }} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 9px', borderRadius: 8, cursor: 'pointer', background: selected ? 'var(--primary-glow)' : 'transparent', border: `1px solid ${selected ? 'var(--primary)' : 'transparent'}` }}>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -2187,7 +2331,7 @@ const ProgramsSection: React.FC = () => {
                       style={{ padding: '5px 8px', fontSize: '0.75rem', width: '170px' }}
                     >
                       <option value="">Uncategorized</option>
-                      {sortedCategories.map(category => (
+                      {allSortedCategories.map(category => (
                         <option key={category.id} value={category.id}>{category.name}</option>
                       ))}
                     </select>
