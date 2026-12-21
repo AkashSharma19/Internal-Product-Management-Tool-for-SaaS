@@ -6157,29 +6157,44 @@ body.read-only-mode .btn:has(svg.lucide-plus) {
 
 .rich-editor-content h1,
 .google-doc-canvas h1 {
-  font-size: 1.5rem;
+  font-size: 1.5rem !important;
   font-weight: 700;
   margin-top: 1rem;
   margin-bottom: 0.5rem;
   color: var(--text-primary);
 }
 
+.rich-editor-content h1 *,
+.google-doc-canvas h1 * {
+  font-size: inherit !important;
+}
+
 .rich-editor-content h2,
 .google-doc-canvas h2 {
-  font-size: 1.25rem;
+  font-size: 1.25rem !important;
   font-weight: 600;
   margin-top: 0.85rem;
   margin-bottom: 0.4rem;
   color: var(--text-primary);
 }
 
+.rich-editor-content h2 *,
+.google-doc-canvas h2 * {
+  font-size: inherit !important;
+}
+
 .rich-editor-content h3,
 .google-doc-canvas h3 {
-  font-size: 1.1rem;
+  font-size: 1.1rem !important;
   font-weight: 600;
   margin-top: 0.75rem;
   margin-bottom: 0.35rem;
   color: var(--text-primary);
+}
+
+.rich-editor-content h3 *,
+.google-doc-canvas h3 * {
+  font-size: inherit !important;
 }
 
 .rich-editor-content ul,
@@ -6513,6 +6528,11 @@ body.read-only-mode .btn:has(svg.lucide-plus) {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
   z-index: 20;
   flex-wrap: wrap;
+}
+
+.google-doc-fullpage-workspace .rich-editor-format-controls {
+  flex-wrap: wrap;
+  overflow: visible;
 }
 
 .google-doc-fullpage-workspace .google-doc-canvas-container {
@@ -7125,8 +7145,7 @@ body.read-only-mode .btn:has(svg.lucide-plus) {
   gap: 0.25rem;
   flex: 1 1 auto;
   min-width: 0;
-  overflow-x: hidden;
-  overflow-y: hidden;
+  overflow: visible;
   scrollbar-width: none;
 }
 

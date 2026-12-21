@@ -124,6 +124,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const textColorRef = useRef<HTMLDivElement>(null);
   const highlightColorRef = useRef<HTMLDivElement>(null);
   const moreFormattingRef = useRef<HTMLDivElement>(null);
+  const lastEmittedHtmlRef = useRef<string | null>(null);
+
+  const emitChange = (html: string) => {
+    lastEmittedHtmlRef.current = html;
+    onChange(html);
+  };
 
   // Headings state for Google Docs Outline Sidebar
   const [headings, setHeadings] = useState<DocumentHeading[]>([]);
@@ -171,6 +177,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         (editorRef.current?.contains(activeElement) || canvasRef.current?.contains(activeElement));
       
       if (isEditingThis) return;
+      if (lastEmittedHtmlRef.current !== null && (value === lastEmittedHtmlRef.current || normalizedHtml === lastEmittedHtmlRef.current)) {
+        return;
+      }
 
       if (!fullPage && editorRef.current && editorRef.current.innerHTML !== normalizedHtml) {
         editorRef.current.innerHTML = normalizedHtml;
@@ -385,7 +394,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     if (!canEdit) return;
     isUpdatingRef.current = true;
     const target = e.currentTarget;
-    onChange(target.innerHTML);
+    emitChange(target.innerHTML);
 
     if (isDocumentView) {
       extractHeadings();
@@ -406,7 +415,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     isFocusedRef.current = false;
     if (!canEdit) return;
     const target = e.currentTarget;
-    onChange(target.innerHTML);
+    emitChange(target.innerHTML);
   };
 
   // Updates active toolbar state highlights based on cursor selection
@@ -523,14 +532,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         if (node.nodeType === Node.ELEMENT_NODE) {
           const el = node as HTMLElement;
           const styleAttr = el.getAttribute('style');
-          if (styleAttr && /(font-family|font\s*:)/i.test(styleAttr)) {
+          if (styleAttr && /(font-family|font-size|font\s*:)/i.test(styleAttr)) {
             const cleanedStyle = styleAttr
               .split(';')
               .map(p => p.trim())
               .filter(p => {
                 if (!p) return false;
                 const propName = p.split(':')[0].trim().toLowerCase();
-                return propName !== 'font-family' && propName !== 'font';
+                return propName !== 'font-family' && propName !== 'font-size' && propName !== 'font';
               })
               .join(';');
             if (cleanedStyle) {
@@ -539,8 +548,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               el.removeAttribute('style');
             }
           }
-          if (el.tagName.toLowerCase() === 'font' && el.hasAttribute('face')) {
-            el.removeAttribute('face');
+          if (el.tagName.toLowerCase() === 'font') {
+            if (el.hasAttribute('face')) el.removeAttribute('face');
+            if (el.hasAttribute('size')) el.removeAttribute('size');
           }
         }
 
@@ -608,24 +618,24 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     
     if (!finalHtml) return;
 
-    // Insert rich-formatted HTML at selection cursor
-    const selection = window.getSelection();
-    if (selection && selection.rangeCount > 0) {
-      selection.deleteFromDocument();
-      const range = selection.getRangeAt(0);
-      const fragment = range.createContextualFragment(finalHtml);
-      range.insertNode(fragment);
-      
-      // Move caret to after pasted content
-      selection.collapseToEnd();
-      
-      // Trigger onChange
-      const activeEditor = isDocumentView ? canvasRef.current : editorRef.current;
-      if (activeEditor) {
-        onChange(activeEditor.innerHTML);
-        if (isDocumentView) {
-          extractHeadings();
-        }
+    // Insert rich-formatted HTML via execCommand first so the browser's native Ctrl+Z undo stack is preserved
+    const insertedWithExec = typeof document !== 'undefined' && document.execCommand('insertHTML', false, finalHtml);
+    if (!insertedWithExec) {
+      const selection = window.getSelection();
+      if (selection && selection.rangeCount > 0) {
+        selection.deleteFromDocument();
+        const range = selection.getRangeAt(0);
+        const fragment = range.createContextualFragment(finalHtml);
+        range.insertNode(fragment);
+        selection.collapseToEnd();
+      }
+    }
+
+    const activeEditor = isDocumentView ? canvasRef.current : editorRef.current;
+    if (activeEditor) {
+      emitChange(activeEditor.innerHTML);
+      if (isDocumentView) {
+        extractHeadings();
       }
     }
   };
@@ -1101,7 +1111,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     
     // Trigger change sync
     if (activeEditor) {
-      onChange(activeEditor.innerHTML);
+      emitChange(activeEditor.innerHTML);
       if (isDocumentView) {
         extractHeadings();
       }
@@ -1119,6 +1129,24 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     // Map to bracketed tag format for complete browser compatibility (Chrome/Safari formatBlock requirement)
     const tag = `<${format.toUpperCase()}>`;
     executeCommand('formatBlock', tag);
+    if (/^h[1-6]$/i.test(format)) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        let node: Node | null = sel.anchorNode;
+        while (node && node !== document.body) {
+          if (node.nodeType === Node.ELEMENT_NODE && /^H[1-6]$/.test((node as Element).tagName)) {
+            const headingEl = node as HTMLElement;
+            headingEl.style.removeProperty('font-size');
+            headingEl.querySelectorAll<HTMLElement>('[style*="font-size"], font[size]').forEach(child => {
+              child.style.removeProperty('font-size');
+              if (child.tagName === 'FONT') child.removeAttribute('size');
+            });
+            break;
+          }
+          node = node.parentNode;
+        }
+      }
+    }
   };
 
   const handleAddLink = () => {
@@ -1205,7 +1233,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         e.preventDefault();
         document.execCommand(e.shiftKey ? 'outdent' : 'indent', false);
         const target = e.currentTarget;
-        onChange(target.innerHTML);
+        emitChange(target.innerHTML);
         updateActiveStates();
       }
     }
@@ -1503,6 +1531,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               type="button"
               className="rich-editor-btn active"
               style={{ width: 'auto', padding: '0 8px', gap: '4px', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => setShowTableDropdown(!showTableDropdown)}
             >
               <Table size={14} />
