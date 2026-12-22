@@ -1633,7 +1633,7 @@ export default async function handler(req: any, res: any) {
           const noStatusCond = { $or: [{ clickupStatus: { $exists: false } }, { clickupStatus: null }, { clickupStatus: '' }, { clickupStatus: /^\s*$/ }] };
           const noStatusFilter: any = { ...baseFilter, ...noStatusCond };
 
-          const statusRegexes = clickupLabelStatuses.map(s => new RegExp('^' + escapeReg(s) + '$', 'i'));
+          const statusRegexes = clickupLabelStatuses.map(s => new RegExp('^\\s*' + escapeReg(s).replace(/\s+/g, '\\s+') + '\\s*$', 'i'));
           const statusFilter: any = statusRegexes.length > 0
             ? { ...baseFilter, clickupStatus: { $in: statusRegexes } }
             : null;
@@ -1782,16 +1782,17 @@ export default async function handler(req: any, res: any) {
 
           const allMatched = hasNoClickupAllowed ? [...statusMatched, ...noStatusMatched] : statusMatched;
 
+          const normStatusKey = (val: string) => val.replace(/\s+/g, ' ').trim().toLowerCase();
           const statusCountMap = new Map<string, { label: string; count: number }>();
           clickupLabelStatuses.forEach(st => {
-            const key = st.toLowerCase();
+            const key = normStatusKey(st);
             if (!statusCountMap.has(key)) {
               statusCountMap.set(key, { label: st, count: 0 });
             }
           });
           const productSet = new Set<string>();
           statusMatched.forEach(t => {
-            const key = t.clickupStatus.toLowerCase();
+            const key = normStatusKey(t.clickupStatus);
             const entry = statusCountMap.get(key);
             if (entry) entry.count += 1;
             productSet.add(t.product === '—' ? 'No Product' : t.product);
@@ -1819,11 +1820,11 @@ export default async function handler(req: any, res: any) {
             ? productsParam.split(',').map(s => s.trim()).filter(Boolean)
             : [];
 
-          const sourceList = statusParam.toLowerCase() === 'no clickup status'
+          const sourceList = normStatusKey(statusParam) === 'no clickup status'
             ? noStatusMatched
             : statusParam === 'ALL'
               ? allMatched
-              : statusMatched.filter(t => t.clickupStatus.toLowerCase() === statusParam.toLowerCase());
+              : statusMatched.filter(t => normStatusKey(t.clickupStatus) === normStatusKey(statusParam));
 
           const filtered = sourceList.filter(t => {
             if (filterProducts.length > 0) {
