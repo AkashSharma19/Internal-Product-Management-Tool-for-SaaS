@@ -456,6 +456,35 @@ export default async function handler(req: any, res: any) {
           correctedLegacyDevDate = correctionResult.modifiedCount > 0;
         }
 
+        const metaLines = [
+          program ? `Program: ${program}` : '',
+          raisedByName ? `Raised By: ${raisedByName}` : '',
+          raisedByEmail ? `Email: ${raisedByEmail}` : ''
+        ].filter(Boolean);
+        if (metaLines.length > 0) {
+          const metaCommentId = organizationId
+            ? `productship-meta:${organizationId}:${externalTicketId}`
+            : `productship-meta:${externalTicketId}`;
+          await CommentModel.updateOne(
+            { id: metaCommentId },
+            {
+              $setOnInsert: {
+                id: metaCommentId,
+                itemId: internalTicketId,
+                authorName: raisedByName || createdFrom || 'Coach LMS',
+                authorEmail: raisedByEmail,
+                content: metaLines.join('\n'),
+                source: 'coachlms',
+                organizationId,
+                externalCommentId: `meta:${externalTicketId}`,
+                syncStatus: 'imported',
+                ...(createdAt ? { createdAt } : {})
+              }
+            },
+            { upsert: true }
+          );
+        }
+
         debugEntry.externalTicketId = externalTicketId;
         debugEntry.internalTicketId = internalTicketId;
         debugEntry.created = created;

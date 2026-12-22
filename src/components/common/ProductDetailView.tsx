@@ -68,6 +68,34 @@ export interface ProductDetailViewProps {
   onUpdate: (id: string, updated: Partial<ProductItem>) => void;
 }
 
+const linkifyText = (text: string) => {
+  return String(text || '')
+    .split(/(https?:\/\/[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)/gi)
+    .map((part, idx) => {
+      if (!/^https?:\/\//i.test(part)) return <React.Fragment key={idx}>{part}</React.Fragment>;
+      let cleanUrl = part;
+      let trailing = '';
+      const match = part.match(/[.,;:?!]+$/);
+      if (match) {
+        cleanUrl = part.slice(0, -match[0].length);
+        trailing = match[0];
+      }
+      return (
+        <React.Fragment key={idx}>
+          <a
+            href={cleanUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--primary)', textDecoration: 'underline', wordBreak: 'break-all' }}
+          >
+            {cleanUrl}
+          </a>
+          {trailing}
+        </React.Fragment>
+      );
+    });
+};
+
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBack, onUpdate }) => {
   const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm, workingDays, holidays, workingHoursPerDay, teamClickupMembers } = useDashboard();
   const isDailyNeed = activeTab === 'issues' || dailyIssues.some(d => d.id === item.id);
@@ -2970,8 +2998,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                 )}
                               </div>
                             </div>
-                            <div className="discussion-message-content" style={{ fontFamily: 'var(--font-family-base)', fontSize: '0.8rem', lineHeight: '1.5' }}>
-                              {comment.content}
+                            <div className="discussion-message-content" style={{ fontFamily: 'var(--font-family-base)', fontSize: '0.8rem', lineHeight: '1.5', whiteSpace: 'pre-wrap' }}>
+                              {linkifyText(comment.content || '')}
                             </div>
                           </div>
                         );
@@ -3071,17 +3099,70 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                           </div>
                           <div className="discussion-message-content" style={{ whiteSpace: 'pre-wrap' }}>
                             {(() => {
+                              if (Array.isArray(comment.comment) && comment.comment.length > 0) {
+                                return comment.comment.map((part: any, idx: number) => {
+                                  if (!part) return null;
+                                  const embedUrl = part.bookmark?.url || part.frame?.url || part.attachment?.url;
+                                  if (embedUrl) {
+                                    const label = part.bookmark?.title || part.frame?.title || part.attachment?.title || embedUrl;
+                                    return (
+                                      <div key={idx} style={{ margin: '4px 0' }}>
+                                        <a
+                                          href={embedUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '5px',
+                                            padding: '4px 8px',
+                                            borderRadius: '6px',
+                                            border: '1px solid var(--border)',
+                                            backgroundColor: 'var(--background-alt)',
+                                            color: 'var(--primary)',
+                                            fontSize: '0.76rem',
+                                            fontWeight: 600,
+                                            textDecoration: 'none',
+                                            maxWidth: '100%',
+                                            wordBreak: 'break-all'
+                                          }}
+                                        >
+                                          <ExternalLink size={12} style={{ flexShrink: 0 }} />
+                                          <span>{label}</span>
+                                        </a>
+                                      </div>
+                                    );
+                                  }
+                                  if (part.type === 'tag' && part.user?.username) {
+                                    return (
+                                      <span key={idx} style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                                        @{part.user.username}
+                                      </span>
+                                    );
+                                  }
+                                  const rawText = typeof part.text === 'string' ? part.text : '';
+                                  if (!rawText) return null;
+                                  if (part.attributes?.link) {
+                                    return (
+                                      <a
+                                        key={idx}
+                                        href={part.attributes.link}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{ color: 'var(--primary)', textDecoration: 'underline', wordBreak: 'break-all' }}
+                                      >
+                                        {rawText}
+                                      </a>
+                                    );
+                                  }
+                                  return <React.Fragment key={idx}>{linkifyText(rawText)}</React.Fragment>;
+                                });
+                              }
                               let text = comment.comment_text || '';
                               if (text.startsWith('undefined')) {
                                 text = text.slice(9);
                               }
-                              if (!text && comment.comment) {
-                                text = comment.comment.map((part: any) => part.text || '').join('');
-                                if (text.startsWith('undefined')) {
-                                  text = text.slice(9);
-                                }
-                              }
-                              return text;
+                              return linkifyText(text);
                             })()}
                           </div>
                         </div>

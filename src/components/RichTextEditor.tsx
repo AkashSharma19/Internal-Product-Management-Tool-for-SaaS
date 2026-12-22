@@ -418,6 +418,24 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     emitChange(target.innerHTML);
   };
 
+  const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    updateActiveStates();
+    const linkEl = (e.target as HTMLElement | null)?.closest('a') as HTMLAnchorElement | null;
+    if (!linkEl) return;
+
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+
+    const rawHref = linkEl.getAttribute('href')?.trim();
+    if (!rawHref || rawHref.startsWith('#')) return;
+
+    const targetUrl = /^(https?:\/\/|mailto:|tel:)/i.test(rawHref)
+      ? rawHref
+      : `https://${rawHref}`;
+    e.preventDefault();
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  };
+
   // Updates active toolbar state highlights based on cursor selection
   const updateActiveStates = () => {
     if (typeof document === 'undefined') return;
@@ -1965,7 +1983,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                     extractHeadings();
                   }}
                   onMouseUp={updateActiveStates}
-                  onClick={updateActiveStates}
+                  onClick={handleEditorClick}
                   data-placeholder={placeholder}
                   style={{ outline: 'none', minHeight: '600px' }}
                 />
@@ -1998,7 +2016,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           onKeyDown={handleKeyDown}
           onKeyUp={updateActiveStates}
           onMouseUp={updateActiveStates}
-          onClick={updateActiveStates}
+          onClick={handleEditorClick}
           data-placeholder={placeholder}
         />
       </div>
@@ -2068,7 +2086,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                         extractHeadings();
                       }}
                       onMouseUp={updateActiveStates}
-                      onClick={updateActiveStates}
+                      onClick={handleEditorClick}
                       data-placeholder={placeholder}
                       style={{ outline: 'none', minHeight: '600px' }}
                     />

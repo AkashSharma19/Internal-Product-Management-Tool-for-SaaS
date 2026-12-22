@@ -1708,7 +1708,7 @@ export default async function handler(req: any, res: any) {
             iList.forEach(d => {
               out.push({
                 id: d.id,
-                title: cleanText(d.issues || d.module) || 'Untitled Task',
+                title: cleanText(d.module || d.issues) || 'Untitled Task',
                 source: 'Daily Needs',
                 product: d.product || '—',
                 clickupStatus: String(d.clickupStatus || '').trim() || fallbackStatus,
@@ -4772,7 +4772,7 @@ export default async function handler(req: any, res: any) {
             });
           }
 
-          if (search) {
+          if (search && !name.toLowerCase().includes(search)) {
             filteredList = filteredList.filter(t => 
               (t.feature || '').toLowerCase().includes(search) ||
               (t.product || '').toLowerCase().includes(search) ||
