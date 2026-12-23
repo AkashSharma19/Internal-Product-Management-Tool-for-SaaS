@@ -2644,6 +2644,7 @@ const DashboardContent: React.FC = () => {
                 reviewCompleted: !!foundContent.reviewCompleted,
                 deadlineCompleted: !!foundContent.deadlineCompleted,
                 finalReleaseCompleted: !!foundContent.finalReleaseCompleted,
+                finalReleaseCancelled: !!foundContent.finalReleaseCancelled,
                 productDeadlinePoc: foundContent.productDeadlinePoc || '',
                 uiuxPoc: foundContent.uiuxPoc || '',
                 reviewPoc: foundContent.reviewPoc || '',
@@ -2682,6 +2683,7 @@ const DashboardContent: React.FC = () => {
                 if (updated.reviewCompleted !== undefined) updatedContent.reviewCompleted = updated.reviewCompleted;
                 if (updated.deadlineCompleted !== undefined) updatedContent.deadlineCompleted = updated.deadlineCompleted;
                 if (updated.finalReleaseCompleted !== undefined) updatedContent.finalReleaseCompleted = updated.finalReleaseCompleted;
+                if (updated.finalReleaseCancelled !== undefined) updatedContent.finalReleaseCancelled = updated.finalReleaseCancelled;
                 if (updated.productDeadlinePoc !== undefined) updatedContent.productDeadlinePoc = updated.productDeadlinePoc;
                 if (updated.uiuxPoc !== undefined) updatedContent.uiuxPoc = updated.uiuxPoc;
                 if (updated.reviewPoc !== undefined) updatedContent.reviewPoc = updated.reviewPoc;
@@ -2744,6 +2746,7 @@ const DashboardContent: React.FC = () => {
                 reviewCompleted: !!foundIssue.reviewCompleted,
                 deadlineCompleted: !!foundIssue.deadlineCompleted,
                 finalReleaseCompleted: !!foundIssue.finalReleaseCompleted,
+                finalReleaseCancelled: !!foundIssue.finalReleaseCancelled,
                 productDeadlinePoc: foundIssue.productDeadlinePoc || '',
                 uiuxPoc: foundIssue.uiuxPoc || '',
                 reviewPoc: foundIssue.reviewPoc || '',
@@ -2789,6 +2792,7 @@ const DashboardContent: React.FC = () => {
                 if (updated.reviewCompleted !== undefined) updatedIssue.reviewCompleted = updated.reviewCompleted;
                 if (updated.deadlineCompleted !== undefined) updatedIssue.deadlineCompleted = updated.deadlineCompleted;
                 if (updated.finalReleaseCompleted !== undefined) updatedIssue.finalReleaseCompleted = updated.finalReleaseCompleted;
+                if (updated.finalReleaseCancelled !== undefined) updatedIssue.finalReleaseCancelled = updated.finalReleaseCancelled;
                 if (updated.productDeadlinePoc !== undefined) updatedIssue.productDeadlinePoc = updated.productDeadlinePoc;
                 if (updated.uiuxPoc !== undefined) updatedIssue.uiuxPoc = updated.uiuxPoc;
                 if (updated.reviewPoc !== undefined) updatedIssue.reviewPoc = updated.reviewPoc;

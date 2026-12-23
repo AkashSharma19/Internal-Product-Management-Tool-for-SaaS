@@ -4,11 +4,11 @@ import {
   Clock,
   CheckCircle2,
   AlertTriangle,
-  Rocket,
   RefreshCw,
   ShieldAlert,
   TrendingUp,
   X,
+  XCircle,
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
@@ -20,6 +20,7 @@ import { AnalyticsSkeleton, SkeletonTableRows } from './common/Skeleton';
 interface AnalyticsSummary {
   total: number;
   released: number;
+  cancelled?: number;
   active: number;
   blockers: number;
   overdue: number;
@@ -36,6 +37,7 @@ interface AnalyticsSummary {
     avgCycleHours: number | null;
     overdue: number | null;
     blockers: number | null;
+    cancelled?: number | null;
     compareLabel?: string;
   } | null;
   stageRows: Array<{ index: number; label: string; count: number; avgDays: number | null; avgHours: number | null }>;
@@ -446,23 +448,19 @@ export const AnalyticsView: React.FC = () => {
           }}>
             {[
               {
-                label: 'Total Tasks',
-                value: summary.total,
+                label: 'Tasks & Release Rate',
+                value: (
+                  <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: '8px' }}>
+                    <span>{summary.total}</span>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#10b981' }}>
+                      {summary.releaseRate}% shipped
+                    </span>
+                  </span>
+                ),
                 sub: `${summary.active} active · ${summary.released} released`,
                 icon: <BarChart3 size={15} style={{ color: 'var(--primary)' }} />,
                 cfg: { title: 'All Matching Tasks', bucket: 'all' },
                 clickable: summary.total > 0,
-                delta: summary.kpiDeltas?.total ?? null,
-                deltaUnit: '',
-                higherIsBetter: true
-              },
-              {
-                label: 'Released Rate',
-                value: `${summary.releaseRate}%`,
-                sub: `${summary.released} of ${summary.total} shipped`,
-                icon: <Rocket size={15} style={{ color: '#10b981' }} />,
-                cfg: { title: 'Released Tasks', bucket: 'released' },
-                clickable: summary.released > 0,
                 delta: summary.kpiDeltas?.releaseRate ?? null,
                 deltaUnit: '%',
                 higherIsBetter: true
@@ -508,6 +506,17 @@ export const AnalyticsView: React.FC = () => {
                 cfg: { title: 'Blocked Active Tasks', bucket: 'blockers' },
                 clickable: summary.blockers > 0,
                 delta: summary.kpiDeltas?.blockers ?? null,
+                deltaUnit: '',
+                higherIsBetter: false
+              },
+              {
+                label: 'Cancelled',
+                value: summary.cancelled ?? 0,
+                sub: 'Requests marked cancelled',
+                icon: <XCircle size={15} style={{ color: '#64748b' }} />,
+                cfg: { title: 'Cancelled Tasks', bucket: 'cancelled' },
+                clickable: (summary.cancelled ?? 0) > 0,
+                delta: summary.kpiDeltas?.cancelled ?? null,
                 deltaUnit: '',
                 higherIsBetter: false
               }

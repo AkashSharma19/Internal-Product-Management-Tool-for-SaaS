@@ -4999,6 +4999,10 @@ body.read-only-mode .btn:has(svg.lucide-plus) {
 
 .discussion-textarea {
   width: 100%;
+  min-height: 56px;
+  max-height: 200px;
+  overflow-y: auto;
+  line-height: 1.45;
   padding: 8px 10px;
   font-size: 0.775rem;
   border-radius: 6px;

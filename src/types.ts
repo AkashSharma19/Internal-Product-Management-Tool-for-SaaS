@@ -47,6 +47,7 @@ export interface ProductItem {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  finalReleaseCancelled?: boolean;
   productDeadlinePoc?: string;
   uiuxPoc?: string;
   reviewPoc?: string;
@@ -114,6 +115,7 @@ export interface StudentProject {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  finalReleaseCancelled?: boolean;
   productDeadlinePoc?: string;
   uiuxPoc?: string;
   reviewPoc?: string;
@@ -173,6 +175,7 @@ export interface StudentMeeting {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  finalReleaseCancelled?: boolean;
   productDeadlinePoc?: string;
   uiuxPoc?: string;
   reviewPoc?: string;
@@ -240,6 +243,7 @@ export interface ContentItem {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  finalReleaseCancelled?: boolean;
   productDeadlinePoc?: string;
   uiuxPoc?: string;
   reviewPoc?: string;
@@ -289,6 +293,7 @@ export interface DailyIssue {
   reviewCompleted?: boolean;
   deadlineCompleted?: boolean;
   finalReleaseCompleted?: boolean;
+  finalReleaseCancelled?: boolean;
   productDeadlinePoc?: string;
   uiuxPoc?: string;
   reviewPoc?: string;

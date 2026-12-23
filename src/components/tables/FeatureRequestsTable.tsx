@@ -135,6 +135,19 @@ export const FeatureRequestsTable: React.FC = () => {
           }}>
             Delivered
           </span>
+        ) : field === 'finalRelease' && item.finalReleaseCancelled ? (
+          <span style={{
+            fontSize: '0.68rem',
+            padding: '2px 6px',
+            borderRadius: '4px',
+            fontWeight: 700,
+            backgroundColor: 'rgba(239, 68, 68, 0.12)',
+            color: '#dc2626',
+            display: 'inline-block',
+            whiteSpace: 'nowrap'
+          }}>
+            Cancelled
+          </span>
         ) : '—'}
       </>
     );

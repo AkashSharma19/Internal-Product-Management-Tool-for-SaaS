@@ -271,6 +271,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
   const [isEditingCommittedDate, setIsEditingCommittedDate] = useState(false);
 
   const [newCommentText, setNewCommentText] = useState('');
+  const commentTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = commentTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [newCommentText]);
   const [isPostingComment, setIsPostingComment] = useState(false);
   const [commentError, setCommentError] = useState('');
   const [postAsBlocker, setPostAsBlocker] = useState(false);
@@ -629,9 +637,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
   const uiuxOverdue = isDateOverdue(item.uiux, item.uiuxCompleted);
   const reviewOverdue = isDateOverdue(item.review, item.reviewCompleted);
   const devOverdue = isDateOverdue(item.deadline, item.deadlineCompleted);
-  const releaseOverdue = isDateOverdue(item.finalRelease, item.finalReleaseCompleted);
+  const releaseOverdue = !item.finalReleaseCancelled && isDateOverdue(item.finalRelease, item.finalReleaseCompleted);
   const isOverallCompleted = isCompletedStatus(item.status);
-  const committedOverdue = isDateOverdue(item.committedDate, !!item.finalReleaseCompleted || isOverallCompleted);
+  const committedOverdue = !item.finalReleaseCancelled && isDateOverdue(item.committedDate, !!item.finalReleaseCompleted || isOverallCompleted);
 
   const realProjectId = item.id.startsWith('prod-temp-') ? item.id.replace('prod-temp-', '') : item.id;
   const isProject = item.id.startsWith('proj-') || studentProjects.some(p => p.id === realProjectId);
@@ -859,10 +867,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
       date: item.finalRelease,
       dateVal: item.finalRelease ? formatDateToShortPattern(item.finalRelease) : 'Set Date',
       completed: !!item.finalReleaseCompleted,
-      classStr: item.finalReleaseCompleted ? 'completed' : releaseOverdue ? 'overdue' : (item.deadlineCompleted ? 'active' : 'pending'),
+      cancelled: !!item.finalReleaseCancelled,
+      classStr: item.finalReleaseCompleted ? 'completed' : item.finalReleaseCancelled ? 'overdue' : releaseOverdue ? 'overdue' : (item.deadlineCompleted ? 'active' : 'pending'),
       isEditing: isEditingReleaseDate,
       setIsEditing: setIsEditingReleaseDate,
-      icon: item.finalReleaseCompleted ? <Check size={14} /> : <Sparkles size={14} />,
+      icon: item.finalReleaseCompleted ? <Check size={14} /> : item.finalReleaseCancelled ? <X size={14} /> : <Sparkles size={14} />,
       historyField: 'finalRelease',
       historyLabel: 'Release Date',
       completedKey: 'finalReleaseCompleted',
@@ -1401,7 +1410,70 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                         )}
 
                         <div className="premium-timeline-meta">
-                          {step.completedKey && (
+                          {step.label === 'Release Date' ? (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '3px' }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!canUserEdit) return;
+                                  const nextCompleted = !item.finalReleaseCompleted;
+                                  onUpdate(item.id, {
+                                    finalReleaseCompleted: nextCompleted,
+                                    finalReleaseCancelled: false
+                                  });
+                                }}
+                                disabled={!canUserEdit}
+                                title={item.finalReleaseCompleted ? 'Clear Released status' : 'Mark as Released'}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '2px',
+                                  padding: '1px 5px',
+                                  borderRadius: '999px',
+                                  fontSize: '0.63rem',
+                                  fontWeight: 700,
+                                  cursor: canUserEdit ? 'pointer' : 'not-allowed',
+                                  border: `1px solid ${item.finalReleaseCompleted ? '#10b981' : 'var(--border)'}`,
+                                  backgroundColor: item.finalReleaseCompleted ? 'rgba(16, 185, 129, 0.14)' : 'var(--background)',
+                                  color: item.finalReleaseCompleted ? '#059669' : 'var(--text-secondary)',
+                                  lineHeight: 1.3,
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                <Check size={9} /> Released
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!canUserEdit) return;
+                                  const nextCancelled = !item.finalReleaseCancelled;
+                                  onUpdate(item.id, {
+                                    finalReleaseCancelled: nextCancelled,
+                                    finalReleaseCompleted: false
+                                  });
+                                }}
+                                disabled={!canUserEdit}
+                                title={item.finalReleaseCancelled ? 'Clear Cancelled status' : 'Mark as Cancelled'}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '2px',
+                                  padding: '1px 5px',
+                                  borderRadius: '999px',
+                                  fontSize: '0.63rem',
+                                  fontWeight: 700,
+                                  cursor: canUserEdit ? 'pointer' : 'not-allowed',
+                                  border: `1px solid ${item.finalReleaseCancelled ? '#ef4444' : 'var(--border)'}`,
+                                  backgroundColor: item.finalReleaseCancelled ? 'rgba(239, 68, 68, 0.12)' : 'var(--background)',
+                                  color: item.finalReleaseCancelled ? '#dc2626' : 'var(--text-secondary)',
+                                  lineHeight: 1.3,
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                <X size={9} /> Cancelled
+                              </button>
+                            </div>
+                          ) : step.completedKey ? (
                             <input
                               type="checkbox"
                               className="premium-timeline-checkbox"
@@ -1415,7 +1487,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                               style={step.label === 'Commited Date' ? { cursor: 'not-allowed', opacity: 0.8 } : undefined}
                               title={step.label === 'Commited Date' ? "Auto-checked when Release is completed" : `Mark ${step.label} as Completed`}
                             />
-                          )}
+                          ) : null}
                           {step.diffDays && (
                             <span className={`premium-timeline-diff-tag ${step.classStr === 'overdue' ? 'overdue' : ''}`} title={step.diffTitle}>
                               {step.diffDays}
@@ -3011,6 +3083,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                 {/* Add comment textarea */}
                 <div className="discussion-input-area">
                   <textarea
+                    ref={commentTextareaRef}
                     className="discussion-textarea"
                     placeholder="Post a reply..."
                     value={newCommentText}

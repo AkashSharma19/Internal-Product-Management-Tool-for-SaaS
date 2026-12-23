@@ -617,11 +617,11 @@ export default async function handler(req: any, res: any) {
 
         if (action === 'analytics-data' || action === 'analytics-list') {
           const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, rawSettings, campaignsRaw, cuStatusHistoryRaw] = await Promise.all([
-            ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc notes').lean(),
-            StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
+            ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc notes').lean(),
+            StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
             Promise.resolve([]),
-            DailyIssueModel.find(NOT_DELETED_FILTER, 'id module issues product poc clickupAssignee status clickupStatus coachlmsStatus priority raisedByTarunSir blocker blockers type createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
-            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id summary cohort product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
+            DailyIssueModel.find(NOT_DELETED_FILTER, 'id module issues product poc clickupAssignee status clickupStatus coachlmsStatus priority raisedByTarunSir blocker blockers type createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
+            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id summary cohort product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
             AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
             AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
@@ -731,6 +731,7 @@ export default async function handler(req: any, res: any) {
             deadlineCompleted: !!item.deadlineCompleted,
             finalRelease: item.finalRelease || item.publishDate || '',
             finalReleaseCompleted: !!item.finalReleaseCompleted,
+            finalReleaseCancelled: !!item.finalReleaseCancelled,
             committedDate: item.committedDate || '',
             productDeadlinePoc: item.productDeadlinePoc || '',
             uiuxPoc: item.uiuxPoc || '',
@@ -839,8 +840,9 @@ export default async function handler(req: any, res: any) {
             const s = (item.status || '').trim().toLowerCase();
             return ['completed', 'delivered', 'done', 'closed', 'released'].includes(s);
           };
+          const isCancelled = (item: any) => Boolean(item.finalReleaseCancelled);
           const isOverdue = (item: any) => {
-            if (isReleased(item)) return false;
+            if (isReleased(item) || isCancelled(item)) return false;
             const checks: Array<[string, boolean]> = [
               [item.productDeadline, item.productDeadlineCompleted],
               [item.uiux, item.uiuxCompleted],
@@ -968,15 +970,16 @@ export default async function handler(req: any, res: any) {
                 if (!parts.includes(rowAssignee)) return false;
               }
               if (rowClickupStatus) {
-                if (isReleased(item)) return false;
+                if (isReleased(item) || isCancelled(item)) return false;
                 const cuKey = (item.clickupStatus || '').trim().toUpperCase() || 'NO CLICKUP STATUS';
                 if (cuKey !== rowClickupStatus) return false;
               }
 
-              if (bucket === 'active') return !isReleased(item);
+              if (bucket === 'active') return !isReleased(item) && !isCancelled(item);
               if (bucket === 'released') return isReleased(item);
+              if (bucket === 'cancelled') return !isReleased(item) && isCancelled(item);
               if (bucket === 'overdue') return isOverdue(item);
-              if (bucket === 'blockers') return !isReleased(item) && item.hasBlocker;
+              if (bucket === 'blockers') return !isReleased(item) && !isCancelled(item) && item.hasBlocker;
               if (bucket === 'on-time') {
                 if (!isReleased(item) || !item.finalRelease || !item.committedDate) return false;
                 const rIso = toIsoStringDate(item.finalRelease);
@@ -1061,6 +1064,7 @@ export default async function handler(req: any, res: any) {
           // Compute summary for analytics-data
           let total = 0;
           let released = 0;
+          let cancelled = 0;
           let active = 0;
           let blockers = 0;
           let overdue = 0;
@@ -1162,6 +1166,7 @@ export default async function handler(req: any, res: any) {
 
           let prevTotal = 0;
           let prevReleased = 0;
+          let prevCancelled = 0;
           let prevBlockers = 0;
           let prevOverdue = 0;
           let prevOnTimeEligible = 0;
@@ -1186,6 +1191,7 @@ export default async function handler(req: any, res: any) {
               prevTotal++;
               const isRel = isReleased(item);
               if (isRel) prevReleased++;
+              else if (isCancelled(item)) prevCancelled++;
               else {
                 if (item.hasBlocker) prevBlockers++;
                 if (isOverdue(item)) prevOverdue++;
@@ -1215,10 +1221,13 @@ export default async function handler(req: any, res: any) {
           filtered.forEach(item => {
             total++;
             const isRel = isReleased(item);
+            const isCan = !isRel && isCancelled(item);
+            const isAct = !isRel && !isCan;
             const isOvd = isOverdue(item);
             if (isRel) released++;
-            else active++;
-            if (!isRel && item.hasBlocker) blockers++;
+            else if (isCan) cancelled++;
+            else if (isAct) active++;
+            if (isAct && item.hasBlocker) blockers++;
             if (isOvd) overdue++;
 
             if (isRel && item.finalRelease && item.committedDate) {
@@ -1268,7 +1277,7 @@ export default async function handler(req: any, res: any) {
             const pEntry = byProduct.get(prodKey)!;
             pEntry.total++;
             if (isRel) pEntry.released++;
-            else pEntry.active++;
+            else if (isAct) pEntry.active++;
             if (isOvd) pEntry.overdue++;
             if (itemCycleDays !== null && itemCycleHours !== null) {
               pEntry.cycleDaysSum += itemCycleDays;
@@ -1283,7 +1292,7 @@ export default async function handler(req: any, res: any) {
             const sEntry = bySource.get(srcKey)!;
             sEntry.total++;
             if (isRel) sEntry.released++;
-            else sEntry.active++;
+            else if (isAct) sEntry.active++;
             if (isOvd) sEntry.overdue++;
             if (itemCycleDays !== null && itemCycleHours !== null) {
               sEntry.cycleDaysSum += itemCycleDays;
@@ -1302,7 +1311,7 @@ export default async function handler(req: any, res: any) {
               const aEntry = byAssignee.get(person)!;
               aEntry.total++;
               if (isRel) aEntry.released++;
-              else aEntry.active++;
+              else if (isAct) aEntry.active++;
               if (isOvd) aEntry.overdue++;
               if (itemCycleDays !== null && itemCycleHours !== null) {
                 aEntry.cycleDaysSum += itemCycleDays;
@@ -1313,7 +1322,7 @@ export default async function handler(req: any, res: any) {
 
             accumulateMilestonePoc(item, byMilestonePoc);
 
-            if (!isRel) {
+            if (isAct) {
               const cuKey = (item.clickupStatus || '').trim().toUpperCase() || 'NO CLICKUP STATUS';
               byClickupStatus.set(cuKey, (byClickupStatus.get(cuKey) || 0) + 1);
               if (!byClickupAging.has(cuKey)) {
@@ -1481,6 +1490,7 @@ export default async function handler(req: any, res: any) {
             avgCycleHours: currentAvgCycleHours !== null && prevAvgCycleHours !== null ? Math.round((currentAvgCycleHours - prevAvgCycleHours) * 10) / 10 : null,
             overdue: showCountDeltas ? overdue - prevOverdue : null,
             blockers: showCountDeltas ? blockers - prevBlockers : null,
+            cancelled: showCountDeltas ? cancelled - prevCancelled : null,
             compareLabel
           } : null;
 
@@ -1490,6 +1500,7 @@ export default async function handler(req: any, res: any) {
             summary: {
               total,
               released,
+              cancelled,
               active,
               blockers,
               overdue,
@@ -1627,7 +1638,7 @@ export default async function handler(req: any, res: any) {
           };
 
           const baseFilter: any = hideReleased
-            ? { ...NOT_DELETED_FILTER, finalReleaseCompleted: { $ne: true } }
+            ? { ...NOT_DELETED_FILTER, finalReleaseCompleted: { $ne: true }, finalReleaseCancelled: { $ne: true } }
             : { ...NOT_DELETED_FILTER };
 
           const noStatusCond = { $or: [{ clickupStatus: { $exists: false } }, { clickupStatus: null }, { clickupStatus: '' }, { clickupStatus: /^\s*$/ }] };
@@ -3808,6 +3819,7 @@ export default async function handler(req: any, res: any) {
                 uiuxCompleted: item.uiuxCompleted || isCompletedStatusLocal(item.status),
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
+                finalReleaseCancelled: !!item.finalReleaseCancelled,
                 sourceLabel: 
                   itemId.startsWith('prod-ama-') || itemId.startsWith('prod-call-') || itemId.startsWith('prod-tarun-')
                     ? 'Feedback' 
@@ -3846,6 +3858,7 @@ export default async function handler(req: any, res: any) {
                 uiuxCompleted: item.uiuxCompleted || isCompletedStatusLocal(item.status),
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
+                finalReleaseCancelled: !!item.finalReleaseCancelled,
                 blockers: item.blockers || [],
                 clickupAssignee: hasLink ? (item.clickupAssignee || '') : '',
                 clickupSubtasksCount: hasLink ? (item.clickupSubtasksCount || 0) : 0,
@@ -3885,6 +3898,7 @@ export default async function handler(req: any, res: any) {
                 uiuxCompleted: item.uiuxCompleted || isCompletedStatusLocal(item.status),
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
+                finalReleaseCancelled: !!item.finalReleaseCancelled,
                 blockers: item.blockers || [],
                 clickupAssignee: hasLink ? (item.clickupAssignee || '') : '',
                 clickupSubtasksCount: hasLink ? (item.clickupSubtasksCount || 0) : 0,
@@ -3930,6 +3944,7 @@ export default async function handler(req: any, res: any) {
                 uiuxCompleted: item.uiuxCompleted || isCompletedStatusLocal(item.status),
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
+                finalReleaseCancelled: !!item.finalReleaseCancelled,
                 blockers: item.blockers || [],
                 clickupAssignee: hasLink ? (item.clickupAssignee || '') : '',
                 clickupSubtasksCount: hasLink ? (item.clickupSubtasksCount || 0) : 0,
@@ -3976,6 +3991,7 @@ export default async function handler(req: any, res: any) {
                 uiuxCompleted: item.uiuxCompleted || isCompletedStatusLocal(item.status),
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
+                finalReleaseCancelled: !!item.finalReleaseCancelled,
                 blockers: item.blockers || [],
                 clickupAssignee: item.clickupAssignee || '',
                 clickupSubtasksCount: hasLink ? (item.clickupSubtasksCount || 0) : 0,
@@ -4028,6 +4044,7 @@ export default async function handler(req: any, res: any) {
                 uiuxCompleted: item.uiuxCompleted || isCompletedStatusLocal(item.status),
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
+                finalReleaseCancelled: !!item.finalReleaseCancelled,
                 blockers: item.blockers || [],
                 clickupAssignee: item.clickupAssignee || '',
                 clickupSubtasksCount: hasLink ? (item.clickupSubtasksCount || 0) : 0,
@@ -4403,11 +4420,11 @@ export default async function handler(req: any, res: any) {
 
           // Fetch all assignees from the 5 main collections
           const [products, sprintPlan, projects, contentItems, dailyIssues] = await Promise.all([
-            modelsMap['products'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted notes id taskLink').lean(),
+            modelsMap['products'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted finalReleaseCancelled notes id taskLink').lean(),
             modelsMap['plans'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status link').lean(),
-            modelsMap['projects'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted taskLink').lean(),
-            modelsMap['contentItems'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted draftLink').lean(),
-            modelsMap['dailyIssues'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted taskLink').lean()
+            modelsMap['projects'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted finalReleaseCancelled taskLink').lean(),
+            modelsMap['contentItems'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted finalReleaseCancelled draftLink').lean(),
+            modelsMap['dailyIssues'].find(NOT_DELETED_FILTER, 'clickupAssignee clickupStatus status finalReleaseCompleted finalReleaseCancelled taskLink').lean()
           ]);
 
           const allDocs = [
@@ -4433,7 +4450,8 @@ export default async function handler(req: any, res: any) {
             
             const isDone = isCompletedStatus(doc.status) ||
                            isCompletedStatus(doc.clickupStatus) ||
-                           doc.finalReleaseCompleted === true;
+                           doc.finalReleaseCompleted === true ||
+                           doc.finalReleaseCancelled === true;
 
             if (hideReleased && isDone) {
               return;
@@ -4541,7 +4559,8 @@ export default async function handler(req: any, res: any) {
 
             const isDone = isCompletedStatus(doc.status) ||
                            isCompletedStatus(doc.clickupStatus) ||
-                           doc.finalReleaseCompleted === true;
+                           doc.finalReleaseCompleted === true ||
+                           doc.finalReleaseCancelled === true;
 
             if (isDone) return;
 
@@ -4650,6 +4669,7 @@ export default async function handler(req: any, res: any) {
               uiuxCompleted: item.uiuxCompleted,
               deadlineCompleted: item.deadlineCompleted,
               finalReleaseCompleted: item.finalReleaseCompleted,
+              finalReleaseCancelled: item.finalReleaseCancelled,
               createdAt: item.createdAt,
               rawItem: item
             });
@@ -4698,6 +4718,7 @@ export default async function handler(req: any, res: any) {
               uiuxCompleted: item.uiuxCompleted,
               deadlineCompleted: item.deadlineCompleted,
               finalReleaseCompleted: item.finalReleaseCompleted,
+              finalReleaseCancelled: item.finalReleaseCancelled,
               createdAt: item.createdAt,
               rawItem: item
             });
@@ -4726,6 +4747,7 @@ export default async function handler(req: any, res: any) {
               uiuxCompleted: item.uiuxCompleted,
               deadlineCompleted: item.deadlineCompleted,
               finalReleaseCompleted: item.finalReleaseCompleted,
+              finalReleaseCancelled: item.finalReleaseCancelled,
               createdAt: item.createdAt,
               rawItem: item
             });
@@ -4756,6 +4778,7 @@ export default async function handler(req: any, res: any) {
               uiuxCompleted: item.uiuxCompleted,
               deadlineCompleted: item.deadlineCompleted,
               finalReleaseCompleted: item.finalReleaseCompleted,
+              finalReleaseCancelled: item.finalReleaseCancelled,
               createdAt: item.createdAt,
               rawItem: item
             });
@@ -4767,7 +4790,8 @@ export default async function handler(req: any, res: any) {
             filteredList = filteredList.filter(t => {
               const isDone = isCompletedStatus(t.status) ||
                              isCompletedStatus(t.clickupStatus) ||
-                             t.finalReleaseCompleted === true;
+                             t.finalReleaseCompleted === true ||
+                             t.finalReleaseCancelled === true;
               return !isDone;
             });
           }
