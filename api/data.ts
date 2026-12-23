@@ -7668,12 +7668,41 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           statusMap.set(r.taskId, r);
         }
 
+        const bulkAuditEntries: any[] = [];
         const prepareBulkOps = (items: any[], isPlan: boolean) => {
           const ops: any[] = [];
           for (const item of items) {
             const tid = extractId(isPlan ? item.link : item.taskLink);
             if (tid && statusMap.has(tid)) {
               const data = statusMap.get(tid);
+              const oldStatus = String(item.clickupStatus || '').trim();
+              const newStatus = String(data.status || '').trim();
+              const oldAssignee = String(item.clickupAssignee || '').trim();
+              const newAssignee = String(data.assignee || '').trim();
+
+              if (item.id && oldStatus !== newStatus) {
+                bulkAuditEntries.push({
+                  id: `change-log-bulk-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+                  itemId: item.id,
+                  fieldName: 'clickupStatus',
+                  oldValue: oldStatus,
+                  newValue: newStatus,
+                  changedBy: 'ClickUp Bulk Sync',
+                  changedById: String(userId || 'bulk-sync')
+                });
+              }
+              if (item.id && oldAssignee !== newAssignee) {
+                bulkAuditEntries.push({
+                  id: `change-log-bulk-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+                  itemId: item.id,
+                  fieldName: 'clickupAssignee',
+                  oldValue: oldAssignee,
+                  newValue: newAssignee,
+                  changedBy: 'ClickUp Bulk Sync',
+                  changedById: String(userId || 'bulk-sync')
+                });
+              }
+
               if (item.clickupStatus !== data.status || item.clickupSubtasksCount !== data.subtasksCount || item.clickupAssignee !== data.assignee) {
                 ops.push({
                   updateOne: {
@@ -7706,7 +7735,10 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           projectOps.length > 0 ? modelsMap['projects'].bulkWrite(projectOps) : Promise.resolve(),
           meetingOps.length > 0 ? modelsMap['studentMeetings'].bulkWrite(meetingOps) : Promise.resolve(),
           issueOps.length > 0 ? modelsMap['dailyIssues'].bulkWrite(issueOps) : Promise.resolve(),
-          planOps.length > 0 ? modelsMap['plans'].bulkWrite(planOps) : Promise.resolve()
+          planOps.length > 0 ? modelsMap['plans'].bulkWrite(planOps) : Promise.resolve(),
+          bulkAuditEntries.length > 0 && modelsMap['changeHistories']
+            ? modelsMap['changeHistories'].insertMany(bulkAuditEntries)
+            : Promise.resolve()
         ]);
 
         const totalUpdated = productOps.length + projectOps.length + meetingOps.length + issueOps.length + planOps.length;
@@ -8889,7 +8921,7 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
         }
 
         // --- Change Logging System ---
-        const loggedTables = ['products', 'projects', 'contentItems', 'studentMeetings', 'dailyIssues'];
+        const loggedTables = ['products', 'plans', 'projects', 'contentItems', 'studentMeetings', 'dailyIssues'];
         if (loggedTables.includes(type) && data) {
           try {
             const existingItem = await Model.findOne(query).lean() as any;

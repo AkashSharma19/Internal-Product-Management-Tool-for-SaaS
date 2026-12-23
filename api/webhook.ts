@@ -631,13 +631,14 @@ export default async function handler(req: any, res: any) {
 
     // Fetch matching items across all task collections to audit status/assignee transitions
     try {
-      const [matchedProducts, matchedProjects, matchedMeetings, matchedIssues] = await Promise.all([
+      const [matchedProducts, matchedProjects, matchedMeetings, matchedIssues, matchedPlans] = await Promise.all([
         ProductItemModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
         StudentProjectModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
         StudentMeetingModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
-        DailyIssueModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>
+        DailyIssueModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
+        PlanItemModel.find({ link: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>
       ]);
-      const matchedItems = [...matchedProducts, ...matchedProjects, ...matchedMeetings, ...matchedIssues];
+      const matchedItems = [...matchedProducts, ...matchedProjects, ...matchedMeetings, ...matchedIssues, ...matchedPlans];
       const auditEntries: any[] = [];
       if (clickupStatus) {
         const newVal = clickupStatus.trim();
