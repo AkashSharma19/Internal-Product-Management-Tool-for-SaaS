@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
   Edit3,
-  Megaphone,
+  Plus,
   Trash2,
   X
 } from 'lucide-react';
@@ -11,6 +11,7 @@ import { useDashboard } from '../context/DashboardContext';
 import { TabContainer } from './TabContainer';
 import type { Campaign, CampaignRecipientProgress } from '../types';
 import { normalizeCampaignDate } from '../utils/campaigns';
+import { getWorkingDaysDiffCount } from './common/tableUtils';
 import './CampaignBuilder.css';
 
 const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -37,20 +38,32 @@ const getTrackingStatusInfo = (sentDate?: string, trackingDays?: number) => {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (today < sent) {
-    return { state: 'scheduled' as const, label: 'Scheduled', detail: `${totalDays}d window`, color: '#6366f1', endDate };
+    return { state: 'scheduled' as const, label: 'Scheduled', detail: `${totalDays}d window`, color: '#6366f1', endDate, progressPct: 0, daysLeft: totalDays };
   }
   const daysElapsed = Math.floor((today.getTime() - sent.getTime()) / 86_400_000) + 1;
   if (daysElapsed <= totalDays) {
     const left = totalDays - daysElapsed;
+    const progressPct = Math.min(100, Math.round((daysElapsed / totalDays) * 100));
     return {
       state: 'active' as const,
       label: `Day ${daysElapsed} of ${totalDays}`,
       detail: left === 0 ? 'Ends today' : `${left}d left`,
-      color: '#2563eb',
-      endDate
+      color: left <= 1 ? '#d97706' : '#2563eb',
+      endDate,
+      progressPct,
+      daysLeft: left
     };
   }
-  return { state: 'completed' as const, label: `Completed (${totalDays}d)`, detail: 'Window ended', color: '#10b981', endDate };
+  return { state: 'completed' as const, label: `Completed (${totalDays}d)`, detail: 'Window ended', color: '#10b981', endDate, progressPct: 100, daysLeft: 0 };
+};
+
+const getChannelBadgeStyle = (channel?: string): React.CSSProperties => {
+  const c = (channel || '').trim().toLowerCase();
+  if (c === 'email') return { background: 'rgba(59, 130, 246, 0.12)', color: '#2563eb', borderColor: 'rgba(59, 130, 246, 0.28)' };
+  if (c === 'lms') return { background: 'rgba(139, 92, 246, 0.12)', color: '#7c3aed', borderColor: 'rgba(139, 92, 246, 0.28)' };
+  if (c === 'video') return { background: 'rgba(236, 72, 153, 0.12)', color: '#db2777', borderColor: 'rgba(236, 72, 153, 0.28)' };
+  if (c === 'whatsapp') return { background: 'rgba(16, 185, 129, 0.12)', color: '#059669', borderColor: 'rgba(16, 185, 129, 0.28)' };
+  return { background: 'var(--bg-secondary)', color: 'var(--text-secondary)', borderColor: 'var(--border)' };
 };
 
 const CHANNEL_PRESETS = ['Email', 'LMS', 'WhatsApp', 'Video'];
@@ -98,17 +111,86 @@ export const CampaignBuilder: React.FC = () => {
   const [sentToFilter, setSentToFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('');
   const [trackingFilter, setTrackingFilter] = useState('');
+  const [quickFocusFilter, setQuickFocusFilter] = useState<'all' | 'needs-update' | 'pending-recipients'>('all');
   const [ownerFilter, setOwnerFilter] = useState('');
   const [dateSortOrder, setDateSortOrder] = useState<'asc' | 'desc'>('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [pageItems, setPageItems] = useState<Campaign[]>([]);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [activePage, setActivePage] = useState(1);
+  const [isLoadingPage, setIsLoadingPage] = useState(true);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [serverStats, setServerStats] = useState({
+    total: 0,
+    active: 0,
+    needsUpdate: 0,
+    pendingRecipients: 0,
+    scheduled: 0,
+    totalViews: 0
+  });
+  const [serverFilterOptions, setServerFilterOptions] = useState<{ recipients: string[]; channels: string[] }>({
+    recipients: [],
+    channels: CHANNEL_PRESETS
+  });
   const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
   const [featureEditor, setFeatureEditor] = useState<Campaign | null>(null);
+  const [isEditingExisting, setIsEditingExisting] = useState(false);
   const [customRecipientInput, setCustomRecipientInput] = useState('');
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   const owners = useMemo(() => speakers.filter(speaker => speaker.role !== 'Guest'), [speakers]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  const fetchCampaignsPage = useCallback(async () => {
+    setIsLoadingPage(true);
+    try {
+      const savedUserId = localStorage.getItem('logged-in-user-id') || currentUser?.id || '';
+      const params = new URLSearchParams({
+        action: 'campaigns-paginated',
+        page: String(currentPage),
+        pageSize: String(pageSize),
+        sortOrder: dateSortOrder,
+        quickFocus: quickFocusFilter
+      });
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (sentToFilter) params.set('recipient', sentToFilter);
+      if (channelFilter) params.set('channel', channelFilter);
+      if (trackingFilter) params.set('tracking', trackingFilter);
+      if (ownerFilter) params.set('ownerId', ownerFilter);
+
+      const res = await fetch(`/api/data?${params.toString()}`, {
+        headers: savedUserId ? { 'x-user-id': savedUserId } : {}
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json.success && json.data) {
+        setPageItems(json.data.items || []);
+        setTotalItems(json.data.totalItems || 0);
+        setTotalPages(json.data.totalPages || 1);
+        setActivePage(json.data.page || 1);
+        if (json.data.stats) setServerStats(json.data.stats);
+        if (json.data.filterOptions) setServerFilterOptions(json.data.filterOptions);
+      }
+    } catch (err) {
+      console.error('Failed to load paginated campaigns:', err);
+    } finally {
+      setIsLoadingPage(false);
+    }
+  }, [currentPage, pageSize, dateSortOrder, quickFocusFilter, debouncedSearch, sentToFilter, channelFilter, trackingFilter, ownerFilter, currentUser?.id, reloadNonce]);
+
+  useEffect(() => {
+    fetchCampaignsPage();
+  }, [fetchCampaignsPage]);
 
   const organizationRecipients = useMemo(() => {
     const set = new Set<string>();
@@ -117,67 +199,33 @@ export const CampaignBuilder: React.FC = () => {
   }, [organizations]);
 
   const allRecipients = useMemo(() => {
-    const set = new Set<string>(organizationRecipients);
-    campaigns.forEach(c => {
-      (c.sentTo || []).forEach(r => r && set.add(r.trim()));
-    });
+    const set = new Set<string>([...organizationRecipients, ...(serverFilterOptions.recipients || [])]);
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [organizationRecipients, campaigns]);
+  }, [organizationRecipients, serverFilterOptions.recipients]);
 
   const allChannels = useMemo(() => {
-    const set = new Set<string>(CHANNEL_PRESETS);
-    campaigns.forEach(c => {
-      if (c.channel && c.channel.trim()) set.add(c.channel.trim());
-    });
+    const set = new Set<string>([...CHANNEL_PRESETS, ...(serverFilterOptions.channels || [])]);
     return Array.from(set);
-  }, [campaigns]);
+  }, [serverFilterOptions.channels]);
 
-  const filteredCampaigns = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return campaigns.filter(campaign => {
-      const recipients = campaign.sentTo || [];
-      const trackingInfo = getTrackingStatusInfo(campaign.sentDate, campaign.trackingDays);
+  const campaignStats = serverStats;
+  const startIndex = totalItems === 0 ? 0 : (activePage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageItems.length, totalItems);
+  const paginatedCampaigns = pageItems;
 
-      const searchText = [
-        campaign.name,
-        campaign.channel || '',
-        campaign.ownerName,
-        campaign.description || '',
-        ...recipients
-      ].join(' ').toLowerCase();
-
-      return (!query || searchText.includes(query))
-        && (!sentToFilter || recipients.some(r => r.toLowerCase() === sentToFilter.toLowerCase()))
-        && (!channelFilter || (campaign.channel || '').toLowerCase() === channelFilter.toLowerCase())
-        && (!trackingFilter || trackingInfo.state === trackingFilter)
-        && (!ownerFilter || campaign.ownerId === ownerFilter);
-    }).sort((a, b) => {
-      const ta = a.sentDate ? new Date(a.sentDate).getTime() : NaN;
-      const tb = b.sentDate ? new Date(b.sentDate).getTime() : NaN;
-      const aValid = Number.isFinite(ta);
-      const bValid = Number.isFinite(tb);
-      if (!aValid && !bValid) return 0;
-      if (!aValid) return 1;
-      if (!bValid) return -1;
-      return dateSortOrder === 'asc' ? ta - tb : tb - ta;
-    });
-  }, [campaigns, searchQuery, sentToFilter, channelFilter, trackingFilter, ownerFilter, dateSortOrder]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / pageSize));
-  const activePage = Math.min(currentPage, totalPages);
-  const startIndex = filteredCampaigns.length === 0 ? 0 : (activePage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, filteredCampaigns.length);
-  const paginatedCampaigns = filteredCampaigns.slice(startIndex, endIndex);
-
-  const openAddFeature = () => {
+  const openAddFeature = (prefillDate?: string) => {
     setFormError('');
     setCustomRecipientInput('');
-    setFeatureEditor(createFeatureCampaign(currentUser?.id || '', currentUser?.name || ''));
+    setIsEditingExisting(false);
+    const base = createFeatureCampaign(currentUser?.id || '', currentUser?.name || '');
+    if (prefillDate) base.sentDate = prefillDate;
+    setFeatureEditor(base);
   };
 
   const openEditFeature = (campaign: Campaign) => {
     setFormError('');
     setCustomRecipientInput('');
+    setIsEditingExisting(true);
     setFeatureEditor(JSON.parse(JSON.stringify(campaign)));
   };
 
@@ -189,7 +237,7 @@ export const CampaignBuilder: React.FC = () => {
     setIsSaving(true);
     setFormError('');
     try {
-      const exists = campaigns.some(item => item.id === featureEditor.id);
+      const exists = isEditingExisting || campaigns.some(item => item.id === featureEditor.id);
       const payload: Campaign = {
         ...featureEditor,
         name: featureEditor.name.trim(),
@@ -201,6 +249,7 @@ export const CampaignBuilder: React.FC = () => {
         return;
       }
       setFeatureEditor(null);
+      setReloadNonce(n => n + 1);
     } finally {
       setIsSaving(false);
     }
@@ -213,24 +262,22 @@ export const CampaignBuilder: React.FC = () => {
     const deleted = await deleteCampaign(campaign.id);
     if (!deleted) {
       await alert('Delete Failed', 'Unable to delete campaign. Please try again.');
+      return;
     }
-  };
-
-  const handleCampaignOwnerChange = async (campaign: Campaign, ownerId: string) => {
-    if (!canUserEdit) return;
-    const owner = owners.find(item => item.id === ownerId);
-    if (!owner) return;
-    await updateCampaign(campaign.id, { ownerId: owner.id, ownerName: owner.name });
+    setReloadNonce(n => n + 1);
   };
 
   const handleCampaignViewsUpdate = async (campaign: Campaign, nextViewsRaw: string) => {
     if (!canUserEdit) return;
     const parsed = Math.max(0, Math.floor(Number(nextViewsRaw) || 0));
     if (parsed === (campaign.viewsCount || 0) && campaign.viewsUpdatedAt) return;
+    const viewsUpdatedAt = new Date().toISOString();
+    setPageItems(prev => prev.map(item => item.id === campaign.id ? { ...item, viewsCount: parsed, viewsUpdatedAt } : item));
     await updateCampaign(campaign.id, {
       viewsCount: parsed,
-      viewsUpdatedAt: new Date().toISOString()
+      viewsUpdatedAt
     });
+    setReloadNonce(n => n + 1);
   };
 
   const toggleEditorRecipient = (recipient: string) => {
@@ -284,7 +331,150 @@ export const CampaignBuilder: React.FC = () => {
       updates.viewsCount = sumViews;
       updates.viewsUpdatedAt = new Date().toISOString();
     }
+    setPageItems(prev => prev.map(item => item.id === campaign.id ? { ...item, ...updates } : item));
     await updateCampaign(campaign.id, updates);
+    setReloadNonce(n => n + 1);
+  };
+
+  const agendaGroups = useMemo(() => {
+    const groups = new Map<string, Campaign[]>();
+    paginatedCampaigns.forEach(c => {
+      const key = normalizeCampaignDate(c.sentDate || '') || '__unscheduled__';
+      const list = groups.get(key) || [];
+      list.push(c);
+      groups.set(key, list);
+    });
+    return Array.from(groups.entries()).sort(([a], [b]) => {
+      if (a === '__unscheduled__') return 1;
+      if (b === '__unscheduled__') return -1;
+      return dateSortOrder === 'asc' ? a.localeCompare(b) : b.localeCompare(a);
+    });
+  }, [paginatedCampaigns, dateSortOrder]);
+
+  const renderRecipientsChecklist = (campaign: Campaign) => {
+    const recipients = campaign.sentTo || [];
+    const recipientRows = getMergedRecipientRows(campaign);
+    const doneCount = recipientRows.filter(r => r.done).length;
+    const leftCount = recipientRows.length - doneCount;
+    return (
+      <div className="campaign-related-wrap">
+        <div className="campaign-expanded-card">
+          <div className="campaign-related-header" style={{ marginBottom: '10px' }}>
+            <div>
+              <strong>Recipients Checklist ({recipients.length})</strong>
+              <span>{doneCount} done • {leftCount} left</span>
+            </div>
+          </div>
+          {recipientRows.length === 0 ? (
+            <div className="campaign-muted" style={{ padding: '12px 0' }}>
+              No recipients tagged yet. Edit this campaign to add recipients.
+            </div>
+          ) : (
+            <div className="table-responsive campaign-related-table-wrap">
+              <table className="grid-table campaign-related-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: 60 }}>Done</th>
+                    <th style={{ minWidth: 180 }}>Recipient</th>
+                    <th style={{ width: 110 }}>Status</th>
+                    <th style={{ width: 150 }}>Sent Date</th>
+                    <th style={{ width: 160 }}>Views Received</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recipientRows.map(rec => (
+                    <tr key={rec.recipient}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          className="campaign-done-checkbox"
+                          disabled={!canUserEdit}
+                          checked={Boolean(rec.done)}
+                          onChange={(e) => updateRecipientRow(campaign, rec.recipient, {
+                            done: e.target.checked,
+                            sentDate: e.target.checked && !rec.sentDate
+                              ? (campaign.sentDate || new Date().toISOString().slice(0, 10))
+                              : rec.sentDate
+                          })}
+                        />
+                      </td>
+                      <td style={{ fontWeight: 600 }}>{rec.recipient}</td>
+                      <td>
+                        <span
+                          className="campaign-badge"
+                          style={{
+                            color: rec.done ? '#059669' : '#d97706',
+                            background: rec.done ? 'rgba(16, 185, 129, 0.12)' : 'rgba(245, 158, 11, 0.12)'
+                          }}
+                        >
+                          {rec.done ? 'Done' : 'Left'}
+                        </span>
+                      </td>
+                      <td>
+                        {canUserEdit ? (
+                          <input
+                            type="date"
+                            value={normalizeCampaignDate(rec.sentDate || '')}
+                            onChange={(e) => updateRecipientRow(campaign, rec.recipient, { sentDate: e.target.value })}
+                            style={{
+                              padding: '3px 6px',
+                              fontSize: '0.76rem',
+                              border: '1px solid var(--border)',
+                              borderRadius: '6px',
+                              background: 'var(--bg-primary)',
+                              color: 'var(--text-primary)'
+                            }}
+                          />
+                        ) : (
+                          rec.sentDate ? formatDate(rec.sentDate) : '—'
+                        )}
+                      </td>
+                      <td>
+                        {canUserEdit ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <input
+                              type="number"
+                              min={0}
+                              defaultValue={rec.viewsCount ?? 0}
+                              key={`${campaign.id}-${rec.recipient}-views-${rec.viewsCount ?? 0}`}
+                              onBlur={(e) => {
+                                const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                                if (val !== (rec.viewsCount ?? 0)) {
+                                  updateRecipientRow(campaign, rec.recipient, {
+                                    viewsCount: val,
+                                    viewsUpdatedAt: new Date().toISOString()
+                                  });
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                              }}
+                              style={{
+                                width: '72px',
+                                padding: '3px 6px',
+                                fontSize: '0.78rem',
+                                fontWeight: 600,
+                                border: '1px solid var(--border)',
+                                borderRadius: '6px',
+                                background: 'var(--bg-primary)',
+                                color: 'var(--text-primary)'
+                              }}
+                            />
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>views</span>
+                          </div>
+                        ) : (
+                          <span>{rec.viewsCount ?? 0} views</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -293,7 +483,7 @@ export const CampaignBuilder: React.FC = () => {
       searchQuery={searchQuery}
       setSearchQuery={(value) => { setSearchQuery(value); setCurrentPage(1); }}
       searchPlaceholder="Search comms, campaigns, or recipients..."
-      onAddClick={openAddFeature}
+      onAddClick={() => openAddFeature()}
       addLabel="Create Campaign"
       filterComponent={
         <div className="campaign-filters">
@@ -316,306 +506,372 @@ export const CampaignBuilder: React.FC = () => {
             <option value="">All owners</option>
             {owners.map(owner => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
           </select>
+          <select
+            className="filter-select"
+            value={dateSortOrder}
+            onChange={event => { setDateSortOrder(event.target.value as 'asc' | 'desc'); setCurrentPage(1); }}
+            title="Sort timeline by sent date"
+          >
+            <option value="desc">Date: Newest first</option>
+            <option value="asc">Date: Oldest first</option>
+          </select>
         </div>
       }
     >
       <div className="campaign-table-shell">
-        <div className="table-responsive">
-          <table className="grid-table campaign-parent-table">
-            <thead>
-              <tr>
-                <th style={{ minWidth: 230 }}>Announcement / Campaign</th>
-                <th style={{ minWidth: 110 }}>Channel</th>
-                <th style={{ minWidth: 190 }}>Sent To</th>
-                <th
-                  style={{ minWidth: 185, cursor: 'pointer', userSelect: 'none' }}
-                  onClick={() => {
-                    setDateSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
-                    setCurrentPage(1);
-                  }}
-                  title="Click to toggle date sort order"
-                >
-                  Sent &amp; Tracking {dateSortOrder === 'asc' ? '▲' : '▼'}
-                </th>
-                <th style={{ minWidth: 145 }}>Views Received</th>
-                <th style={{ minWidth: 200 }}>Notes</th>
-                <th style={{ minWidth: 150 }}>Owner</th>
-                <th style={{ width: 80 }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredCampaigns.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="campaign-empty-cell">
-                    <Megaphone size={30} />
-                    <strong>{campaigns.length ? 'No campaigns match your filters.' : 'No campaigns yet.'}</strong>
-                    <span>Create an announcement or campaign, tag recipients, and track views.</span>
-                  </td>
-                </tr>
-              ) : (
-                paginatedCampaigns.map(campaign => {
-                  const recipients = campaign.sentTo || [];
-                  const recipientRows = getMergedRecipientRows(campaign);
-                  const doneCount = recipientRows.filter(r => r.done).length;
-                  const leftCount = recipientRows.length - doneCount;
-                  const isExpanded = expandedCampaignId === campaign.id;
-                  const tracking = getTrackingStatusInfo(campaign.sentDate, campaign.trackingDays);
+        {/* Top Summary KPI & Quick Filters */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+          borderBottom: '1px solid var(--border)',
+          background: 'var(--bg-secondary)',
+          flexShrink: 0
+        }}>
+          {[
+            {
+              label: 'All Comms',
+              value: campaignStats.total,
+              color: 'var(--text-primary)',
+              active: !trackingFilter && quickFocusFilter === 'all',
+              onClick: () => { setTrackingFilter(''); setQuickFocusFilter('all'); setCurrentPage(1); }
+            },
+            {
+              label: 'Active Tracking',
+              value: campaignStats.active,
+              color: '#2563eb',
+              active: trackingFilter === 'active' && quickFocusFilter === 'all',
+              onClick: () => { setTrackingFilter(trackingFilter === 'active' ? '' : 'active'); setQuickFocusFilter('all'); setCurrentPage(1); }
+            },
+            {
+              label: 'Needs Update',
+              value: campaignStats.needsUpdate,
+              color: campaignStats.needsUpdate > 0 ? '#d97706' : 'var(--text-muted)',
+              active: quickFocusFilter === 'needs-update',
+              onClick: () => { setTrackingFilter(''); setQuickFocusFilter(quickFocusFilter === 'needs-update' ? 'all' : 'needs-update'); setCurrentPage(1); }
+            },
+            {
+              label: 'Pending Recipients',
+              value: campaignStats.pendingRecipients,
+              color: campaignStats.pendingRecipients > 0 ? '#7c3aed' : 'var(--text-muted)',
+              active: quickFocusFilter === 'pending-recipients',
+              onClick: () => { setTrackingFilter(''); setQuickFocusFilter(quickFocusFilter === 'pending-recipients' ? 'all' : 'pending-recipients'); setCurrentPage(1); }
+            },
+            {
+              label: 'Scheduled',
+              value: campaignStats.scheduled,
+              color: '#6366f1',
+              active: trackingFilter === 'scheduled' && quickFocusFilter === 'all',
+              onClick: () => { setTrackingFilter(trackingFilter === 'scheduled' ? '' : 'scheduled'); setQuickFocusFilter('all'); setCurrentPage(1); }
+            },
+            {
+              label: 'Total Views',
+              value: campaignStats.totalViews.toLocaleString(),
+              color: '#10b981',
+              active: false,
+              onClick: () => { setTrackingFilter(''); setQuickFocusFilter('all'); setCurrentPage(1); }
+            }
+          ].map((card, i) => (
+            <button
+              key={card.label}
+              type="button"
+              onClick={card.onClick}
+              style={{
+                textAlign: 'left',
+                padding: '0.65rem 0.9rem',
+                border: 'none',
+                borderRight: i < 5 ? '1px solid var(--border)' : 'none',
+                borderBottom: card.active ? '2px solid var(--primary)' : '2px solid transparent',
+                background: card.active ? 'rgba(123, 97, 255, 0.08)' : 'transparent',
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px'
+              }}
+            >
+              <span style={{ fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+                {card.label}
+              </span>
+              <span style={{ fontSize: '1.15rem', fontWeight: 800, color: card.color }}>
+                {card.value}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {isLoadingPage && pageItems.length === 0 ? (
+              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                Loading campaigns...
+              </div>
+            ) : agendaGroups.length === 0 ? (
+              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                No campaigns match your filters.
+              </div>
+            ) : (
+              <div style={{ position: 'relative', paddingLeft: '36px', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                {/* Vertical timeline spine */}
+                <div style={{
+                  position: 'absolute',
+                  left: '14px',
+                  top: '10px',
+                  bottom: '10px',
+                  width: '2px',
+                  background: 'var(--border)'
+                }} />
+
+                {agendaGroups.map(([dateKey, items], groupIdx) => {
+                  const isUnscheduled = dateKey === '__unscheduled__';
+                  const now = new Date();
+                  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                  const isToday = dateKey === todayIso;
+                  const isFuture = !isUnscheduled && dateKey > todayIso;
+                  const dotColor = isUnscheduled ? '#9ca3af' : isToday ? 'var(--primary)' : isFuture ? '#6366f1' : '#10b981';
+                  const dateTag = isUnscheduled ? 'No send date' : isToday ? 'Today' : isFuture ? 'Scheduled' : 'Sent';
+
+                  const nextDateKey = agendaGroups[groupIdx + 1]?.[0];
+                  let dayGap: number | null = null;
+                  if (!isUnscheduled && nextDateKey && nextDateKey !== '__unscheduled__') {
+                    const workingDiff = getWorkingDaysDiffCount(dateKey, nextDateKey);
+                    if (workingDiff !== null && Math.abs(workingDiff) > 0) {
+                      dayGap = Math.abs(workingDiff);
+                    }
+                  }
+
                   return (
-                    <React.Fragment key={campaign.id}>
-                      <tr
-                        data-campaign-id={campaign.id}
-                        className={isExpanded ? 'campaign-parent-expanded' : ''}
-                        onClick={() => setExpandedCampaignId(isExpanded ? null : campaign.id)}
-                        style={{ cursor: 'pointer' }}
-                      >
-                        <td>
-                          <div className="campaign-feature-cell">
-                            {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                            <div>
-                              <strong>{campaign.name}</strong>
-                              <div className="campaign-muted">
-                                {recipientRows.length > 0
-                                  ? `${doneCount}/${recipientRows.length} done • ${leftCount} left`
-                                  : 'No recipients'}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          {campaign.channel ? (
-                            <span className="campaign-badge">{campaign.channel}</span>
-                          ) : (
-                            <span className="campaign-muted">—</span>
-                          )}
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                            {recipientRows.length > 0 ? recipientRows.map(rec => (
-                              <span
-                                key={rec.recipient}
+                    <div key={dateKey} style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      {/* Timeline node dot */}
+                      <div style={{
+                        position: 'absolute',
+                        left: '-27px',
+                        top: '5px',
+                        width: '12px',
+                        height: '12px',
+                        borderRadius: '999px',
+                        background: dotColor,
+                        border: '2px solid var(--panel-bg)',
+                        boxShadow: `0 0 0 2px ${dotColor}33`
+                      }} />
+
+                      {/* Date header */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                            {isUnscheduled ? 'Unscheduled' : formatDate(dateKey)}
+                          </strong>
+                          <span style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            padding: '1px 7px',
+                            borderRadius: '999px',
+                            background: `${dotColor}18`,
+                            color: dotColor
+                          }}>
+                            {dateTag}
+                          </span>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                            ({items.length} {items.length === 1 ? 'comm' : 'comms'})
+                          </span>
+                        </div>
+                        {canUserEdit && !isUnscheduled && (
+                          <button
+                            type="button"
+                            onClick={() => openAddFeature(dateKey)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              background: 'none',
+                              border: '1px solid var(--border)',
+                              borderRadius: '6px',
+                              padding: '2px 8px',
+                              fontSize: '0.7rem',
+                              fontWeight: 600,
+                              color: 'var(--text-secondary)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <Plus size={11} /> Add
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Comms on this sent date */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {items.map(campaign => {
+                          const recipientRows = getMergedRecipientRows(campaign);
+                          const doneCount = recipientRows.filter(r => r.done).length;
+                          const badgeStyle = getChannelBadgeStyle(campaign.channel);
+                          const tracking = getTrackingStatusInfo(campaign.sentDate, campaign.trackingDays);
+                          const views = Number(campaign.viewsCount) || 0;
+                          const needsViews = tracking.state === 'completed' && views === 0;
+                          const isExpanded = expandedCampaignId === campaign.id;
+                          const rowBorderColor = needsViews ? '#f59e0b' : isExpanded ? 'var(--primary)' : 'var(--border)';
+                          return (
+                            <div
+                              key={campaign.id}
+                              style={{
+                                borderRadius: '8px',
+                                borderTop: `1px solid ${rowBorderColor}`,
+                                borderRight: `1px solid ${rowBorderColor}`,
+                                borderBottom: `1px solid ${rowBorderColor}`,
+                                borderLeft: `3px solid ${badgeStyle.color as string}`,
+                                background: 'var(--panel-bg)',
+                                overflow: 'hidden'
+                              }}
+                            >
+                              <div
+                                onClick={() => setExpandedCampaignId(isExpanded ? null : campaign.id)}
                                 style={{
-                                  fontSize: '0.7rem',
-                                  fontWeight: 600,
-                                  padding: '2px 7px',
-                                  borderRadius: '999px',
-                                  background: rec.done ? 'rgba(16, 185, 129, 0.12)' : 'rgba(123, 97, 255, 0.1)',
-                                  color: rec.done ? '#059669' : 'var(--primary)',
-                                  border: `1px solid ${rec.done ? 'rgba(16, 185, 129, 0.28)' : 'rgba(123, 97, 255, 0.22)'}`
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  flexWrap: 'wrap',
+                                  gap: '10px',
+                                  padding: '0.55rem 0.85rem',
+                                  cursor: 'pointer'
                                 }}
                               >
-                                {rec.done ? '✓ ' : ''}{rec.recipient}
-                              </span>
-                            )) : <span className="campaign-muted">—</span>}
-                          </div>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-primary)' }}>
-                              {campaign.sentDate ? formatDate(campaign.sentDate) : 'Not sent'}
-                            </span>
-                            <span style={{ fontSize: '0.7rem', fontWeight: 600, color: tracking.color }}>
-                              {tracking.label} • {tracking.detail}
-                            </span>
-                          </div>
-                        </td>
-                        <td onClick={event => event.stopPropagation()}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                            {canUserEdit ? (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  defaultValue={campaign.viewsCount ?? 0}
-                                  key={`${campaign.id}-views-${campaign.viewsCount ?? 0}`}
-                                  onBlur={(e) => handleCampaignViewsUpdate(campaign, e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      (e.target as HTMLInputElement).blur();
-                                    }
-                                  }}
-                                  style={{
-                                    width: '74px',
-                                    padding: '3px 6px',
-                                    fontSize: '0.8rem',
-                                    fontWeight: 600,
-                                    border: '1px solid var(--border)',
-                                    borderRadius: '6px',
-                                    background: 'var(--bg-primary)',
-                                    color: 'var(--text-primary)'
-                                  }}
-                                />
-                                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>views</span>
-                              </div>
-                            ) : (
-                              <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>{campaign.viewsCount ?? 0} views</span>
-                            )}
-                            {campaign.viewsUpdatedAt && (
-                              <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>
-                                Updated {new Date(campaign.viewsUpdatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td style={{ whiteSpace: 'normal', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                          {campaign.description || <span className="campaign-muted">—</span>}
-                        </td>
-                        <td onClick={event => event.stopPropagation()}>
-                          {canUserEdit ? (
-                            <select
-                              className="campaign-inline-select"
-                              value={campaign.ownerId}
-                              onChange={event => handleCampaignOwnerChange(campaign, event.target.value)}
-                            >
-                              {owners.map(owner => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
-                            </select>
-                          ) : (
-                            campaign.ownerName
-                          )}
-                        </td>
-                        <td onClick={event => event.stopPropagation()}>
-                          <div className="campaign-row-actions">
-                            {canUserEdit && (
-                              <>
-                                <button title="Edit campaign" onClick={() => openEditFeature(campaign)}><Edit3 size={13} /></button>
-                                <button className="danger" title="Delete campaign" onClick={() => handleFeatureDelete(campaign)}><Trash2 size={13} /></button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                      {isExpanded && (
-                        <tr className="campaign-expanded-row">
-                          <td colSpan={8}>
-                            <div className="campaign-related-wrap">
-                              <div className="campaign-expanded-card">
-                                <div className="campaign-related-header" style={{ marginBottom: '10px' }}>
-                                  <div>
-                                    <strong>Recipients Checklist ({recipients.length})</strong>
-                                    <span>{doneCount} done • {leftCount} left</span>
-                                  </div>
+                                {isExpanded ? <ChevronUp size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} /> : <ChevronDown size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />}
+                                <span style={{
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: '999px',
+                                  background: badgeStyle.background,
+                                  color: badgeStyle.color,
+                                  minWidth: '62px',
+                                  textAlign: 'center'
+                                }}>
+                                  {campaign.channel || 'Comm'}
+                                </span>
+
+                                <div style={{ minWidth: '180px', flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                                  <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>
+                                    {campaign.name}
+                                  </strong>
+                                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                    {campaign.ownerName}
+                                    {recipientRows.length > 0 ? ` • ${doneCount}/${recipientRows.length} done` : ''}
+                                  </span>
                                 </div>
-                                {recipientRows.length === 0 ? (
-                                  <div className="campaign-muted" style={{ padding: '12px 0' }}>
-                                    No recipients tagged yet. Edit this campaign to add recipients.
-                                  </div>
-                                ) : (
-                                  <div className="table-responsive campaign-related-table-wrap">
-                                    <table className="grid-table campaign-related-table">
-                                      <thead>
-                                        <tr>
-                                          <th style={{ width: 60 }}>Done</th>
-                                          <th style={{ minWidth: 180 }}>Recipient</th>
-                                          <th style={{ width: 110 }}>Status</th>
-                                          <th style={{ width: 150 }}>Sent Date</th>
-                                          <th style={{ width: 160 }}>Views Received</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {recipientRows.map(rec => (
-                                          <tr key={rec.recipient}>
-                                            <td>
-                                              <input
-                                                type="checkbox"
-                                                className="campaign-done-checkbox"
-                                                disabled={!canUserEdit}
-                                                checked={Boolean(rec.done)}
-                                                onChange={(e) => updateRecipientRow(campaign, rec.recipient, {
-                                                  done: e.target.checked,
-                                                  sentDate: e.target.checked && !rec.sentDate
-                                                    ? (campaign.sentDate || new Date().toISOString().slice(0, 10))
-                                                    : rec.sentDate
-                                                })}
-                                              />
-                                            </td>
-                                            <td style={{ fontWeight: 600 }}>{rec.recipient}</td>
-                                            <td>
-                                              <span
-                                                className="campaign-badge"
-                                                style={{
-                                                  color: rec.done ? '#059669' : '#d97706',
-                                                  background: rec.done ? 'rgba(16, 185, 129, 0.12)' : 'rgba(245, 158, 11, 0.12)'
-                                                }}
-                                              >
-                                                {rec.done ? 'Done' : 'Left'}
-                                              </span>
-                                            </td>
-                                            <td>
-                                              {canUserEdit ? (
-                                                <input
-                                                  type="date"
-                                                  value={normalizeCampaignDate(rec.sentDate || '')}
-                                                  onChange={(e) => updateRecipientRow(campaign, rec.recipient, { sentDate: e.target.value })}
-                                                  style={{
-                                                    padding: '3px 6px',
-                                                    fontSize: '0.76rem',
-                                                    border: '1px solid var(--border)',
-                                                    borderRadius: '6px',
-                                                    background: 'var(--bg-primary)',
-                                                    color: 'var(--text-primary)'
-                                                  }}
-                                                />
-                                              ) : (
-                                                rec.sentDate ? formatDate(rec.sentDate) : '—'
-                                              )}
-                                            </td>
-                                            <td>
-                                              {canUserEdit ? (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                  <input
-                                                    type="number"
-                                                    min={0}
-                                                    defaultValue={rec.viewsCount ?? 0}
-                                                    key={`${campaign.id}-${rec.recipient}-views-${rec.viewsCount ?? 0}`}
-                                                    onBlur={(e) => {
-                                                      const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
-                                                      if (val !== (rec.viewsCount ?? 0)) {
-                                                        updateRecipientRow(campaign, rec.recipient, {
-                                                          viewsCount: val,
-                                                          viewsUpdatedAt: new Date().toISOString()
-                                                        });
-                                                      }
-                                                    }}
-                                                    onKeyDown={(e) => {
-                                                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                                                    }}
-                                                    style={{
-                                                      width: '72px',
-                                                      padding: '3px 6px',
-                                                      fontSize: '0.78rem',
-                                                      fontWeight: 600,
-                                                      border: '1px solid var(--border)',
-                                                      borderRadius: '6px',
-                                                      background: 'var(--bg-primary)',
-                                                      color: 'var(--text-primary)'
-                                                    }}
-                                                  />
-                                                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>views</span>
-                                                </div>
-                                              ) : (
-                                                <span>{rec.viewsCount ?? 0} views</span>
-                                              )}
-                                            </td>
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                )}
+
+                                {/* Inline clickable recipient chips */}
+                                <div onClick={e => e.stopPropagation()} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', flex: '1 1 160px' }}>
+                                  {recipientRows.map(rec => (
+                                    <button
+                                      key={rec.recipient}
+                                      type="button"
+                                      disabled={!canUserEdit}
+                                      onClick={() => updateRecipientRow(campaign, rec.recipient, {
+                                        done: !rec.done,
+                                        sentDate: !rec.done && !rec.sentDate ? (campaign.sentDate || new Date().toISOString().slice(0, 10)) : rec.sentDate
+                                      })}
+                                      style={{
+                                        fontSize: '0.68rem',
+                                        fontWeight: 600,
+                                        padding: '2px 7px',
+                                        borderRadius: '999px',
+                                        cursor: canUserEdit ? 'pointer' : 'default',
+                                        background: rec.done ? 'rgba(16, 185, 129, 0.14)' : 'rgba(123, 97, 255, 0.1)',
+                                        color: rec.done ? '#059669' : 'var(--primary)',
+                                        border: `1px solid ${rec.done ? 'rgba(16, 185, 129, 0.3)' : 'rgba(123, 97, 255, 0.25)'}`
+                                      }}
+                                    >
+                                      {rec.done ? '✓ ' : ''}{rec.recipient}
+                                    </button>
+                                  ))}
+                                </div>
+
+                                {/* Inline views */}
+                                <div onClick={e => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
+                                  {isFuture && views === 0 ? (
+                                    <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#6366f1' }}>Scheduled</span>
+                                  ) : canUserEdit ? (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        defaultValue={views}
+                                        key={`tl-${campaign.id}-views-${views}`}
+                                        onBlur={(e) => handleCampaignViewsUpdate(campaign, e.target.value)}
+                                        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                                        style={{
+                                          width: '72px',
+                                          padding: '2px 6px',
+                                          fontSize: '0.78rem',
+                                          fontWeight: 600,
+                                          border: `1px solid ${needsViews ? '#f59e0b' : 'var(--border)'}`,
+                                          borderRadius: '6px',
+                                          background: 'var(--bg-primary)',
+                                          color: 'var(--text-primary)'
+                                        }}
+                                      />
+                                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>views</span>
+                                    </div>
+                                  ) : (
+                                    <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>{views.toLocaleString()} views</span>
+                                  )}
+                                  {canUserEdit && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditFeature(campaign)}
+                                        title="Edit campaign"
+                                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '3px' }}
+                                      >
+                                        <Edit3 size={13} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleFeatureDelete(campaign)}
+                                        title="Delete campaign"
+                                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger, #ef4444)', padding: '3px' }}
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                               </div>
+                              {isExpanded && (
+                                <div style={{ borderTop: '1px solid var(--border)', background: 'var(--bg-secondary)' }}>
+                                  {renderRecipientsChecklist(campaign)}
+                                </div>
+                              )}
                             </div>
-                          </td>
-                        </tr>
+                          );
+                        })}
+                      </div>
+                      {dayGap !== null && (
+                        <div
+                          title={`${dayGap} working day${dayGap === 1 ? '' : 's'} between ${formatDate(dateKey)} and ${formatDate(nextDateKey)}`}
+                          style={{
+                            position: 'absolute',
+                            left: '-21px',
+                            bottom: '-20px',
+                            transform: 'translateX(-50%)',
+                            fontSize: '0.62rem',
+                            fontWeight: 700,
+                            padding: '1px 5px',
+                            borderRadius: '999px',
+                            background: 'var(--panel-bg)',
+                            border: '1px solid var(--border)',
+                            color: 'var(--text-muted)',
+                            zIndex: 2,
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          +{dayGap}d
+                        </div>
                       )}
-                    </React.Fragment>
+                    </div>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="campaign-pagination">
+                })}
+              </div>
+            )}
+          </div>
+        <div className="campaign-pagination" style={{ flexShrink: 0 }}>
           <div className="campaign-pagination-summary">
-            Showing {filteredCampaigns.length === 0 ? 0 : startIndex + 1} to {endIndex} of {filteredCampaigns.length} entries
+            Showing {totalItems === 0 ? 0 : startIndex + 1} to {endIndex} of {totalItems} comms
           </div>
           <div className="campaign-pagination-controls">
             <label>
@@ -639,7 +895,7 @@ export const CampaignBuilder: React.FC = () => {
           <div className="campaign-modal" onClick={event => event.stopPropagation()}>
             <div className="campaign-modal-header">
               <div>
-                <h2>{campaigns.some(campaign => campaign.id === featureEditor.id) ? 'Edit Campaign' : 'Create Campaign'}</h2>
+                <h2>{isEditingExisting ? 'Edit Campaign' : 'Create Campaign'}</h2>
                 <p>Track what announcement/comm was sent, to whom, and update views over the tracking window.</p>
               </div>
               <button onClick={() => setFeatureEditor(null)}><X size={18} /></button>

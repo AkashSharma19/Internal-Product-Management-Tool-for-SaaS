@@ -1564,6 +1564,134 @@ export default async function handler(req: any, res: any) {
           });
         }
 
+        if (action === 'campaigns-paginated') {
+          const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+          const pageSize = Math.min(100, Math.max(1, parseInt(url.searchParams.get('pageSize') || '20', 10) || 20));
+          const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+          const recipientFilter = (url.searchParams.get('recipient') || '').trim().toLowerCase();
+          const channelFilter = (url.searchParams.get('channel') || '').trim().toLowerCase();
+          const trackingFilter = (url.searchParams.get('tracking') || '').trim().toLowerCase();
+          const quickFocus = (url.searchParams.get('quickFocus') || 'all').trim().toLowerCase();
+          const ownerIdFilter = (url.searchParams.get('ownerId') || '').trim();
+          const sortOrder = url.searchParams.get('sortOrder') === 'asc' ? 'asc' : 'desc';
+
+          const normDate = (val?: string): string => {
+            if (!val) return '';
+            const s = String(val).trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+            const dmy = s.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+            if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+            const d = new Date(s);
+            if (isNaN(d.getTime())) return '';
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          };
+
+          const now = new Date();
+          const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const getTrackingState = (sentDate?: string, trackingDays?: number) => {
+            const totalDays = Math.max(1, Number(trackingDays) || 7);
+            const norm = normDate(sentDate);
+            if (!norm) return 'not-sent';
+            const [y, m, d] = norm.split('-').map(Number);
+            const sent = new Date(y, m - 1, d);
+            if (today < sent) return 'scheduled';
+            const elapsed = Math.floor((today.getTime() - sent.getTime()) / 86_400_000) + 1;
+            return elapsed <= totalDays ? 'active' : 'completed';
+          };
+
+          const allCampaigns = await CampaignModel.find({}).lean();
+
+          let active = 0;
+          let scheduled = 0;
+          let needsUpdate = 0;
+          let pendingRecipients = 0;
+          let totalViews = 0;
+          const recipientSet = new Set<string>();
+          const channelSet = new Set<string>(['Email', 'LMS', 'WhatsApp', 'Video']);
+
+          (allCampaigns as any[]).forEach(c => {
+            const st = getTrackingState(c.sentDate, c.trackingDays);
+            if (st === 'active') active++;
+            else if (st === 'scheduled') scheduled++;
+
+            const views = Number(c.viewsCount) || 0;
+            totalViews += views;
+            if (st === 'completed' && views === 0) needsUpdate++;
+
+            const recs: string[] = Array.isArray(c.sentTo) ? c.sentTo : [];
+            const prog: any[] = Array.isArray(c.recipientProgress) ? c.recipientProgress : [];
+            const done = recs.filter(r => prog.find(p => String(p?.recipient || '').toLowerCase() === String(r).toLowerCase())?.done).length;
+            if (recs.length > 0 && done < recs.length) pendingRecipients++;
+
+            recs.forEach(r => { if (r && String(r).trim()) recipientSet.add(String(r).trim()); });
+            if (c.channel && String(c.channel).trim()) channelSet.add(String(c.channel).trim());
+          });
+
+          const filtered = (allCampaigns as any[]).filter(c => {
+            const recs: string[] = Array.isArray(c.sentTo) ? c.sentTo : [];
+            const st = getTrackingState(c.sentDate, c.trackingDays);
+            const views = Number(c.viewsCount) || 0;
+            const prog: any[] = Array.isArray(c.recipientProgress) ? c.recipientProgress : [];
+            const done = recs.filter(r => prog.find(p => String(p?.recipient || '').toLowerCase() === String(r).toLowerCase())?.done).length;
+
+            if (quickFocus === 'needs-update' && !(st === 'completed' && views === 0)) return false;
+            if (quickFocus === 'pending-recipients' && !(recs.length > 0 && done < recs.length)) return false;
+            if (recipientFilter && !recs.some(r => String(r).trim().toLowerCase() === recipientFilter)) return false;
+            if (channelFilter && String(c.channel || '').trim().toLowerCase() !== channelFilter) return false;
+            if (trackingFilter && st !== trackingFilter) return false;
+            if (ownerIdFilter && String(c.ownerId || '') !== ownerIdFilter) return false;
+
+            if (search) {
+              const hay = [c.name, c.channel || '', c.ownerName || '', c.description || '', ...recs].join(' ').toLowerCase();
+              if (!hay.includes(search)) return false;
+            }
+            return true;
+          }).sort((a, b) => {
+            const na = normDate(a.sentDate);
+            const nb = normDate(b.sentDate);
+            const ta = na ? new Date(`${na}T00:00:00`).getTime() : NaN;
+            const tb = nb ? new Date(`${nb}T00:00:00`).getTime() : NaN;
+            const aValid = Number.isFinite(ta);
+            const bValid = Number.isFinite(tb);
+            if (!aValid && !bValid) return 0;
+            if (!aValid) return 1;
+            if (!bValid) return -1;
+            return sortOrder === 'asc' ? ta - tb : tb - ta;
+          });
+
+          const totalItems = filtered.length;
+          const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+          const safePage = Math.min(page, totalPages);
+          const startIdx = (safePage - 1) * pageSize;
+          const items = filtered.slice(startIdx, startIdx + pageSize).map((c: any) => ({
+            ...c,
+            id: c.id || String(c._id)
+          }));
+
+          return res.status(200).json({
+            success: true,
+            data: {
+              items,
+              totalItems,
+              page: safePage,
+              pageSize,
+              totalPages,
+              stats: {
+                total: allCampaigns.length,
+                active,
+                needsUpdate,
+                pendingRecipients,
+                scheduled,
+                totalViews
+              },
+              filterOptions: {
+                recipients: Array.from(recipientSet).sort((a, b) => a.localeCompare(b)),
+                channels: Array.from(channelSet)
+              }
+            }
+          });
+        }
+
         if (action === 'my-tasks') {
           const escapeReg = (s: string) => s.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
           const cleanText = (raw: unknown): string => {
