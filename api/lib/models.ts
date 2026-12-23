@@ -621,6 +621,8 @@ const ChallengeSchema = new Schema({
   id: { type: String, required: true, unique: true },
   title: { type: String, required: true },
   description: { type: String, default: "" },
+  organizations: { type: [String], default: [] }, // Multi-select
+  categories: { type: [String], default: [] }, // Multi-select
   departments: { type: [String], default: [] }, // Multi-select
   programs: { type: [String], default: [] }, // Multi-select
   cohorts: { type: [String], default: [] }, // Multi-select

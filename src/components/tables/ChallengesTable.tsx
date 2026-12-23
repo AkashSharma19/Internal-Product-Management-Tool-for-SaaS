@@ -165,12 +165,12 @@ export const ChallengesTable: React.FC = () => {
   const { 
     challenges, addChallenge, updateChallenge, deleteChallenge,
     productItems, speakers, setPreviewProductId, canUserEdit, canUserDelete, confirm,
-    directoryContacts, programs: configPrograms, cohorts: configCohorts,
+    organizations: configOrganizations, categories: configCategories,
+    programs: configPrograms, cohorts: configCohorts,
     fetchPaginatedMeetingsData
   } = useDashboard();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterDepartment, setFilterDepartment] = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterPriority, setFilterPriority] = useState('All');
   const [filterBlockerOnly, setFilterBlockerOnly] = useState(false);
@@ -189,7 +189,7 @@ export const ChallengesTable: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, filterDepartment, filterStatus, filterPriority, filterBlockerOnly]);
+  }, [searchQuery, filterStatus, filterPriority, filterBlockerOnly]);
 
   useEffect(() => {
     let active = true;
@@ -202,7 +202,6 @@ export const ChallengesTable: React.FC = () => {
         search: searchQuery,
         priority: filterPriority !== 'All' ? filterPriority : undefined,
         statuses: filterStatus !== 'All' ? [filterStatus] : undefined,
-        departments: filterDepartment !== 'All' ? [filterDepartment] : undefined,
         blockersOnly: filterBlockerOnly
       });
       if (active) {
@@ -222,7 +221,6 @@ export const ChallengesTable: React.FC = () => {
     currentPage,
     itemsPerPage,
     searchQuery,
-    filterDepartment,
     filterStatus,
     filterPriority,
     filterBlockerOnly,
@@ -241,47 +239,77 @@ export const ChallengesTable: React.FC = () => {
   const [newIsBlocker, setNewIsBlocker] = useState(false);
 
   // Multi-select lists states
-  const [newDepartments, setNewDepartments] = useState<string[]>([]);
+  const [newOrganizations, setNewOrganizations] = useState<string[]>([]);
+  const [newCategories, setNewCategories] = useState<string[]>([]);
   const [newPrograms, setNewPrograms] = useState<string[]>([]);
   const [newCohorts, setNewCohorts] = useState<string[]>([]);
-  const [customDept, setCustomDept] = useState('');
-  const [editCustomDept, setEditCustomDept] = useState('');
 
   // Dropdown visibility states
-  const [activeDropdownNew, setActiveDropdownNew] = useState<'program' | 'cohort' | 'department' | null>(null);
-  const [activeDropdownEdit, setActiveDropdownEdit] = useState<'program' | 'cohort' | 'department' | null>(null);
+  const [activeDropdownNew, setActiveDropdownNew] = useState<'organization' | 'category' | 'program' | 'cohort' | null>(null);
+  const [activeDropdownEdit, setActiveDropdownEdit] = useState<'organization' | 'category' | 'program' | 'cohort' | null>(null);
 
 
-  // Global list of departments from contacts and cohorts (for filter dropdown and custom value checks)
-  const availableDepartmentsGlobal = useMemo(() => {
-    const allCohortDepts = (configCohorts || [])
-      .flatMap(c => c.departments || [])
-      .map(d => d.trim())
-      .filter(d => d !== '');
-
-    const allContactsDepts = (directoryContacts || [])
-      .map(c => c.department?.trim())
-      .filter(d => d && d !== '');
-
-    return Array.from(new Set([...allCohortDepts, ...allContactsDepts])).sort();
-  }, [configCohorts, directoryContacts]);
-
-  const availablePrograms = useMemo(() => {
-    return (configPrograms || []).map(p => p.name).sort();
-  }, [configPrograms]);
+  const availableOrganizations = useMemo(() => {
+    return (configOrganizations || [])
+      .filter(o => o.active !== false)
+      .map(o => o.name)
+      .sort();
+  }, [configOrganizations]);
 
   // ==========================================================================
   // DEPENDENCY CALCULATIONS - CREATE MODAL
   // ==========================================================================
 
-  // Cohorts are dependent on the Programs selected
+  // Categories depend on selected Organizations
+  const availableCategoriesForNew = useMemo(() => {
+    const activeCats = (configCategories || []).filter(c => c.active !== false);
+    if (newOrganizations.length === 0) {
+      return activeCats.map(c => c.name).sort();
+    }
+    const orgIds = (configOrganizations || [])
+      .filter(o => newOrganizations.map(n => n.toLowerCase().trim()).includes(o.name.toLowerCase().trim()))
+      .map(o => o.id.toLowerCase().trim());
+
+    return activeCats
+      .filter(c => {
+        const catOrgId = c.organizationId?.toLowerCase().trim();
+        return catOrgId && orgIds.includes(catOrgId);
+      })
+      .map(c => c.name)
+      .sort();
+  }, [configOrganizations, configCategories, newOrganizations]);
+
+  // Programs depend on selected Categories (or Organizations if no Categories selected)
+  const availableProgramsForNew = useMemo(() => {
+    if (newCategories.length > 0) {
+      const catIds = (configCategories || [])
+        .filter(c => newCategories.map(n => n.toLowerCase().trim()).includes(c.name.toLowerCase().trim()))
+        .map(c => c.id.toLowerCase().trim());
+      return (configPrograms || [])
+        .filter(p => p.categoryId && catIds.includes(p.categoryId.toLowerCase().trim()))
+        .map(p => p.name)
+        .sort();
+    }
+    if (newOrganizations.length > 0) {
+      const catIds = (configCategories || [])
+        .filter(c => availableCategoriesForNew.map(n => n.toLowerCase().trim()).includes(c.name.toLowerCase().trim()))
+        .map(c => c.id.toLowerCase().trim());
+      return (configPrograms || [])
+        .filter(p => p.categoryId && catIds.includes(p.categoryId.toLowerCase().trim()))
+        .map(p => p.name)
+        .sort();
+    }
+    return (configPrograms || []).map(p => p.name).sort();
+  }, [configCategories, configPrograms, newCategories, newOrganizations, availableCategoriesForNew]);
+
+  // Cohorts are dependent on the Programs (or Categories/Organizations) selected
   const availableCohortsForNew = useMemo(() => {
-    if (newPrograms.length === 0) {
-      // If no program selected, show all cohorts
+    if (newPrograms.length === 0 && newCategories.length === 0 && newOrganizations.length === 0) {
       return (configCohorts || []).map(c => c.name).sort();
     }
+    const targetProgramNames = newPrograms.length > 0 ? newPrograms : availableProgramsForNew;
     const progIds = (configPrograms || [])
-      .filter(p => newPrograms.map(n => n.toLowerCase().trim()).includes(p.name.toLowerCase().trim()))
+      .filter(p => targetProgramNames.map(n => n.toLowerCase().trim()).includes(p.name.toLowerCase().trim()))
       .map(p => p.id.toLowerCase().trim());
     
     return (configCohorts || [])
@@ -291,86 +319,74 @@ export const ChallengesTable: React.FC = () => {
       })
       .map(c => c.name)
       .sort();
-  }, [configCohorts, configPrograms, newPrograms]);
+  }, [configCohorts, configPrograms, newPrograms, newCategories, newOrganizations, availableProgramsForNew]);
 
-  // Departments are dependent on the Programs and Cohorts selected
-  const availableDepartmentsForNew = useMemo(() => {
-    if (newPrograms.length === 0 && newCohorts.length === 0) {
-      return availableDepartmentsGlobal;
-    }
-
-    // Get normalized selected program IDs
-    const progIds = (configPrograms || [])
-      .filter(p => newPrograms.map(n => n.toLowerCase().trim()).includes(p.name.toLowerCase().trim()))
-      .map(p => p.id.toLowerCase().trim());
-
-    // Get normalized selected cohort names/IDs
-    const selectedCohortNamesLower = newCohorts.map(c => c.toLowerCase().trim());
-    const cohortIds = (configCohorts || [])
-      .filter(c => selectedCohortNamesLower.includes(c.name.toLowerCase().trim()))
-      .map(c => c.id.toLowerCase().trim());
-
-    // Filter cohorts departments belonging to selected programs or cohorts
-    const filteredCohortDepts = (configCohorts || [])
-      .filter(c => {
-        const cohortProgId = c.programId?.toLowerCase().trim();
-        const cohortId = c.id?.toLowerCase().trim();
-        return (
-          (cohortProgId && progIds.includes(cohortProgId)) ||
-          (cohortId && cohortIds.includes(cohortId))
-        );
-      })
-      .flatMap(c => c.departments || [])
-      .map(d => d.trim())
-      .filter(d => d !== '');
-
-    // Filter contacts departments belonging to selected programs or cohorts
-    const filteredContactDepts = (directoryContacts || [])
-      .filter(c => {
-        const contactProgId = c.programId?.toLowerCase().trim();
-        const contactCohortId = c.cohortId?.toLowerCase().trim();
-        return (
-          (contactProgId && progIds.includes(contactProgId)) ||
-          (contactCohortId && cohortIds.includes(contactCohortId))
-        );
-      })
-      .map(c => c.department?.trim())
-      .filter(d => d && d !== '');
-
-    return Array.from(new Set([...filteredCohortDepts, ...filteredContactDepts])).sort();
-  }, [directoryContacts, configCohorts, configPrograms, newPrograms, newCohorts, availableDepartmentsGlobal]);
-
-  // Auto-cleanup selected cohorts when available list changes
   useEffect(() => {
     if (isCreateModalOpen) {
       setNewCohorts(prev => prev.filter(c => availableCohortsForNew.includes(c)));
     }
   }, [newPrograms, availableCohortsForNew, isCreateModalOpen]);
 
-  // Auto-cleanup selected departments when available list changes (safeguard custom typed entries)
-  useEffect(() => {
-    if (isCreateModalOpen) {
-      setNewDepartments(prev => 
-        prev.filter(d => availableDepartmentsForNew.includes(d) || !availableDepartmentsGlobal.includes(d))
-      );
-    }
-  }, [newPrograms, newCohorts, availableDepartmentsForNew, availableDepartmentsGlobal, isCreateModalOpen]);
-
 
   // ==========================================================================
   // DEPENDENCY CALCULATIONS - EDIT MODAL
   // ==========================================================================
 
+  const editingOrganizations = editingChallenge?.organizations || [];
+  const editingCategories = editingChallenge?.categories || [];
   const editingPrograms = editingChallenge?.programs || [];
   const editingCohorts = editingChallenge?.cohorts || [];
 
-  // Cohorts are dependent on the Programs selected
+  // Categories depend on selected Organizations
+  const availableCategoriesForEdit = useMemo(() => {
+    const activeCats = (configCategories || []).filter(c => c.active !== false);
+    if (editingOrganizations.length === 0) {
+      return activeCats.map(c => c.name).sort();
+    }
+    const orgIds = (configOrganizations || [])
+      .filter(o => editingOrganizations.map(n => n.toLowerCase().trim()).includes(o.name.toLowerCase().trim()))
+      .map(o => o.id.toLowerCase().trim());
+
+    return activeCats
+      .filter(c => {
+        const catOrgId = c.organizationId?.toLowerCase().trim();
+        return catOrgId && orgIds.includes(catOrgId);
+      })
+      .map(c => c.name)
+      .sort();
+  }, [configOrganizations, configCategories, editingOrganizations]);
+
+  // Programs depend on selected Categories (or Organizations if no Categories selected)
+  const availableProgramsForEdit = useMemo(() => {
+    if (editingCategories.length > 0) {
+      const catIds = (configCategories || [])
+        .filter(c => editingCategories.map(n => n.toLowerCase().trim()).includes(c.name.toLowerCase().trim()))
+        .map(c => c.id.toLowerCase().trim());
+      return (configPrograms || [])
+        .filter(p => p.categoryId && catIds.includes(p.categoryId.toLowerCase().trim()))
+        .map(p => p.name)
+        .sort();
+    }
+    if (editingOrganizations.length > 0) {
+      const catIds = (configCategories || [])
+        .filter(c => availableCategoriesForEdit.map(n => n.toLowerCase().trim()).includes(c.name.toLowerCase().trim()))
+        .map(c => c.id.toLowerCase().trim());
+      return (configPrograms || [])
+        .filter(p => p.categoryId && catIds.includes(p.categoryId.toLowerCase().trim()))
+        .map(p => p.name)
+        .sort();
+    }
+    return (configPrograms || []).map(p => p.name).sort();
+  }, [configCategories, configPrograms, editingCategories, editingOrganizations, availableCategoriesForEdit]);
+
+  // Cohorts are dependent on the Programs (or Categories/Organizations) selected
   const availableCohortsForEdit = useMemo(() => {
-    if (editingPrograms.length === 0) {
+    if (editingPrograms.length === 0 && editingCategories.length === 0 && editingOrganizations.length === 0) {
       return (configCohorts || []).map(c => c.name).sort();
     }
+    const targetProgramNames = editingPrograms.length > 0 ? editingPrograms : availableProgramsForEdit;
     const progIds = (configPrograms || [])
-      .filter(p => editingPrograms.map(n => n.toLowerCase().trim()).includes(p.name.toLowerCase().trim()))
+      .filter(p => targetProgramNames.map(n => n.toLowerCase().trim()).includes(p.name.toLowerCase().trim()))
       .map(p => p.id.toLowerCase().trim());
     
     return (configCohorts || [])
@@ -380,52 +396,8 @@ export const ChallengesTable: React.FC = () => {
       })
       .map(c => c.name)
       .sort();
-  }, [configCohorts, configPrograms, editingPrograms]);
+  }, [configCohorts, configPrograms, editingPrograms, editingCategories, editingOrganizations, availableProgramsForEdit]);
 
-  // Departments are dependent on the Programs and Cohorts selected
-  const availableDepartmentsForEdit = useMemo(() => {
-    if (editingPrograms.length === 0 && editingCohorts.length === 0) {
-      return availableDepartmentsGlobal;
-    }
-
-    const progIds = (configPrograms || [])
-      .filter(p => editingPrograms.map(n => n.toLowerCase().trim()).includes(p.name.toLowerCase().trim()))
-      .map(p => p.id.toLowerCase().trim());
-
-    const selectedCohortNamesLower = editingCohorts.map(c => c.toLowerCase().trim());
-    const cohortIds = (configCohorts || [])
-      .filter(c => selectedCohortNamesLower.includes(c.name.toLowerCase().trim()))
-      .map(c => c.id.toLowerCase().trim());
-
-    const filteredCohortDepts = (configCohorts || [])
-      .filter(c => {
-        const cohortProgId = c.programId?.toLowerCase().trim();
-        const cohortId = c.id?.toLowerCase().trim();
-        return (
-          (cohortProgId && progIds.includes(cohortProgId)) ||
-          (cohortId && cohortIds.includes(cohortId))
-        );
-      })
-      .flatMap(c => c.departments || [])
-      .map(d => d.trim())
-      .filter(d => d !== '');
-
-    const filteredContactDepts = (directoryContacts || [])
-      .filter(c => {
-        const contactProgId = c.programId?.toLowerCase().trim();
-        const contactCohortId = c.cohortId?.toLowerCase().trim();
-        return (
-          (contactProgId && progIds.includes(contactProgId)) ||
-          (contactCohortId && cohortIds.includes(contactCohortId))
-        );
-      })
-      .map(c => c.department?.trim())
-      .filter(d => d && d !== '');
-
-    return Array.from(new Set([...filteredCohortDepts, ...filteredContactDepts])).sort();
-  }, [directoryContacts, configCohorts, configPrograms, editingPrograms, editingCohorts, availableDepartmentsGlobal]);
-
-  // Auto-cleanup selected cohorts when available list changes
   useEffect(() => {
     if (editingChallenge) {
       const filteredCohorts = editingCohorts.filter(c => availableCohortsForEdit.includes(c));
@@ -434,19 +406,6 @@ export const ChallengesTable: React.FC = () => {
       }
     }
   }, [editingPrograms, availableCohortsForEdit, editingChallenge, editingCohorts]);
-
-  // Auto-cleanup selected departments when available list changes (safeguard custom typed entries)
-  useEffect(() => {
-    if (editingChallenge) {
-      const currentDepts = editingChallenge.departments || [];
-      const filteredDepts = currentDepts.filter(d => 
-        availableDepartmentsForEdit.includes(d) || !availableDepartmentsGlobal.includes(d)
-      );
-      if (filteredDepts.length !== currentDepts.length) {
-        setEditingChallenge(prev => prev ? { ...prev, departments: filteredDepts } : null);
-      }
-    }
-  }, [editingPrograms, editingCohorts, availableDepartmentsForEdit, availableDepartmentsGlobal, editingChallenge]);
 
 
   // ==========================================================================
@@ -465,7 +424,9 @@ export const ChallengesTable: React.FC = () => {
       id: `chal-${Date.now()}`,
       title: newTitle.trim(),
       description: newDescription.trim(),
-      departments: newDepartments,
+      organizations: newOrganizations,
+      categories: newCategories,
+      departments: [],
       programs: newPrograms,
       cohorts: newCohorts,
       poc: newPoc,
@@ -489,10 +450,10 @@ export const ChallengesTable: React.FC = () => {
     setNewSolution('');
     setNewRelatedTaskId('');
     setNewIsBlocker(false);
-    setNewDepartments([]);
+    setNewOrganizations([]);
+    setNewCategories([]);
     setNewPrograms([]);
     setNewCohorts([]);
-    setCustomDept('');
     setActiveDropdownNew(null);
   };
 
@@ -502,7 +463,6 @@ export const ChallengesTable: React.FC = () => {
 
     updateChallenge(editingChallenge.id, editingChallenge);
     setEditingChallenge(null);
-    setEditCustomDept('');
     setActiveDropdownEdit(null);
   };
 
@@ -532,12 +492,58 @@ export const ChallengesTable: React.FC = () => {
     }
   };
 
-  const toggleDropdownNew = (type: 'program' | 'cohort' | 'department') => {
+  const toggleDropdownNew = (type: 'organization' | 'category' | 'program' | 'cohort') => {
     setActiveDropdownNew(prev => prev === type ? null : type);
   };
 
-  const toggleDropdownEdit = (type: 'program' | 'cohort' | 'department') => {
+  const toggleDropdownEdit = (type: 'organization' | 'category' | 'program' | 'cohort') => {
     setActiveDropdownEdit(prev => prev === type ? null : type);
+  };
+
+  const renderScopeRow = (prefix: string, items: string[] | undefined, backgroundColor: string, color: string) => {
+    if (!items || items.length === 0) return null;
+    return (
+      <div
+        title={`${prefix}: ${items.join(', ')}`}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '4px',
+          flexWrap: 'nowrap',
+          maxWidth: '100%'
+        }}
+      >
+        <span style={{ fontSize: '0.62rem', fontWeight: 600, color: 'var(--text-muted)', flexShrink: 0 }}>
+          {prefix}:
+        </span>
+        <span style={{
+          fontSize: '0.66rem',
+          fontWeight: 600,
+          padding: '1px 6px',
+          borderRadius: '4px',
+          backgroundColor,
+          color,
+          maxWidth: '260px',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap'
+        }}>
+          {items[0]}
+        </span>
+        {items.length > 1 && (
+          <div className="cu-tooltip-container" style={{ display: 'inline-block', flexShrink: 0 }}>
+            <span
+              style={{ fontSize: '0.64rem', fontWeight: 600, padding: '1px 5px', borderRadius: '4px', backgroundColor: 'var(--background-alt)', color: 'var(--text-secondary)', cursor: 'pointer', whiteSpace: 'nowrap' }}
+            >
+              +{items.length - 1}
+            </span>
+            <span className="cu-tooltip-text">
+              {items.join('\n')}
+            </span>
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -550,15 +556,6 @@ export const ChallengesTable: React.FC = () => {
       addLabel="Log Challenge"
       filterComponent={
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <select
-            className="filter-select"
-            value={filterDepartment}
-            onChange={(e) => setFilterDepartment(e.target.value)}
-          >
-            <option value="All">All Departments</option>
-            {availableDepartmentsGlobal.map(d => <option key={d} value={d}>{d}</option>)}
-          </select>
-
           <select
             className="filter-select"
             value={filterStatus}
@@ -607,14 +604,11 @@ export const ChallengesTable: React.FC = () => {
               <table className="grid-table">
                 <thead>
                   <tr>
-                    <th style={{ textAlign: 'left', fontWeight: 600 }}>Title</th>
-                    <th style={{ textAlign: 'center', fontWeight: 600, width: '130px' }}>Description</th>
-                    <th style={{ textAlign: 'left', fontWeight: 600, width: '120px' }}>Program</th>
-                    <th style={{ textAlign: 'left', fontWeight: 600, width: '120px' }}>Cohort</th>
-                    <th style={{ textAlign: 'left', fontWeight: 600, width: '150px' }}>Department</th>
-                    <th style={{ textAlign: 'center', fontWeight: 600, width: '130px' }}>Status</th>
-                    <th style={{ textAlign: 'left', fontWeight: 600, width: '280px' }}>Resolution</th>
-                    <th style={{ textAlign: 'center', fontWeight: 600, width: '80px' }}>Actions</th>
+                    <th style={{ textAlign: 'left', fontWeight: 600, width: '28%', minWidth: '220px' }}>Title</th>
+                    <th style={{ textAlign: 'left', fontWeight: 600, width: '34%', minWidth: '280px' }}>Scope</th>
+                    <th style={{ textAlign: 'center', fontWeight: 600, width: '125px' }}>Status</th>
+                    <th style={{ textAlign: 'left', fontWeight: 600, width: '26%', minWidth: '220px' }}>Resolution</th>
+                    <th style={{ textAlign: 'center', fontWeight: 600, width: '76px' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -622,10 +616,7 @@ export const ChallengesTable: React.FC = () => {
                     Array.from({ length: Math.min(itemsPerPage, 8) }).map((_, idx) => (
                       <tr key={`skeleton-${idx}`} style={{ height: '56px' }}>
                         <td style={{ padding: '12px 16px' }}><div className="skeleton-line" style={{ height: '14px', width: '90%', borderRadius: '4px', background: 'var(--border)', opacity: 0.3, animation: 'pulse 1.5s infinite ease-in-out' }}></div></td>
-                        <td style={{ padding: '12px 16px' }}><div className="skeleton-line" style={{ height: '24px', width: '100px', borderRadius: '4px', background: 'var(--border)', opacity: 0.3, animation: 'pulse 1.5s infinite ease-in-out' }}></div></td>
-                        <td style={{ padding: '12px 16px' }}><div className="skeleton-line" style={{ height: '14px', width: '80px', borderRadius: '4px', background: 'var(--border)', opacity: 0.3, animation: 'pulse 1.5s infinite ease-in-out' }}></div></td>
-                        <td style={{ padding: '12px 16px' }}><div className="skeleton-line" style={{ height: '14px', width: '80px', borderRadius: '4px', background: 'var(--border)', opacity: 0.3, animation: 'pulse 1.5s infinite ease-in-out' }}></div></td>
-                        <td style={{ padding: '12px 16px' }}><div className="skeleton-line" style={{ height: '14px', width: '110px', borderRadius: '4px', background: 'var(--border)', opacity: 0.3, animation: 'pulse 1.5s infinite ease-in-out' }}></div></td>
+                        <td style={{ padding: '12px 16px' }}><div className="skeleton-line" style={{ height: '14px', width: '140px', borderRadius: '4px', background: 'var(--border)', opacity: 0.3, animation: 'pulse 1.5s infinite ease-in-out' }}></div></td>
                         <td style={{ padding: '12px 16px' }}><div className="skeleton-line" style={{ height: '20px', width: '80px', borderRadius: '4px', background: 'var(--border)', opacity: 0.3, animation: 'pulse 1.5s infinite ease-in-out' }}></div></td>
                         <td style={{ padding: '12px 16px' }}><div className="skeleton-line" style={{ height: '14px', width: '200px', borderRadius: '4px', background: 'var(--border)', opacity: 0.3, animation: 'pulse 1.5s infinite ease-in-out' }}></div></td>
                         <td style={{ padding: '12px 16px' }}></td>
@@ -634,9 +625,15 @@ export const ChallengesTable: React.FC = () => {
                   ) : (
                     paginatedChallenges.map(item => {
                       const linkedTask = productItems.find(p => p.id === item.relatedTaskId);
+                      const hasScope = Boolean(
+                        (item.organizations && item.organizations.length > 0) ||
+                        (item.categories && item.categories.length > 0) ||
+                        (item.programs && item.programs.length > 0) ||
+                        (item.cohorts && item.cohorts.length > 0)
+                      );
                       return (
                         <tr key={item.id}>
-                          {/* Title */}
+                          {/* Title & Meta */}
                           <td style={{ verticalAlign: 'middle', whiteSpace: 'normal', fontWeight: 600 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                               <span style={{ color: 'var(--text-primary)' }}>{item.title}</span>
@@ -666,118 +663,66 @@ export const ChallengesTable: React.FC = () => {
                                 {item.priority}
                               </span>
                             </div>
-                            {linkedTask && (
-                              <div style={{ marginTop: '4px' }}>
-                                <button
-                                  onClick={() => setPreviewProductId(linkedTask.id)}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '2px',
-                                    fontSize: '0.67rem',
-                                    fontWeight: 700,
-                                    color: 'var(--primary)',
-                                    background: 'none',
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    padding: 0,
-                                    textDecoration: 'underline'
-                                  }}
-                                >
-                                  <Link size={10} /> Related Feature
-                                </button>
+                            {(item.description || linkedTask) && (
+                              <div style={{ marginTop: '5px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                {item.description && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingDescChallenge(item)}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '3px',
+                                      fontSize: '0.68rem',
+                                      fontWeight: 600,
+                                      color: 'var(--text-secondary)',
+                                      background: 'var(--background-alt)',
+                                      border: '1px solid var(--border)',
+                                      borderRadius: '4px',
+                                      cursor: 'pointer',
+                                      padding: '1px 7px'
+                                    }}
+                                  >
+                                    View Description
+                                  </button>
+                                )}
+                                {linkedTask && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewProductId(linkedTask.id)}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '2px',
+                                      fontSize: '0.67rem',
+                                      fontWeight: 700,
+                                      color: 'var(--primary)',
+                                      background: 'none',
+                                      border: 'none',
+                                      cursor: 'pointer',
+                                      padding: 0,
+                                      textDecoration: 'underline'
+                                    }}
+                                  >
+                                    <Link size={10} /> Related Feature
+                                  </button>
+                                )}
                               </div>
                             )}
                           </td>
 
-                          {/* Description Popup Button */}
-                          <td style={{ verticalAlign: 'middle', textAlign: 'center' }}>
-                            {item.description ? (
-                              <button
-                                onClick={() => setViewingDescChallenge(item)}
-                                className="btn btn-secondary btn-sm"
-                                style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: '4px' }}
-                              >
-                                View Description
-                              </button>
+                          {/* Scope (Org / Category / Program / Cohort) */}
+                          <td style={{ verticalAlign: 'middle' }}>
+                            {hasScope ? (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
+                                {renderScopeRow('Org', item.organizations, 'rgba(99, 102, 241, 0.1)', '#4f46e5')}
+                                {renderScopeRow('Cat', item.categories, 'rgba(236, 72, 153, 0.1)', '#db2777')}
+                                {renderScopeRow('Prog', item.programs, 'rgba(124, 58, 237, 0.1)', 'var(--primary)')}
+                                {renderScopeRow('Cohort', item.cohorts, 'rgba(6, 182, 212, 0.1)', '#0891b2')}
+                              </div>
                             ) : (
-                              <span style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '0.7rem' }}>—</span>
+                              <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>—</span>
                             )}
-                          </td>
-
-                          {/* Program */}
-                          <td style={{ verticalAlign: 'middle' }}>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', alignItems: 'center' }}>
-                              {item.programs && item.programs.length > 0 ? (
-                                <>
-                                  <span style={{ fontSize: '0.65rem', fontWeight: 600, padding: '1px 5px', borderRadius: '4px', backgroundColor: 'rgba(124, 58, 237, 0.1)', color: 'var(--primary)' }}>{item.programs[0]}</span>
-                                  {item.programs.length > 1 && (
-                                    <div className="cu-tooltip-container" style={{ display: 'inline-block' }}>
-                                      <span 
-                                        style={{ fontSize: '0.65rem', fontWeight: 600, padding: '1px 5px', borderRadius: '4px', backgroundColor: 'var(--background-alt)', color: 'var(--text-secondary)', cursor: 'pointer' }}
-                                      >
-                                        +{item.programs.length - 1}
-                                      </span>
-                                      <span className="cu-tooltip-text">
-                                        {item.programs.join('\n')}
-                                      </span>
-                                    </div>
-                                  )}
-                                </>
-                              ) : (
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>—</span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Cohort */}
-                          <td style={{ verticalAlign: 'middle' }}>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', alignItems: 'center' }}>
-                              {item.cohorts && item.cohorts.length > 0 ? (
-                                <>
-                                  <span style={{ fontSize: '0.65rem', fontWeight: 600, padding: '1px 5px', borderRadius: '4px', backgroundColor: 'rgba(6, 182, 212, 0.1)', color: '#0891b2' }}>{item.cohorts[0]}</span>
-                                  {item.cohorts.length > 1 && (
-                                    <div className="cu-tooltip-container" style={{ display: 'inline-block' }}>
-                                      <span 
-                                        style={{ fontSize: '0.65rem', fontWeight: 600, padding: '1px 5px', borderRadius: '4px', backgroundColor: 'var(--background-alt)', color: 'var(--text-secondary)', cursor: 'pointer' }}
-                                      >
-                                        +{item.cohorts.length - 1}
-                                      </span>
-                                      <span className="cu-tooltip-text">
-                                        {item.cohorts.join('\n')}
-                                      </span>
-                                    </div>
-                                  )}
-                                </>
-                              ) : (
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>—</span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Department */}
-                          <td style={{ verticalAlign: 'middle' }}>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', alignItems: 'center' }}>
-                              {item.departments && item.departments.length > 0 ? (
-                                <>
-                                  <span style={{ fontSize: '0.65rem', fontWeight: 600, padding: '1px 5px', borderRadius: '4px', backgroundColor: 'var(--background-alt)', color: 'var(--text-secondary)' }}>{item.departments[0]}</span>
-                                  {item.departments.length > 1 && (
-                                    <div className="cu-tooltip-container" style={{ display: 'inline-block' }}>
-                                      <span 
-                                        style={{ fontSize: '0.65rem', fontWeight: 600, padding: '1px 5px', borderRadius: '4px', backgroundColor: 'var(--background-alt)', color: 'var(--text-muted)', cursor: 'pointer' }}
-                                      >
-                                        +{item.departments.length - 1}
-                                      </span>
-                                      <span className="cu-tooltip-text">
-                                        {item.departments.join('\n')}
-                                      </span>
-                                    </div>
-                                  )}
-                                </>
-                              ) : (
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>—</span>
-                              )}
-                            </div>
                           </td>
 
                           {/* Status */}
@@ -1110,15 +1055,42 @@ export const ChallengesTable: React.FC = () => {
                 />
               </div>
 
+              {/* Orgs and Categories Custom Dropdowns */}
+              <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  <ChallengesMultiSelectDropdown
+                    label="Org"
+                    options={availableOrganizations}
+                    selected={newOrganizations}
+                    onChange={setNewOrganizations}
+                    placeholder="Select Org..."
+                    isOpen={activeDropdownNew === 'organization'}
+                    onToggle={() => toggleDropdownNew('organization')}
+                  />
+                </div>
+
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  <ChallengesMultiSelectDropdown
+                    label="Category"
+                    options={availableCategoriesForNew}
+                    selected={newCategories}
+                    onChange={setNewCategories}
+                    placeholder="Select Category..."
+                    isOpen={activeDropdownNew === 'category'}
+                    onToggle={() => toggleDropdownNew('category')}
+                  />
+                </div>
+              </div>
+
               {/* Programs and Cohorts Custom Dropdowns */}
               <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: '200px' }}>
                   <ChallengesMultiSelectDropdown
-                    label="Programs"
-                    options={availablePrograms}
+                    label="Program"
+                    options={availableProgramsForNew}
                     selected={newPrograms}
                     onChange={setNewPrograms}
-                    placeholder="Select Programs..."
+                    placeholder="Select Program..."
                     isOpen={activeDropdownNew === 'program'}
                     onToggle={() => toggleDropdownNew('program')}
                   />
@@ -1126,67 +1098,15 @@ export const ChallengesTable: React.FC = () => {
 
                 <div style={{ flex: 1, minWidth: '200px' }}>
                   <ChallengesMultiSelectDropdown
-                    label="Cohorts"
+                    label="Cohort"
                     options={availableCohortsForNew}
                     selected={newCohorts}
                     onChange={setNewCohorts}
-                    placeholder="Select Cohorts..."
+                    placeholder="Select Cohort..."
                     isOpen={activeDropdownNew === 'cohort'}
                     onToggle={() => toggleDropdownNew('cohort')}
                   />
                 </div>
-              </div>
-
-              {/* Departments Custom Dropdown */}
-              <div>
-                <ChallengesMultiSelectDropdown
-                  label="Departments"
-                  options={availableDepartmentsForNew}
-                  selected={newDepartments}
-                  onChange={setNewDepartments}
-                  placeholder="Select Departments..."
-                  isOpen={activeDropdownNew === 'department'}
-                  onToggle={() => toggleDropdownNew('department')}
-                  customSection={
-                    <div style={{ display: 'flex', gap: '0.4rem', padding: '2px 4px' }}>
-                      <input
-                        type="text"
-                        placeholder="Or add manually..."
-                        value={customDept}
-                        onChange={(e) => setCustomDept(e.target.value)}
-                        style={{
-                          flex: 1,
-                          backgroundColor: 'var(--background)',
-                          border: '1px solid var(--border)',
-                          borderRadius: '4px',
-                          padding: '0.35rem 0.5rem',
-                          fontSize: '0.75rem',
-                          color: 'var(--text-primary)'
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (customDept.trim() && !newDepartments.includes(customDept.trim())) {
-                            setNewDepartments([...newDepartments, customDept.trim()]);
-                            setCustomDept('');
-                          }
-                        }}
-                        style={{
-                          padding: '0 0.5rem',
-                          fontSize: '0.7rem',
-                          borderRadius: '4px',
-                          backgroundColor: 'var(--background-alt)',
-                          border: '1px solid var(--border)',
-                          color: 'var(--text-primary)',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Add
-                      </button>
-                    </div>
-                  }
-                />
               </div>
 
               {/* Status and POC */}
@@ -1363,7 +1283,7 @@ export const ChallengesTable: React.FC = () => {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border-light)', paddingBottom: '0.75rem' }}>
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.02em', color: 'var(--text-primary)' }}>Edit Challenge</h3>
-              <button onClick={() => { setEditingChallenge(null); setEditCustomDept(''); }} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={18} /></button>
+              <button onClick={() => { setEditingChallenge(null); }} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={18} /></button>
             </div>
 
             <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -1413,15 +1333,42 @@ export const ChallengesTable: React.FC = () => {
                 />
               </div>
 
+              {/* Orgs and Categories Custom Dropdowns */}
+              <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  <ChallengesMultiSelectDropdown
+                    label="Org"
+                    options={availableOrganizations}
+                    selected={editingChallenge.organizations || []}
+                    onChange={(selectedOrgs) => setEditingChallenge({ ...editingChallenge, organizations: selectedOrgs })}
+                    placeholder="Select Org..."
+                    isOpen={activeDropdownEdit === 'organization'}
+                    onToggle={() => toggleDropdownEdit('organization')}
+                  />
+                </div>
+
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  <ChallengesMultiSelectDropdown
+                    label="Category"
+                    options={availableCategoriesForEdit}
+                    selected={editingChallenge.categories || []}
+                    onChange={(selectedCats) => setEditingChallenge({ ...editingChallenge, categories: selectedCats })}
+                    placeholder="Select Category..."
+                    isOpen={activeDropdownEdit === 'category'}
+                    onToggle={() => toggleDropdownEdit('category')}
+                  />
+                </div>
+              </div>
+
               {/* Programs and Cohorts Custom Dropdowns */}
               <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: '200px' }}>
                   <ChallengesMultiSelectDropdown
-                    label="Programs"
-                    options={availablePrograms}
+                    label="Program"
+                    options={availableProgramsForEdit}
                     selected={editingChallenge.programs || []}
                     onChange={(selectedProgs) => setEditingChallenge({ ...editingChallenge, programs: selectedProgs })}
-                    placeholder="Select Programs..."
+                    placeholder="Select Program..."
                     isOpen={activeDropdownEdit === 'program'}
                     onToggle={() => toggleDropdownEdit('program')}
                   />
@@ -1429,68 +1376,15 @@ export const ChallengesTable: React.FC = () => {
 
                 <div style={{ flex: 1, minWidth: '200px' }}>
                   <ChallengesMultiSelectDropdown
-                    label="Cohorts"
+                    label="Cohort"
                     options={availableCohortsForEdit}
                     selected={editingChallenge.cohorts || []}
                     onChange={(selectedCohs) => setEditingChallenge({ ...editingChallenge, cohorts: selectedCohs })}
-                    placeholder="Select Cohorts..."
+                    placeholder="Select Cohort..."
                     isOpen={activeDropdownEdit === 'cohort'}
                     onToggle={() => toggleDropdownEdit('cohort')}
                   />
                 </div>
-              </div>
-
-              {/* Departments Custom Dropdown */}
-              <div>
-                <ChallengesMultiSelectDropdown
-                  label="Departments"
-                  options={availableDepartmentsForEdit}
-                  selected={editingChallenge.departments || []}
-                  onChange={(selectedDepts) => setEditingChallenge({ ...editingChallenge, departments: selectedDepts })}
-                  placeholder="Select Departments..."
-                  isOpen={activeDropdownEdit === 'department'}
-                  onToggle={() => toggleDropdownEdit('department')}
-                  customSection={
-                    <div style={{ display: 'flex', gap: '0.4rem', padding: '2px 4px' }}>
-                      <input
-                        type="text"
-                        placeholder="Or add manually..."
-                        value={editCustomDept}
-                        onChange={(e) => setEditCustomDept(e.target.value)}
-                        style={{
-                          flex: 1,
-                          backgroundColor: 'var(--background)',
-                          border: '1px solid var(--border)',
-                          borderRadius: '4px',
-                          padding: '0.35rem 0.5rem',
-                          fontSize: '0.75rem',
-                          color: 'var(--text-primary)'
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const currentDepts = editingChallenge.departments || [];
-                          if (editCustomDept.trim() && !currentDepts.includes(editCustomDept.trim())) {
-                            setEditingChallenge({ ...editingChallenge, departments: [...currentDepts, editCustomDept.trim()] });
-                            setEditCustomDept('');
-                          }
-                        }}
-                        style={{
-                          padding: '0 0.5rem',
-                          fontSize: '0.7rem',
-                          borderRadius: '4px',
-                          backgroundColor: 'var(--background-alt)',
-                          border: '1px solid var(--border)',
-                          color: 'var(--text-primary)',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Add
-                      </button>
-                    </div>
-                  }
-                />
               </div>
 
               {/* Status and POC */}
@@ -1620,7 +1514,7 @@ export const ChallengesTable: React.FC = () => {
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem', borderTop: '1px solid var(--border-light)', paddingTop: '0.75rem' }}>
                 <button
                   type="button"
-                  onClick={() => { setEditingChallenge(null); setEditCustomDept(''); }}
+                  onClick={() => { setEditingChallenge(null); }}
                   className="premium-timeline-btn btn-secondary"
                   style={{ flex: 1, height: '36px', borderRadius: '8px', border: '1px solid var(--border)', color: 'var(--text-secondary)', background: 'none', cursor: 'pointer' }}
                 >

@@ -35,7 +35,8 @@ import {
   AIMeetingAssistantModal,
   MultiSelectDropdown,
   CategoryPillSelect,
-  ProgramMultiSelectPill
+  ProgramMultiSelectPill,
+  MilestonePocTag
 } from '../common/TableShared';
 
 export const TarunSirMeetingsTable: React.FC = () => {
@@ -1147,6 +1148,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                                   {formatDateToUserPattern(feat.productDeadline)}
                                                 </span>
                                               ) : '—'}
+                                              <MilestonePocTag poc={feat.productDeadlinePoc} />
                                             </td>
                                             <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                                               <DateDiffBadge prevDate={feat.productDeadline || feat.createdAt} currentDate={feat.uiux} />
@@ -1155,6 +1157,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                                   {formatDateToUserPattern(feat.uiux)}
                                                 </span>
                                               ) : '—'}
+                                              <MilestonePocTag poc={feat.uiuxPoc} />
                                             </td>
                                             <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                                               <DateDiffBadge prevDate={feat.uiux || feat.productDeadline || feat.createdAt} currentDate={feat.deadline} />
@@ -1163,6 +1166,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                                   {formatDateToUserPattern(feat.deadline)}
                                                 </span>
                                               ) : '—'}
+                                              <MilestonePocTag poc={feat.deadlinePoc} />
                                             </td>
                                             <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                                               <DateDiffBadge prevDate={feat.deadline || feat.uiux || feat.productDeadline || feat.createdAt} currentDate={feat.finalRelease} />
@@ -1184,6 +1188,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                                     Delivered
                                                   </span>
                                                 ) : '—'}
+                                              <MilestonePocTag poc={feat.finalReleasePoc} />
                                             </td>
                                             <td>
                                               {canUserDelete && (
@@ -1691,6 +1696,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                             {formatDateToUserPattern(feat.productDeadline)}
                           </span>
                         ) : '—'}
+                        <MilestonePocTag poc={feat.productDeadlinePoc} />
                       </td>
                       <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                         <DateDiffBadge prevDate={feat.productDeadline || feat.createdAt} currentDate={feat.uiux} />
@@ -1699,6 +1705,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                             {formatDateToUserPattern(feat.uiux)}
                           </span>
                         ) : '—'}
+                        <MilestonePocTag poc={feat.uiuxPoc} />
                       </td>
                       <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                         <DateDiffBadge prevDate={feat.uiux || feat.productDeadline || feat.createdAt} currentDate={feat.deadline} />
@@ -1707,6 +1714,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                             {formatDateToUserPattern(feat.deadline)}
                           </span>
                         ) : '—'}
+                        <MilestonePocTag poc={feat.deadlinePoc} />
                       </td>
                       <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                         <DateDiffBadge prevDate={feat.deadline || feat.uiux || feat.productDeadline || feat.createdAt} currentDate={feat.finalRelease} />
@@ -1728,6 +1736,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                                     Delivered
                                                   </span>
                                                 ) : '—'}
+                        <MilestonePocTag poc={feat.finalReleasePoc} />
                       </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>

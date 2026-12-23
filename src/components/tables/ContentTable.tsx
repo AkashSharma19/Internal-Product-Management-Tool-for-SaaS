@@ -117,8 +117,8 @@ export const ContentTable: React.FC = () => {
   };
 
   const sorted = [...filtered].sort((a, b) => {
-    const aComp = !!a.finalReleaseCompleted;
-    const bComp = !!b.finalReleaseCompleted;
+    const aComp = !!(a.finalReleaseCompleted || (a as any).finalReleaseCancelled);
+    const bComp = !!(b.finalReleaseCompleted || (b as any).finalReleaseCancelled);
     if (aComp !== bComp) return aComp ? 1 : -1;
     const aVal = a[sortField] || '';
     const bVal = b[sortField] || '';

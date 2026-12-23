@@ -19,7 +19,8 @@ import {
 } from '../common/tableUtils';
 import {
   DateDiffBadge,
-  MultiSelectDropdown
+  MultiSelectDropdown,
+  MilestonePocTag
 } from '../common/TableShared';
 
 export const IssuesTable: React.FC = () => {
@@ -133,8 +134,8 @@ export const IssuesTable: React.FC = () => {
         });
 
         const sorted = [...filtered].sort((a, b) => {
-          const aComp = !!a.finalReleaseCompleted;
-          const bComp = !!b.finalReleaseCompleted;
+          const aComp = !!(a.finalReleaseCompleted || a.finalReleaseCancelled);
+          const bComp = !!(b.finalReleaseCompleted || b.finalReleaseCancelled);
           if (aComp !== bComp) return aComp ? 1 : -1;
           if (sortField) {
             const valA = String(a[sortField] || '').toLowerCase();
@@ -277,6 +278,7 @@ export const IssuesTable: React.FC = () => {
             Cancelled
           </span>
         ) : '—'}
+        <MilestonePocTag poc={(item as any)[`${String(field)}Poc`]} />
       </>
     );
   };

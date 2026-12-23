@@ -49,7 +49,6 @@ import {
   getDateDiffDays,
   getWorkingDaysDiffCount,
   getWorkingHoursBetween,
-  addWorkingDays,
   isCompletedStatus,
   isDateOverdue
 } from './tableUtils';
@@ -97,7 +96,7 @@ const linkifyText = (text: string) => {
 };
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBack, onUpdate }) => {
-  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm, workingDays, holidays, workingHoursPerDay, teamClickupMembers } = useDashboard();
+  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm, workingDays, holidays, workingHoursPerDay, teamClickupMembers, clickupMemberRoles } = useDashboard();
   const isDailyNeed = activeTab === 'issues' || dailyIssues.some(d => d.id === item.id);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -107,6 +106,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
   const [activeDiscussionTab, setActiveDiscussionTab] = useState<'local' | 'clickup'>('local');
   const blockerInputRef = useRef<HTMLInputElement>(null);
   const [clickupComments, setClickupComments] = useState<any[]>([]);
+  const [pastClickupAssignees, setPastClickupAssignees] = useState<string[]>([]);
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<Record<string, boolean>>({});
   const [descriptionDraft, setDescriptionDraft] = useState<string>(item.description || '');
   const [descSaveStatus, setDescSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle');
   const descSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -125,7 +126,49 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
     }
     setDescriptionDraft(item.description || '');
     setDescSaveStatus('idle');
+    setDismissedSuggestions({});
   }, [item.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPastClickupAssignees([]);
+    if (!item.id) return;
+    const loadAssigneeHistory = async () => {
+      try {
+        const savedUserId = localStorage.getItem('logged-in-user-id') || '';
+        const res = await fetch(`/api/data?action=get-change-history&itemId=${encodeURIComponent(item.id)}`, {
+          headers: savedUserId ? { 'x-user-id': savedUserId } : {}
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (cancelled || !json.success || !Array.isArray(json.data)) return;
+        const names: string[] = [];
+        const seen = new Set<string>();
+        json.data
+          .filter((l: any) => l.fieldName === 'clickupAssignee')
+          .forEach((l: any) => {
+            [l.newValue, l.oldValue].forEach((val: any) => {
+              String(val || '')
+                .split(',')
+                .map(s => s.trim())
+                .filter(Boolean)
+                .forEach(name => {
+                  const key = name.toLowerCase();
+                  if (!seen.has(key)) {
+                    seen.add(key);
+                    names.push(name);
+                  }
+                });
+            });
+          });
+        if (!cancelled) setPastClickupAssignees(names);
+      } catch {
+        // ignore history fetch errors
+      }
+    };
+    loadAssigneeHistory();
+    return () => { cancelled = true; };
+  }, [item.id, item.clickupAssignee]);
 
   useEffect(() => {
     if (!descSaveTimerRef.current && !pendingDescRef.current) {
@@ -1376,29 +1419,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                           {step.label === 'Created' ? (item.createdAt ? formatDateToShortPattern(item.createdAt) : 'Set Date') : step.dateVal}
                         </span>
 
-                        {canUserEdit && step.label !== 'Created' && !step.completed && step.historyField && (
-                          <div className="milestone-nudge-row" onClick={(e) => e.stopPropagation()}>
-                            {[
-                              { label: '+1d', days: 1, title: 'Push by 1 working day' },
-                              { label: '+3d', days: 3, title: 'Push by 3 working days' },
-                              { label: '+1w', days: 5, title: 'Push by 1 working week (5 working days)' }
-                            ].map(nudge => (
-                              <button
-                                key={nudge.label}
-                                type="button"
-                                className="milestone-nudge-btn"
-                                title={nudge.title}
-                                onClick={() => {
-                                  const nextDate = addWorkingDays(step.date, nudge.days);
-                                  handleFieldUpdate(step.historyField as any, nextDate);
-                                }}
-                              >
-                                {nudge.label}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
                         {step.isEditing && (
                           <CustomDatePicker
                             value={step.label === 'Created' ? (item.createdAt ? item.createdAt.substring(0, 10) : '') : (step.date || '')}
@@ -1411,7 +1431,15 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
 
                         <div className="premium-timeline-meta">
                           {step.label === 'Release Date' ? (
-                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '3px' }}>
+                            <div style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              border: '1px solid var(--border)',
+                              borderRadius: '6px',
+                              overflow: 'hidden',
+                              height: '20px',
+                              backgroundColor: 'var(--background)'
+                            }}>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1423,24 +1451,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                   });
                                 }}
                                 disabled={!canUserEdit}
-                                title={item.finalReleaseCompleted ? 'Clear Released status' : 'Mark as Released'}
+                                title={item.finalReleaseCompleted ? 'Released (click to clear)' : 'Mark as Released'}
                                 style={{
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '2px',
-                                  padding: '1px 5px',
-                                  borderRadius: '999px',
-                                  fontSize: '0.63rem',
-                                  fontWeight: 700,
+                                  justifyContent: 'center',
+                                  width: '22px',
+                                  height: '100%',
+                                  border: 'none',
+                                  borderRight: '1px solid var(--border)',
+                                  padding: 0,
                                   cursor: canUserEdit ? 'pointer' : 'not-allowed',
-                                  border: `1px solid ${item.finalReleaseCompleted ? '#10b981' : 'var(--border)'}`,
-                                  backgroundColor: item.finalReleaseCompleted ? 'rgba(16, 185, 129, 0.14)' : 'var(--background)',
-                                  color: item.finalReleaseCompleted ? '#059669' : 'var(--text-secondary)',
-                                  lineHeight: 1.3,
-                                  whiteSpace: 'nowrap'
+                                  backgroundColor: item.finalReleaseCompleted ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                                  color: item.finalReleaseCompleted ? '#059669' : 'var(--text-muted)'
                                 }}
                               >
-                                <Check size={9} /> Released
+                                <Check size={11} strokeWidth={2.5} />
                               </button>
                               <button
                                 type="button"
@@ -1453,24 +1479,21 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                   });
                                 }}
                                 disabled={!canUserEdit}
-                                title={item.finalReleaseCancelled ? 'Clear Cancelled status' : 'Mark as Cancelled'}
+                                title={item.finalReleaseCancelled ? 'Cancelled (click to clear)' : 'Mark as Cancelled'}
                                 style={{
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '2px',
-                                  padding: '1px 5px',
-                                  borderRadius: '999px',
-                                  fontSize: '0.63rem',
-                                  fontWeight: 700,
+                                  justifyContent: 'center',
+                                  width: '22px',
+                                  height: '100%',
+                                  border: 'none',
+                                  padding: 0,
                                   cursor: canUserEdit ? 'pointer' : 'not-allowed',
-                                  border: `1px solid ${item.finalReleaseCancelled ? '#ef4444' : 'var(--border)'}`,
-                                  backgroundColor: item.finalReleaseCancelled ? 'rgba(239, 68, 68, 0.12)' : 'var(--background)',
-                                  color: item.finalReleaseCancelled ? '#dc2626' : 'var(--text-secondary)',
-                                  lineHeight: 1.3,
-                                  whiteSpace: 'nowrap'
+                                  backgroundColor: item.finalReleaseCancelled ? 'rgba(239, 68, 68, 0.14)' : 'transparent',
+                                  color: item.finalReleaseCancelled ? '#dc2626' : 'var(--text-muted)'
                                 }}
                               >
-                                <X size={9} /> Cancelled
+                                <X size={11} strokeWidth={2.5} />
                               </button>
                             </div>
                           ) : step.completedKey ? (
@@ -1499,10 +1522,54 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                           const rawPoc = String((step as any).pocVal || '');
                           const selectedPocs = rawPoc.split(',').map(s => s.trim()).filter(Boolean);
                           const isOpen = openMilestonePocKey === pocField;
+                          const roleMap: Record<string, string> = {
+                            productDeadlinePoc: 'specs',
+                            uiuxPoc: 'uiux',
+                            reviewPoc: 'review',
+                            deadlinePoc: 'dev',
+                            finalReleasePoc: 'release'
+                          };
+                          const stageRoleKey = roleMap[pocField] || '';
                           const allowedSet = new Set(teamClickupMembers.map(m => m.toLowerCase()));
                           const visibleMembers = teamClickupMembers.length > 0
                             ? clickupMembers.filter(m => allowedSet.has(m.name.toLowerCase()))
                             : clickupMembers;
+
+                          // Build ClickUp-based POC suggestions for this milestone stage
+                          const suggestions: Array<{ name: string; email: string; reason: string }> = [];
+                          const suggestedKeys = new Set<string>();
+                          const addSuggestion = (rawName: string, reason: string) => {
+                            const clean = rawName.trim();
+                            if (!clean) return;
+                            const key = clean.toLowerCase();
+                            if (suggestedKeys.has(key)) return;
+                            const roles = clickupMemberRoles[key] || [];
+                            if (!stageRoleKey || !roles.includes(stageRoleKey)) return;
+                            const memberObj = clickupMembers.find(m => m.name.toLowerCase() === key);
+                            suggestedKeys.add(key);
+                            suggestions.push({
+                              name: memberObj?.name || clean,
+                              email: memberObj?.email || '',
+                              reason
+                            });
+                          };
+
+                          String(item.clickupAssignee || '')
+                            .split(',')
+                            .map(s => s.trim())
+                            .filter(Boolean)
+                            .forEach(name => addSuggestion(name, 'ClickUp Assignee'));
+
+                          pastClickupAssignees.forEach(name => addSuggestion(name, 'Past ClickUp'));
+
+                          if (stageRoleKey === 'specs' && item.poc) {
+                            addSuggestion(item.poc, 'Feature Owner');
+                          }
+
+                          const unselectedSuggestions = suggestions.filter(
+                            s => !selectedPocs.some(p => p.toLowerCase() === s.name.toLowerCase())
+                          );
+
                           const optionsMap = new Map<string, { name: string; email: string }>();
                           visibleMembers.forEach(m => optionsMap.set(m.name.toLowerCase(), m));
                           selectedPocs.forEach(p => {
@@ -1511,10 +1578,26 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                               optionsMap.set(p.toLowerCase(), found || { name: p, email: '' });
                             }
                           });
-                          const allOptions = Array.from(optionsMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+                          suggestions.forEach(s => {
+                            if (!optionsMap.has(s.name.toLowerCase())) {
+                              optionsMap.set(s.name.toLowerCase(), { name: s.name, email: s.email });
+                            }
+                          });
+                          const allOptions = Array.from(optionsMap.values()).sort((a, b) => {
+                            const aRoleMatch = stageRoleKey && (clickupMemberRoles[a.name.toLowerCase()] || []).includes(stageRoleKey) ? 1 : 0;
+                            const bRoleMatch = stageRoleKey && (clickupMemberRoles[b.name.toLowerCase()] || []).includes(stageRoleKey) ? 1 : 0;
+                            if (aRoleMatch !== bRoleMatch) return bRoleMatch - aRoleMatch;
+                            return a.name.localeCompare(b.name);
+                          });
                           const q = milestonePocSearch.trim().toLowerCase();
                           const filteredOptions = allOptions.filter(m =>
                             !q || m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q)
+                          );
+                          const filteredSuggestions = suggestions.filter(s =>
+                            !q || s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q)
+                          );
+                          const filteredRegularOptions = filteredOptions.filter(
+                            m => !filteredSuggestions.some(s => s.name.toLowerCase() === m.name.toLowerCase())
                           );
                           const labelText = selectedPocs.length === 0
                             ? 'POC'
@@ -1664,13 +1747,82 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                     )}
                                   </div>
 
-                                  <div style={{ maxHeight: '196px', overflowY: 'auto', padding: '4px 6px 6px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                    {filteredOptions.length === 0 ? (
+                                  <div style={{ maxHeight: '220px', overflowY: 'auto', padding: '4px 6px 6px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                    {filteredSuggestions.length > 0 && (
+                                      <>
+                                        <div style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '3px 7px 2px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                          <Sparkles size={10} /> Suggested
+                                        </div>
+                                        {filteredSuggestions.map(s => {
+                                          const checked = selectedPocs.some(p => p.toLowerCase() === s.name.toLowerCase());
+                                          const initials = s.name
+                                            .split(/\s+/)
+                                            .filter(Boolean)
+                                            .slice(0, 2)
+                                            .map(part => part[0]?.toUpperCase() || '')
+                                            .join('');
+                                          return (
+                                            <button
+                                              key={`sug-${s.name}`}
+                                              type="button"
+                                              onClick={() => togglePoc(s.name)}
+                                              style={{
+                                                width: '100%',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '8px',
+                                                padding: '5px 7px',
+                                                border: '1px solid rgba(123, 97, 255, 0.22)',
+                                                borderRadius: '6px',
+                                                cursor: 'pointer',
+                                                fontSize: '0.75rem',
+                                                textAlign: 'left',
+                                                color: checked ? 'var(--primary)' : 'var(--text-primary)',
+                                                backgroundColor: checked ? 'rgba(123, 97, 255, 0.14)' : 'rgba(123, 97, 255, 0.05)',
+                                                fontWeight: 600,
+                                                marginBottom: '2px'
+                                              }}
+                                            >
+                                              <span
+                                                style={{
+                                                  width: '20px',
+                                                  height: '20px',
+                                                  borderRadius: '999px',
+                                                  backgroundColor: checked ? 'var(--primary)' : 'rgba(123, 97, 255, 0.16)',
+                                                  color: checked ? '#fff' : 'var(--primary)',
+                                                  fontSize: '0.6rem',
+                                                  fontWeight: 700,
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  justifyContent: 'center',
+                                                  flexShrink: 0
+                                                }}
+                                              >
+                                                {initials || '?'}
+                                              </span>
+                                              <span style={{ flex: 1, minWidth: 0 }}>
+                                                <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                  {s.name}
+                                                </span>
+                                                <span style={{ display: 'block', fontSize: '0.62rem', fontWeight: 500, color: 'var(--primary)', opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                  {s.reason}
+                                                </span>
+                                              </span>
+                                              {checked && <Check size={13} style={{ flexShrink: 0, color: 'var(--primary)' }} />}
+                                            </button>
+                                          );
+                                        })}
+                                        {filteredRegularOptions.length > 0 && (
+                                          <div style={{ height: '1px', backgroundColor: 'var(--border)', margin: '4px 2px' }} />
+                                        )}
+                                      </>
+                                    )}
+                                    {filteredSuggestions.length === 0 && filteredRegularOptions.length === 0 ? (
                                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '10px 6px', textAlign: 'center' }}>
                                         No matching POCs
                                       </div>
                                     ) : (
-                                      filteredOptions.map(m => {
+                                      filteredRegularOptions.map(m => {
                                         const checked = selectedPocs.some(s => s.toLowerCase() === m.name.toLowerCase());
                                         const initials = m.name
                                           .split(/\s+/)
@@ -1739,6 +1891,54 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                                       })
                                     )}
                                   </div>
+                                </div>
+                              )}
+
+                              {canUserEdit && selectedPocs.length === 0 && unselectedSuggestions.length > 0 && !dismissedSuggestions[pocField] && (
+                                <div style={{ marginTop: '4px', display: 'inline-flex', alignItems: 'center', gap: '2px', maxWidth: '124px' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePoc(unselectedSuggestions[0].name)}
+                                    title={`Suggested (${unselectedSuggestions[0].reason}): Click to assign ${unselectedSuggestions[0].name}`}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '3px',
+                                      padding: '1px 6px',
+                                      borderRadius: '999px',
+                                      border: '1px dashed rgba(123, 97, 255, 0.45)',
+                                      backgroundColor: 'rgba(123, 97, 255, 0.06)',
+                                      color: 'var(--primary)',
+                                      fontSize: '0.62rem',
+                                      fontWeight: 600,
+                                      cursor: 'pointer',
+                                      maxWidth: '106px',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    <Sparkles size={9} style={{ flexShrink: 0 }} />
+                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      + {unselectedSuggestions[0].name.split(' ')[0]}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Dismiss suggestion"
+                                    onClick={() => setDismissedSuggestions(prev => ({ ...prev, [pocField]: true }))}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      padding: '1px',
+                                      cursor: 'pointer',
+                                      color: 'var(--text-muted)',
+                                      display: 'inline-flex',
+                                      alignItems: 'center'
+                                    }}
+                                  >
+                                    <X size={9} />
+                                  </button>
                                 </div>
                               )}
                             </div>

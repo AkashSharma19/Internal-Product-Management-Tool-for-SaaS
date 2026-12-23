@@ -7467,29 +7467,3 @@ body.read-only-mode .btn:has(svg.lucide-plus) {
   animation: skeletonShimmer 1.4s ease-in-out infinite;
   border-radius: 6px;
 }
-
-.milestone-nudge-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-top: 4px;
-}
-
-.milestone-nudge-btn {
-  padding: 1px 5px;
-  font-size: 0.62rem;
-  font-weight: 600;
-  line-height: 1.35;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background-color: var(--background);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-
-.milestone-nudge-btn:hover {
-  border-color: var(--primary);
-  color: var(--primary);
-  background-color: rgba(123, 97, 255, 0.08);
-}

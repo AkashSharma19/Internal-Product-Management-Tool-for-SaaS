@@ -618,6 +618,8 @@ export interface Challenge {
   id: string;
   title: string;
   description?: string;
+  organizations?: string[];
+  categories?: string[];
   departments: string[];
   programs: string[];
   cohorts: string[];

@@ -24,7 +24,8 @@ import {
 } from '../common/tableUtils';
 import {
   DateDiffBadge,
-  MultiSelectDropdown
+  MultiSelectDropdown,
+  MilestonePocTag
 } from '../common/TableShared';
 
 export const ProductWiseSheet: React.FC = () => {
@@ -775,6 +776,7 @@ export const ProductWiseSheet: React.FC = () => {
                               {formatDateToUserPattern(item.productDeadline)}
                             </span>
                           ) : '—'}
+                          <MilestonePocTag poc={item.productDeadlinePoc} />
                         </td>
                         <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                           <DateDiffBadge prevDate={item.productDeadline || item.createdAt} currentDate={item.uiux} />
@@ -783,6 +785,7 @@ export const ProductWiseSheet: React.FC = () => {
                               {formatDateToUserPattern(item.uiux)}
                             </span>
                           ) : '—'}
+                          <MilestonePocTag poc={item.uiuxPoc} />
                         </td>
                         <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                           <DateDiffBadge prevDate={item.uiux || item.productDeadline || item.createdAt} currentDate={item.deadline} />
@@ -791,6 +794,7 @@ export const ProductWiseSheet: React.FC = () => {
                               {formatDateToUserPattern(item.deadline)}
                             </span>
                           ) : '—'}
+                          <MilestonePocTag poc={item.deadlinePoc} />
                         </td>
                         <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                           <DateDiffBadge prevDate={item.deadline || item.uiux || item.productDeadline || item.createdAt} currentDate={item.finalRelease} />
@@ -825,6 +829,7 @@ export const ProductWiseSheet: React.FC = () => {
                               Cancelled
                             </span>
                           ) : '—'}
+                          <MilestonePocTag poc={item.finalReleasePoc} />
                         </td>
                         <td>
                           {canUserDelete && item.canDelete && (

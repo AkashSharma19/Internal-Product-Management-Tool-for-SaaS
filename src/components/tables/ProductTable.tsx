@@ -24,7 +24,8 @@ import {
 import {
   DateDiffBadge,
   CSVImportModal,
-  MultiSelectDropdown
+  MultiSelectDropdown,
+  MilestonePocTag
 } from '../common/TableShared';
 
 export const ProductTable: React.FC = () => {
@@ -90,8 +91,8 @@ export const ProductTable: React.FC = () => {
 
   // Sort
   filtered.sort((a, b) => {
-    const aComp = !!a.finalReleaseCompleted;
-    const bComp = !!b.finalReleaseCompleted;
+    const aComp = !!(a.finalReleaseCompleted || a.finalReleaseCancelled);
+    const bComp = !!(b.finalReleaseCompleted || b.finalReleaseCancelled);
     if (aComp !== bComp) return aComp ? 1 : -1;
     if (sortField) {
       const valA = String(a[sortField]).toLowerCase();
@@ -375,6 +376,7 @@ export const ProductTable: React.FC = () => {
                         {formatDateToUserPattern(item.productDeadline)}
                       </span>
                     ) : '—'}
+                    <MilestonePocTag poc={item.productDeadlinePoc} />
                   </td>
                   <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                     <DateDiffBadge prevDate={item.productDeadline || item.createdAt} currentDate={item.uiux} />
@@ -383,6 +385,7 @@ export const ProductTable: React.FC = () => {
                         {formatDateToUserPattern(item.uiux)}
                       </span>
                     ) : '—'}
+                    <MilestonePocTag poc={item.uiuxPoc} />
                   </td>
                   <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                     <DateDiffBadge prevDate={item.uiux || item.productDeadline || item.createdAt} currentDate={item.deadline} />
@@ -391,6 +394,7 @@ export const ProductTable: React.FC = () => {
                         {formatDateToUserPattern(item.deadline)}
                       </span>
                     ) : '—'}
+                    <MilestonePocTag poc={item.deadlinePoc} />
                   </td>
                   <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                     <DateDiffBadge prevDate={item.deadline || item.uiux || item.productDeadline || item.createdAt} currentDate={item.finalRelease} />
@@ -425,6 +429,7 @@ export const ProductTable: React.FC = () => {
                         Cancelled
                       </span>
                     ) : '—'}
+                    <MilestonePocTag poc={item.finalReleasePoc} />
                   </td>
 
                   <td>

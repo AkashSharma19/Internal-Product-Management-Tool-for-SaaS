@@ -2514,55 +2514,10 @@ const ProgramsSection: React.FC = () => {
 // CLICKUP INTEGRATION SECTION
 // ═══════════════════════════════════════════════════════════════════════════════
 const ClickupSettingsSection: React.FC = () => {
-  const { clickupApiKey, setClickupApiKey, syncClickupTask, registerClickupWebhook, checkClickupWebhookStatus, refreshAllClickupStatuses, canUserEdit, teamClickupMembers, updateTeamClickupMembers } = useDashboard();
+  const { clickupApiKey, setClickupApiKey, syncClickupTask, registerClickupWebhook, checkClickupWebhookStatus, refreshAllClickupStatuses, canUserEdit } = useDashboard();
   const [apiKeyInput, setApiKeyInput] = useState(clickupApiKey);
   const [showKey, setShowKey] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
-
-  // Team ClickUp Members allowlist state
-  const [allClickupUsers, setAllClickupUsers] = useState<Array<{ name: string; email: string }>>([]);
-  const [loadingCuUsers, setLoadingCuUsers] = useState(false);
-  const [cuUserSearch, setCuUserSearch] = useState('');
-
-  useEffect(() => {
-    if (!clickupApiKey) {
-      setAllClickupUsers([]);
-      return;
-    }
-    let cancelled = false;
-    const loadMembers = async () => {
-      setLoadingCuUsers(true);
-      try {
-        const savedUserId = localStorage.getItem('logged-in-user-id') || '';
-        const res = await fetch('/api/data?action=clickup-teams', {
-          headers: savedUserId ? { 'x-user-id': savedUserId } : {}
-        });
-        if (!res.ok) return;
-        const json = await res.json();
-        if (!cancelled && json.success && Array.isArray(json.teams)) {
-          const map = new Map<string, { name: string; email: string }>();
-          json.teams.forEach((team: any) => {
-            if (Array.isArray(team.members)) {
-              team.members.forEach((m: any) => {
-                const name = String(m?.user?.username || m?.user?.email || '').trim();
-                const email = String(m?.user?.email || '').trim();
-                if (name && !map.has(name.toLowerCase())) {
-                  map.set(name.toLowerCase(), { name, email });
-                }
-              });
-            }
-          });
-          setAllClickupUsers(Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name)));
-        }
-      } catch {
-        // ignore fetch errors
-      } finally {
-        if (!cancelled) setLoadingCuUsers(false);
-      }
-    };
-    loadMembers();
-    return () => { cancelled = true; };
-  }, [clickupApiKey]);
 
   // Bulk status fetch states
   const [isBulkSyncing, setIsBulkSyncing] = useState(false);
@@ -2965,132 +2920,6 @@ const ClickupSettingsSection: React.FC = () => {
                 {webhookResult.message}
               </div>
             </div>
-          )}
-        </div>
-
-        {/* Team ClickUp Members Allowlist */}
-        <div
-          style={{
-            marginTop: '1.5rem',
-            padding: '1.25rem',
-            borderRadius: '10px',
-            border: '1px solid var(--border)',
-            background: 'var(--background-alt)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
-            <div>
-              <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <Users size={16} style={{ color: 'var(--primary)' }} />
-                Team ClickUp Members ({teamClickupMembers.length > 0 ? `${teamClickupMembers.length} selected` : 'All'})
-              </h4>
-              <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                Select only your team&apos;s ClickUp users to show in Milestone POC dropdowns. If none are selected, all workspace members are shown.
-              </p>
-            </div>
-            {canUserEdit && allClickupUsers.length > 0 && (
-              <div style={{ display: 'flex', gap: '0.4rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => updateTeamClickupMembers(allClickupUsers.map(u => u.name))}
-                >
-                  Select All
-                </button>
-                {teamClickupMembers.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => updateTeamClickupMembers([])}
-                  >
-                    Clear Filter
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {!clickupApiKey ? (
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.5rem 0' }}>
-              Save your ClickUp API Key above to load workspace members.
-            </div>
-          ) : loadingCuUsers ? (
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.5rem 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
-              Loading ClickUp workspace members...
-            </div>
-          ) : (
-            <>
-              <div style={{ position: 'relative', marginBottom: '0.65rem' }}>
-                <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
-                <input
-                  type="text"
-                  className="config-input"
-                  value={cuUserSearch}
-                  onChange={(e) => setCuUserSearch(e.target.value)}
-                  placeholder="Search by name or email..."
-                  style={{ paddingLeft: '32px', width: '100%' }}
-                />
-              </div>
-              <div style={{
-                maxHeight: '260px',
-                overflowY: 'auto',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
-                gap: '0.45rem',
-                padding: '2px'
-              }}>
-                {allClickupUsers
-                  .filter(u => {
-                    const q = cuUserSearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
-                  })
-                  .map(u => {
-                    const isSelected = teamClickupMembers.some(m => m.toLowerCase() === u.name.toLowerCase());
-                    return (
-                      <label
-                        key={u.name}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.55rem',
-                          padding: '0.45rem 0.65rem',
-                          borderRadius: '8px',
-                          border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
-                          backgroundColor: isSelected ? 'rgba(123, 97, 255, 0.08)' : 'var(--background)',
-                          cursor: canUserEdit ? 'pointer' : 'default',
-                          fontSize: '0.78rem'
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          disabled={!canUserEdit}
-                          onChange={() => {
-                            if (!canUserEdit) return;
-                            const next = isSelected
-                              ? teamClickupMembers.filter(m => m.toLowerCase() !== u.name.toLowerCase())
-                              : [...teamClickupMembers, u.name];
-                            updateTeamClickupMembers(next);
-                          }}
-                          style={{ accentColor: 'var(--primary)', cursor: canUserEdit ? 'pointer' : 'default' }}
-                        />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {u.name}
-                          </div>
-                          {u.email && (
-                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {u.email}
-                            </div>
-                          )}
-                        </div>
-                      </label>
-                    );
-                  })}
-              </div>
-            </>
           )}
         </div>
 
@@ -6743,6 +6572,438 @@ const LockedIntegrationsView: React.FC = () => {
 };
 
 
+const ClickupTeamSection: React.FC = () => {
+  const { clickupApiKey, canUserEdit, teamClickupMembers, updateTeamClickupMembers, clickupMemberRoles, updateClickupMemberRoles } = useDashboard();
+  const [allClickupUsers, setAllClickupUsers] = useState<Array<{ name: string; email: string }>>([]);
+  const [loadingCuUsers, setLoadingCuUsers] = useState(false);
+  const [cuUserSearch, setCuUserSearch] = useState('');
+  const [myTeamSearch, setMyTeamSearch] = useState('');
+  const [isAllUsersDrawerOpen, setIsAllUsersDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (!clickupApiKey) {
+      setAllClickupUsers([]);
+      return;
+    }
+    let cancelled = false;
+    const loadMembers = async () => {
+      setLoadingCuUsers(true);
+      try {
+        const savedUserId = localStorage.getItem('logged-in-user-id') || '';
+        const res = await fetch('/api/data?action=clickup-teams', {
+          headers: savedUserId ? { 'x-user-id': savedUserId } : {}
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json.success && Array.isArray(json.teams)) {
+          const map = new Map<string, { name: string; email: string }>();
+          json.teams.forEach((team: any) => {
+            if (Array.isArray(team.members)) {
+              team.members.forEach((m: any) => {
+                const name = String(m?.user?.username || m?.user?.email || '').trim();
+                const email = String(m?.user?.email || '').trim();
+                if (name && !map.has(name.toLowerCase())) {
+                  map.set(name.toLowerCase(), { name, email });
+                }
+              });
+            }
+          });
+          setAllClickupUsers(Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name)));
+        }
+      } catch {
+        // ignore fetch errors
+      } finally {
+        if (!cancelled) setLoadingCuUsers(false);
+      }
+    };
+    loadMembers();
+    return () => { cancelled = true; };
+  }, [clickupApiKey]);
+
+  const roleOptions = [
+    { key: 'specs', label: 'Specs', color: '#6366f1' },
+    { key: 'uiux', label: 'UI/UX', color: '#ec4899' },
+    { key: 'review', label: 'Review', color: '#8b5cf6' },
+    { key: 'dev', label: 'Dev', color: '#0ea5e9' },
+    { key: 'release', label: 'Release', color: '#10b981' }
+  ];
+
+  const filteredMyTeam = teamClickupMembers
+    .slice()
+    .sort((a, b) => a.localeCompare(b))
+    .filter(memberName => {
+      const q = myTeamSearch.trim().toLowerCase();
+      if (!q) return true;
+      const matchedUser = allClickupUsers.find(u => u.name.toLowerCase() === memberName.toLowerCase());
+      const userRoles = (clickupMemberRoles[memberName.toLowerCase()] || []).join(' ');
+      return (
+        memberName.toLowerCase().includes(q) ||
+        (matchedUser?.email || '').toLowerCase().includes(q) ||
+        userRoles.toLowerCase().includes(q)
+      );
+    });
+
+  return (
+    <>
+      <SectionCard
+        icon={<Users size={16} />}
+        title={`My ClickUp Team (${teamClickupMembers.length})`}
+        subtitle="Only these members appear in Milestone POC dropdowns. Tag each member's stage role(s)."
+        actionButton={
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setIsAllUsersDrawerOpen(true)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Users size={14} />
+            View All Members{allClickupUsers.length > 0 ? ` (${allClickupUsers.length})` : ''}
+          </button>
+        }
+      >
+        {teamClickupMembers.length > 0 && (
+          <div style={{ position: 'relative', marginBottom: '1rem', maxWidth: '340px' }}>
+            <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+            <input
+              type="text"
+              className="config-input"
+              value={myTeamSearch}
+              onChange={(e) => setMyTeamSearch(e.target.value)}
+              placeholder="Search My Team by name, email, or role..."
+              style={{ paddingLeft: '32px', width: '100%' }}
+            />
+          </div>
+        )}
+
+        {teamClickupMembers.length === 0 ? (
+          <div style={{
+            padding: '3rem 1.5rem',
+            textAlign: 'center',
+            fontSize: '0.85rem',
+            color: 'var(--text-muted)',
+            border: '1px dashed var(--border)',
+            borderRadius: '10px',
+            backgroundColor: 'var(--background-alt)'
+          }}>
+            <div style={{ marginBottom: '0.75rem' }}>
+              No team members selected yet. Click <strong>View All Members</strong> to pick your team from ClickUp.
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setIsAllUsersDrawerOpen(true)}
+            >
+              View All Members
+            </button>
+          </div>
+        ) : filteredMyTeam.length === 0 ? (
+          <div style={{ padding: '2rem', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            No team members match &ldquo;{myTeamSearch}&rdquo;.
+          </div>
+        ) : (
+          <table className="grid-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Milestone Roles</th>
+                <th style={{ width: 60, textAlign: 'right' }}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredMyTeam.map(memberName => {
+                const matchedUser = allClickupUsers.find(u => u.name.toLowerCase() === memberName.toLowerCase());
+                const userKey = memberName.toLowerCase();
+                const userRoles = clickupMemberRoles[userKey] || [];
+                const toggleRole = (roleKey: string) => {
+                  if (!canUserEdit) return;
+                  const hasRole = userRoles.includes(roleKey);
+                  const nextRoles = hasRole
+                    ? userRoles.filter(r => r !== roleKey)
+                    : [...userRoles, roleKey];
+                  updateClickupMemberRoles({
+                    ...clickupMemberRoles,
+                    [userKey]: nextRoles
+                  });
+                };
+                return (
+                  <tr key={memberName}>
+                    <td>
+                      <span style={{ fontWeight: 500 }}>{matchedUser?.name || memberName}</span>
+                    </td>
+                    <td>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
+                        {matchedUser?.email || '—'}
+                      </span>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                        {roleOptions.map(role => {
+                          const active = userRoles.includes(role.key);
+                          return (
+                            <button
+                              key={role.key}
+                              type="button"
+                              disabled={!canUserEdit}
+                              onClick={() => toggleRole(role.key)}
+                              style={{
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                fontSize: '0.68rem',
+                                fontWeight: active ? 700 : 500,
+                                cursor: canUserEdit ? 'pointer' : 'default',
+                                border: `1px solid ${active ? role.color : 'var(--border)'}`,
+                                backgroundColor: active ? `${role.color}1a` : 'transparent',
+                                color: active ? role.color : 'var(--text-muted)',
+                                transition: 'all 0.12s ease'
+                              }}
+                            >
+                              {role.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {canUserEdit && (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
+                          <IconBtn
+                            onClick={() => updateTeamClickupMembers(teamClickupMembers.filter(m => m.toLowerCase() !== userKey))}
+                            danger
+                            title="Remove from My Team"
+                          >
+                            <Trash2 size={14} />
+                          </IconBtn>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </SectionCard>
+
+      {/* Side Drawer: All ClickUp Workspace Users */}
+      {isAllUsersDrawerOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'stretch',
+            justifyContent: 'flex-end',
+            zIndex: 1000
+          }}
+          onClick={() => setIsAllUsersDrawerOpen(false)}
+        >
+          <div
+            style={{
+              backgroundColor: 'var(--panel-bg)',
+              borderLeft: '1px solid var(--border)',
+              width: 'min(480px, 94vw)',
+              height: '100vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '-12px 0 40px rgba(0, 0, 0, 0.2)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{
+              padding: '0.9rem 1.15rem',
+              borderBottom: '1px solid var(--border)',
+              backgroundColor: 'var(--background-alt)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem'
+            }}>
+              <div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  All ClickUp Members ({allClickupUsers.length})
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  {teamClickupMembers.length} selected in My Team
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                {canUserEdit && allClickupUsers.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => updateTeamClickupMembers(allClickupUsers.map(u => u.name))}
+                    >
+                      Select All
+                    </button>
+                    {teamClickupMembers.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => updateTeamClickupMembers([])}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsAllUsersDrawerOpen(false)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: 'var(--text-muted)',
+                    display: 'flex',
+                    padding: '4px'
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ padding: '0.85rem 1.15rem', borderBottom: '1px solid var(--border)' }}>
+              <div style={{ position: 'relative' }}>
+                <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                <input
+                  type="text"
+                  className="config-input"
+                  autoFocus
+                  value={cuUserSearch}
+                  onChange={(e) => setCuUserSearch(e.target.value)}
+                  placeholder="Search all users by name or email..."
+                  style={{ paddingLeft: '32px', width: '100%' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: '0.85rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              {!clickupApiKey ? (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '1rem 0' }}>
+                  Save your ClickUp API Key in Integrations → ClickUp Integration to load workspace members.
+                </div>
+              ) : loadingCuUsers ? (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '1rem 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} />
+                  Loading ClickUp workspace members...
+                </div>
+              ) : (
+                allClickupUsers
+                  .filter(u => {
+                    const q = cuUserSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+                  })
+                  .map(u => {
+                    const isSelected = teamClickupMembers.some(m => m.toLowerCase() === u.name.toLowerCase());
+                    return (
+                      <label
+                        key={u.name}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.6rem',
+                          padding: '0.5rem 0.7rem',
+                          borderRadius: '8px',
+                          border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
+                          backgroundColor: isSelected ? 'rgba(123, 97, 255, 0.08)' : 'var(--background)',
+                          cursor: canUserEdit ? 'pointer' : 'default',
+                          fontSize: '0.8rem'
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={!canUserEdit}
+                          onChange={() => {
+                            if (!canUserEdit) return;
+                            const next = isSelected
+                              ? teamClickupMembers.filter(m => m.toLowerCase() !== u.name.toLowerCase())
+                              : [...teamClickupMembers, u.name];
+                            updateTeamClickupMembers(next);
+                          }}
+                          style={{ accentColor: 'var(--primary)', cursor: canUserEdit ? 'pointer' : 'default' }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {u.name}
+                          </div>
+                          {u.email && (
+                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {u.email}
+                            </div>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+const SpeakersAndTeamSection: React.FC = () => {
+  const [subTab, setSubTab] = useState<'speakers' | 'clickup-team'>('speakers');
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, height: '100%' }}>
+      <div style={{
+        display: 'flex',
+        borderBottom: '1px solid var(--border)',
+        padding: '0 2rem',
+        background: 'var(--panel-bg)',
+        gap: '1.5rem'
+      }}>
+        <button
+          onClick={() => setSubTab('speakers')}
+          style={{
+            padding: '0.75rem 0.5rem',
+            border: 'none',
+            background: 'none',
+            borderBottom: subTab === 'speakers' ? '2px solid var(--primary)' : '2px solid transparent',
+            color: subTab === 'speakers' ? 'var(--text-primary)' : 'var(--text-muted)',
+            fontWeight: 600,
+            fontSize: '0.85rem',
+            cursor: 'pointer',
+            transition: 'all 0.2s',
+            outline: 'none'
+          }}
+        >
+          POC Owners / Speakers
+        </button>
+        <button
+          onClick={() => setSubTab('clickup-team')}
+          style={{
+            padding: '0.75rem 0.5rem',
+            border: 'none',
+            background: 'none',
+            borderBottom: subTab === 'clickup-team' ? '2px solid var(--primary)' : '2px solid transparent',
+            color: subTab === 'clickup-team' ? 'var(--text-primary)' : 'var(--text-muted)',
+            fontWeight: 600,
+            fontSize: '0.85rem',
+            cursor: 'pointer',
+            transition: 'all 0.2s',
+            outline: 'none'
+          }}
+        >
+          ClickUp Team
+        </button>
+      </div>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        {subTab === 'speakers' ? <SpeakersSection /> : <ClickupTeamSection />}
+      </div>
+    </div>
+  );
+};
+
 export const ConfigSection: React.FC = () => {
   const { currentUser } = useDashboard();
   const isCurrentUserAdmin = currentUser ? (currentUser.isAdmin !== false) : false;
@@ -6805,7 +7066,7 @@ export const ConfigSection: React.FC = () => {
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {/* Active section */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          {activeTab === 'speakers' && <SpeakersSection />}
+          {activeTab === 'speakers' && <SpeakersAndTeamSection />}
           {activeTab === 'groups' && <GroupsAndStatusesSection />}
           {activeTab === 'programs' && <ProgramsSection />}
           {activeTab === 'integrations' && (

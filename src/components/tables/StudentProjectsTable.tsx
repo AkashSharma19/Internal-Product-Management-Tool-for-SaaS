@@ -26,7 +26,8 @@ import {
   AssignFeedbackModal,
   MultiSelectDropdown,
   FeedbackRatingCell,
-  FeedbackDrawer
+  FeedbackDrawer,
+  MilestonePocTag
 } from '../common/TableShared';
 
 export const StudentProjectsTable: React.FC = () => {
@@ -429,6 +430,7 @@ export const StudentProjectsTable: React.FC = () => {
                         {formatDateToUserPattern(p.productDeadline)}
                       </span>
                     ) : '—'}
+                    <MilestonePocTag poc={p.productDeadlinePoc || matchedProduct?.productDeadlinePoc} />
                   </td>
                   <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                     <DateDiffBadge prevDate={p.productDeadline || p.createdAt} currentDate={p.uiux} />
@@ -437,6 +439,7 @@ export const StudentProjectsTable: React.FC = () => {
                         {formatDateToUserPattern(p.uiux)}
                       </span>
                     ) : '—'}
+                    <MilestonePocTag poc={p.uiuxPoc || matchedProduct?.uiuxPoc} />
                   </td>
                   <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                     <DateDiffBadge prevDate={p.uiux || p.productDeadline || p.createdAt} currentDate={p.deadline || p.completeInfoDate} />
@@ -445,6 +448,7 @@ export const StudentProjectsTable: React.FC = () => {
                         {formatDateToUserPattern(p.deadline || p.completeInfoDate)}
                       </span>
                     ) : '—'}
+                    <MilestonePocTag poc={p.deadlinePoc || matchedProduct?.deadlinePoc} />
                   </td>
                   <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', position: 'relative' }}>
                     <DateDiffBadge prevDate={p.deadline || p.completeInfoDate || p.uiux || p.productDeadline || p.createdAt} currentDate={p.finalRelease} />
@@ -466,6 +470,7 @@ export const StudentProjectsTable: React.FC = () => {
                         Delivered
                       </span>
                     ) : '—'}
+                    <MilestonePocTag poc={p.finalReleasePoc || matchedProduct?.finalReleasePoc} />
                   </td>
 
                   <td>

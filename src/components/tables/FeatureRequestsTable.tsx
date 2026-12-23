@@ -16,7 +16,8 @@ import {
   getDateSpanStyle
 } from '../common/tableUtils';
 import {
-  DateDiffBadge
+  DateDiffBadge,
+  MilestonePocTag
 } from '../common/TableShared';
 
 export const FeatureRequestsTable: React.FC = () => {
@@ -149,6 +150,7 @@ export const FeatureRequestsTable: React.FC = () => {
             Cancelled
           </span>
         ) : '—'}
+        <MilestonePocTag poc={(item as any)[`${String(field)}Poc`]} />
       </>
     );
   };

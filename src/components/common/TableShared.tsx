@@ -2947,6 +2947,29 @@ export const CreateClickupTaskModal: React.FC<CreateClickupTaskModalProps> = ({
   );
 };
 
+export const MilestonePocTag: React.FC<{ poc?: string }> = ({ poc }) => {
+  const parts = String(poc || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const label = parts.length === 1 ? parts[0] : `${parts[0].split(' ')[0]} +${parts.length - 1}`;
+  return (
+    <div
+      title={parts.join(', ')}
+      style={{
+        fontSize: '0.64rem',
+        fontWeight: 600,
+        color: 'var(--primary)',
+        marginTop: '3px',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        maxWidth: '125px'
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
 export const ClickUpStatusBadge: React.FC<{ status: string; subtasksCount?: number; taskLink?: string }> = ({ status, subtasksCount, taskLink }) => {
   const { setActiveSubtasksTaskLink } = useDashboard();
   if (!status) return <span>—</span>;

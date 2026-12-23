@@ -629,44 +629,52 @@ export default async function handler(req: any, res: any) {
     // Match the task ID inside link fields using a case-insensitive regex
     const regexFilter = { $regex: taskId, $options: 'i' };
 
-    // Fetch matching products to audit status/assignee transitions
+    // Fetch matching items across all task collections to audit status/assignee transitions
     try {
-      const matchedProducts = await ProductItemModel.find({ taskLink: regexFilter }).lean() as any[];
+      const [matchedProducts, matchedProjects, matchedMeetings, matchedIssues] = await Promise.all([
+        ProductItemModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
+        StudentProjectModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
+        StudentMeetingModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
+        DailyIssueModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>
+      ]);
+      const matchedItems = [...matchedProducts, ...matchedProjects, ...matchedMeetings, ...matchedIssues];
+      const auditEntries: any[] = [];
       if (clickupStatus) {
-        for (const prod of matchedProducts) {
-          const oldVal = (prod.clickupStatus || '').trim();
-          const newVal = clickupStatus.trim();
-          if (oldVal !== newVal) {
-            const logEntry = new ChangeHistoryModel({
+        const newVal = clickupStatus.trim();
+        for (const doc of matchedItems) {
+          const oldVal = (doc.clickupStatus || '').trim();
+          if (doc.id && oldVal !== newVal) {
+            auditEntries.push({
               id: `change-log-webhook-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-              itemId: prod.id,
+              itemId: doc.id,
               fieldName: 'clickupStatus',
               oldValue: oldVal,
               newValue: newVal,
               changedBy: 'ClickUp Webhook',
               changedById: 'webhook'
             });
-            await logEntry.save();
           }
         }
       }
       if (clickupAssignee !== null && clickupAssignee !== undefined) {
-        for (const prod of matchedProducts) {
-          const oldVal = (prod.clickupAssignee || '').trim();
-          const newVal = clickupAssignee.trim();
-          if (oldVal !== newVal) {
-            const logEntry = new ChangeHistoryModel({
+        const newVal = clickupAssignee.trim();
+        for (const doc of matchedItems) {
+          const oldVal = (doc.clickupAssignee || '').trim();
+          if (doc.id && oldVal !== newVal) {
+            auditEntries.push({
               id: `change-log-webhook-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-              itemId: prod.id,
+              itemId: doc.id,
               fieldName: 'clickupAssignee',
               oldValue: oldVal,
               newValue: newVal,
               changedBy: 'ClickUp Webhook',
               changedById: 'webhook'
             });
-            await logEntry.save();
           }
         }
+      }
+      if (auditEntries.length > 0) {
+        await ChangeHistoryModel.insertMany(auditEntries);
       }
     } catch (auditErr: any) {
       console.error('[Webhook] Failed to write audit log entries:', auditErr.message);

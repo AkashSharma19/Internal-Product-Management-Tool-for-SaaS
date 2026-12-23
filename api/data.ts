@@ -4231,8 +4231,8 @@ export default async function handler(req: any, res: any) {
 
           const sortedFeatures = [...filteredFeatures];
           sortedFeatures.sort((a: any, b: any) => {
-            const aComp = !!a.finalReleaseCompleted;
-            const bComp = !!b.finalReleaseCompleted;
+            const aComp = !!(a.finalReleaseCompleted || a.finalReleaseCancelled);
+            const bComp = !!(b.finalReleaseCompleted || b.finalReleaseCancelled);
             if (aComp !== bComp) return aComp ? 1 : -1;
             if (sortField) {
               let valA = a[sortField];
@@ -5182,8 +5182,8 @@ export default async function handler(req: any, res: any) {
 
             const sorted = [...filtered];
             sorted.sort((a: any, b: any) => {
-              const aComp = !!a.finalReleaseCompleted;
-              const bComp = !!b.finalReleaseCompleted;
+              const aComp = !!(a.finalReleaseCompleted || a.finalReleaseCancelled);
+              const bComp = !!(b.finalReleaseCompleted || b.finalReleaseCancelled);
               if (aComp !== bComp) return aComp ? 1 : -1;
 
               if (sortField) {
@@ -5430,8 +5430,8 @@ export default async function handler(req: any, res: any) {
 
             const sorted = [...filtered];
             sorted.sort((a: any, b: any) => {
-              const aComp = !!a.finalReleaseCompleted;
-              const bComp = !!b.finalReleaseCompleted;
+              const aComp = !!(a.finalReleaseCompleted || a.finalReleaseCancelled);
+              const bComp = !!(b.finalReleaseCompleted || b.finalReleaseCancelled);
               if (aComp !== bComp) return aComp ? 1 : -1;
 
               if (sortField) {

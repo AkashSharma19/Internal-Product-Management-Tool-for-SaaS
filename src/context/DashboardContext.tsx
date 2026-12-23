@@ -247,6 +247,8 @@ interface DashboardContextType {
   updateClickupStatusOrder: (order: string[]) => void;
   teamClickupMembers: string[];
   updateTeamClickupMembers: (members: string[]) => void;
+  clickupMemberRoles: Record<string, string[]>;
+  updateClickupMemberRoles: (roles: Record<string, string[]>) => void;
 
   // Email Digest Settings
   digestRecipient: string;
@@ -968,6 +970,21 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     localStorage.setItem('config-team-clickup-members', JSON.stringify(teamClickupMembers));
   }, [teamClickupMembers]);
+
+  const [clickupMemberRoles, setClickupMemberRoles] = useState<Record<string, string[]>>(() => {
+    try {
+      const saved = localStorage.getItem('config-clickup-member-roles');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return {};
+  });
+
+  useEffect(() => {
+    localStorage.setItem('config-clickup-member-roles', JSON.stringify(clickupMemberRoles));
+  }, [clickupMemberRoles]);
 
   useEffect(() => {
     localStorage.setItem('config-clickup-status-order', JSON.stringify(clickupStatusOrder));
@@ -2100,6 +2117,14 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             } catch {}
           }
 
+          const clickupRolesSetting = db.settings.find((s: any) => s.key === 'clickupMemberRoles');
+          if (clickupRolesSetting) {
+            try {
+              const parsed = JSON.parse(clickupRolesSetting.value || '{}');
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) setClickupMemberRoles(parsed);
+            } catch {}
+          }
+
           const recipientSetting = db.settings.find((s: any) => s.key === 'digestRecipient');
           if (recipientSetting) setDigestRecipient(recipientSetting.value || '');
 
@@ -2353,6 +2378,22 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     persistChange('update', 'settings', 'teamClickupMembers', {
       id: 'teamClickupMembers',
       key: 'teamClickupMembers',
+      value: JSON.stringify(clean)
+    });
+  };
+
+  const updateClickupMemberRoles = (roles: Record<string, string[]>) => {
+    const clean: Record<string, string[]> = {};
+    Object.entries(roles || {}).forEach(([k, v]) => {
+      const key = String(k || '').trim().toLowerCase();
+      if (!key || !Array.isArray(v)) return;
+      const cleanRoles = Array.from(new Set(v.map(r => String(r || '').trim().toLowerCase()).filter(Boolean)));
+      if (cleanRoles.length > 0) clean[key] = cleanRoles;
+    });
+    setClickupMemberRoles(clean);
+    persistChange('update', 'settings', 'clickupMemberRoles', {
+      id: 'clickupMemberRoles',
+      key: 'clickupMemberRoles',
       value: JSON.stringify(clean)
     });
   };
@@ -3643,6 +3684,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       workingHoursPerDay, updateWorkingHoursPerDay,
       clickupStatusOrder, updateClickupStatusOrder,
       teamClickupMembers, updateTeamClickupMembers,
+      clickupMemberRoles, updateClickupMemberRoles,
       currentUser, canUserEdit, canUserDelete, loginUser, loginUserByEmail, logoutUser,
       isLoading, syncStatus, lastSyncError,
       confirm,
