@@ -41,8 +41,26 @@ import {
   ReleaseNoteModel,
   CampaignModel,
   PublicDocViewModel,
-  WebhookOutboxModel
+  WebhookOutboxModel,
+  UserModel,
+  WorkspaceModel,
+  WorkspaceMemberModel,
+  WorkspaceInviteModel,
+  TabVisitStatModel
 } from './lib/models.js';
+import {
+  DEFAULT_WORKSPACE_ID,
+  MAX_OWNED_WORKSPACES_PER_USER,
+  withWorkspaceFilter,
+  ensureDefaultWorkspaceMigrated,
+  seedNewWorkspaceDefaults,
+  toWorkspaceSlug
+} from './lib/tenantScope.js';
+import {
+  signSessionToken,
+  resolveAuthenticatedUser,
+  resolveWorkspaceContext
+} from './lib/workspaceContext.js';
 
 const modelsMap: Record<string, any> = {
   products: ProductItemModel,
@@ -197,6 +215,7 @@ export default async function handler(req: any, res: any) {
 
   try {
     await connectToDatabase();
+    await ensureDefaultWorkspaceMigrated();
   } catch (dbErr) {
     console.error('Database connection error:', dbErr);
     return res.status(500).json({ success: false, error: 'Database connection failed' });
@@ -204,32 +223,442 @@ export default async function handler(req: any, res: any) {
 
   const { method } = req;
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const requestedWsParam = (url.searchParams.get('ws') || String(req.headers['x-workspace-id'] || '') || DEFAULT_WORKSPACE_ID).trim();
+  const resolvedWsDoc: any = await WorkspaceModel.findOne({
+    $or: [{ id: requestedWsParam }, { slug: requestedWsParam.toLowerCase() }]
+  }).lean();
+  const activeWorkspaceId = resolvedWsDoc?.id || DEFAULT_WORKSPACE_ID;
+  const wsScope = (filter: Record<string, any> = {}) => withWorkspaceFilter(filter, activeWorkspaceId);
 
   if (method === 'GET') {
     try {
       const results: Record<string, any[]> = {};
-      
-      // 1. Authentication Check via x-user-id header
-      const userId = req.headers['x-user-id'];
-      let isAuthenticated = false;
-      const host = req.headers.host || '';
-      const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
-      
-      if (isLocalhost) {
-        isAuthenticated = true;
-      } else if (userId) {
-        const ConfigSpeaker = modelsMap['speakers'];
-        const speaker = await ConfigSpeaker.findOne({ id: userId }).lean();
-        if (speaker) {
-          isAuthenticated = true;
-        }
-      }
 
       // Parse public query parameters
       const feedbackId = url.searchParams.get('feedback');
       const isFeedback = url.searchParams.get('public') === 'true' || !!feedbackId;
       const isPublicCalendar = url.searchParams.get('public-calendar') === 'true';
       const action = url.searchParams.get('action');
+
+      // Global user-level workspace listing (works even if user has 0 workspaces yet)
+      if (action === 'me-workspaces') {
+        const authUser = await resolveAuthenticatedUser(req);
+        if (!authUser) {
+          return res.status(401).json({ success: false, error: 'Unauthorized: please sign in with Google.' });
+        }
+        const memberships: any[] = await WorkspaceMemberModel.find({ userId: authUser.id }).lean();
+        const wsIds = memberships.map(m => m.workspaceId);
+        const workspacesRaw: any[] = wsIds.length > 0 ? await WorkspaceModel.find({ id: { $in: wsIds } }).lean() : [];
+        const workspaces = workspacesRaw.map(ws => {
+          const mem = memberships.find(m => m.workspaceId === ws.id);
+          return {
+            id: ws.id,
+            name: ws.name,
+            slug: ws.slug,
+            logoUrl: ws.logoUrl || '',
+            ownerUserId: ws.ownerUserId,
+            role: mem?.role || 'member',
+            isAdmin: Boolean(mem?.isAdmin || mem?.role === 'owner' || mem?.role === 'admin'),
+            allowedTabs: Array.isArray(mem?.allowedTabs) ? mem.allowedTabs : null,
+            allowedClickupStatuses: Array.isArray(mem?.allowedClickupStatuses) ? mem.allowedClickupStatuses : []
+          };
+        });
+        const pendingInvites: any[] = await WorkspaceInviteModel.find({
+          email: String(authUser.email || '').toLowerCase(),
+          status: 'pending'
+        }).lean();
+        const ownedCount = await WorkspaceModel.countDocuments({ ownerUserId: authUser.id });
+        return res.status(200).json({
+          success: true,
+          user: {
+            id: authUser.id,
+            email: authUser.email,
+            name: authUser.name,
+            avatarUrl: authUser.avatarUrl || '',
+            lastActiveWorkspaceId: authUser.lastActiveWorkspaceId || ''
+          },
+          workspaces,
+          pendingInvites,
+          ownedCount,
+          maxOwnedWorkspaces: MAX_OWNED_WORKSPACES_PER_USER
+        });
+      }
+
+      if (action === 'workspace-members') {
+        const { ctx, errorStatus, errorMessage } = await resolveWorkspaceContext(req, activeWorkspaceId);
+        if (!ctx) return res.status(errorStatus || 401).json({ success: false, error: errorMessage });
+        const [members, invites] = await Promise.all([
+          WorkspaceMemberModel.find({ workspaceId: ctx.workspaceId }).lean(),
+          WorkspaceInviteModel.find({ workspaceId: ctx.workspaceId, status: 'pending' }).lean()
+        ]);
+        return res.status(200).json({ success: true, members, invites });
+      }
+
+      if (action === 'platform-stats') {
+        const authUser = await resolveAuthenticatedUser(req);
+        if (!authUser) {
+          return res.status(401).json({ success: false, error: 'Unauthorized' });
+        }
+        const defaultWs: any = await WorkspaceModel.findOne({ id: DEFAULT_WORKSPACE_ID }).lean();
+        const platformAdminEmail = String(process.env.PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase();
+        const userEmail = String(authUser.email || '').trim().toLowerCase();
+        const isPlatformOwner =
+          (platformAdminEmail && userEmail === platformAdminEmail) ||
+          (defaultWs && defaultWs.ownerUserId === authUser.id);
+
+        if (!isPlatformOwner) {
+          return res.status(403).json({ success: false, error: 'Platform stats are restricted to the platform owner.' });
+        }
+
+        const [
+          allUsers,
+          allWorkspaces,
+          allMembers,
+          pendingInvitesCount,
+          allProducts,
+          allIssues,
+          allProjects,
+          allCampaigns,
+          allPublicViews,
+          allRepoDocs,
+          allForms,
+          tarunCount,
+          adminCount,
+          studentMeetCount,
+          amaCount,
+          stakeholderMeetCount
+        ] = await Promise.all([
+          UserModel.find({}, 'id name email avatarUrl createdAt').sort({ createdAt: -1 }).lean(),
+          WorkspaceModel.find({}, 'id name slug ownerUserId createdAt updatedAt').sort({ createdAt: -1 }).lean(),
+          WorkspaceMemberModel.find({}, 'workspaceId userId email name role joinedAt createdAt').lean(),
+          WorkspaceInviteModel.countDocuments({ status: 'pending' }),
+          ProductItemModel.find(NOT_DELETED_FILTER, 'workspaceId taskLink updatedAt').lean(),
+          DailyIssueModel.find(NOT_DELETED_FILTER, 'workspaceId taskLink updatedAt').lean(),
+          StudentProjectModel.find(NOT_DELETED_FILTER, 'workspaceId taskLink updatedAt').lean(),
+          CampaignModel.find({}, 'workspaceId updatedAt').lean(),
+          PublicDocViewModel.find({}, 'workspaceId docId').lean(),
+          RepoDocModel.find({}, 'workspaceId').lean(),
+          FeedbackFormConfigModel.find({}, 'workspaceId').lean(),
+          TarunSirMeetingModel.countDocuments(NOT_DELETED_FILTER),
+          AdminCallModel.countDocuments(NOT_DELETED_FILTER),
+          StudentMeetingModel.countDocuments(NOT_DELETED_FILTER),
+          AMASessionModel.countDocuments(NOT_DELETED_FILTER),
+          StakeholderMeetingModel.countDocuments(NOT_DELETED_FILTER)
+        ]);
+
+        const nowMs = Date.now();
+        const d7 = nowMs - 7 * 86_400_000;
+        const d30 = nowMs - 30 * 86_400_000;
+        let newUsers7d = 0;
+        let newUsers30d = 0;
+
+        const userById = new Map<string, any>();
+        (allUsers as any[]).forEach(u => userById.set(u.id, u));
+
+        const users = (allUsers as any[]).map(u => {
+          const createdMs = u.createdAt ? new Date(u.createdAt).getTime() : 0;
+          if (createdMs >= d7) newUsers7d++;
+          if (createdMs >= d30) newUsers30d++;
+          const owned = (allWorkspaces as any[]).filter(w => w.ownerUserId === u.id).length;
+          const joined = (allMembers as any[]).filter(m => m.userId === u.id).length;
+          return {
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            avatarUrl: u.avatarUrl || '',
+            createdAt: u.createdAt || null,
+            workspacesOwned: owned,
+            workspacesJoined: joined
+          };
+        });
+
+        // Weekly sign-ups & workspaces created (last 6 weeks)
+        const weeklyGrowth: Array<{ label: string; users: number; workspaces: number }> = [];
+        for (let w = 5; w >= 0; w--) {
+          const endMs = nowMs - w * 7 * 86_400_000;
+          const startMs = endMs - 7 * 86_400_000;
+          const dStart = new Date(startMs);
+          const label = `${dStart.getDate()} ${dStart.toLocaleString('en-US', { month: 'short' })}`;
+          const uCount = (allUsers as any[]).filter(u => {
+            const t = u.createdAt ? new Date(u.createdAt).getTime() : 0;
+            return t >= startMs && t < endMs;
+          }).length;
+          const wsCount = (allWorkspaces as any[]).filter(ws => {
+            const t = ws.createdAt ? new Date(ws.createdAt).getTime() : 0;
+            return t >= startMs && t < endMs;
+          }).length;
+          weeklyGrowth.push({ label, users: uCount, workspaces: wsCount });
+        }
+
+        // Per-workspace usage metrics
+        const wsTaskCount = new Map<string, number>();
+        const wsClickupCount = new Map<string, number>();
+        const wsCampaignCount = new Map<string, number>();
+        const wsDocViewCount = new Map<string, number>();
+        const wsLastActivity = new Map<string, number>();
+        const clickupActiveWs = new Set<string>();
+        const campaignActiveWs = new Set<string>();
+        const repoActiveWs = new Set<string>();
+        const formsActiveWs = new Set<string>();
+
+        const bumpActivity = (wsId: string, dt: any) => {
+          if (!dt) return;
+          const ms = new Date(dt).getTime();
+          if (!isNaN(ms) && ms > (wsLastActivity.get(wsId) || 0)) {
+            wsLastActivity.set(wsId, ms);
+          }
+        };
+
+        let totalClickupLinked = 0;
+        [...(allProducts as any[]), ...(allIssues as any[]), ...(allProjects as any[])].forEach(item => {
+          const wsId = item.workspaceId || DEFAULT_WORKSPACE_ID;
+          wsTaskCount.set(wsId, (wsTaskCount.get(wsId) || 0) + 1);
+          bumpActivity(wsId, item.updatedAt);
+          if (item.taskLink && String(item.taskLink).trim()) {
+            totalClickupLinked++;
+            wsClickupCount.set(wsId, (wsClickupCount.get(wsId) || 0) + 1);
+            clickupActiveWs.add(wsId);
+          }
+        });
+        (allCampaigns as any[]).forEach(c => {
+          const wsId = c.workspaceId || DEFAULT_WORKSPACE_ID;
+          wsCampaignCount.set(wsId, (wsCampaignCount.get(wsId) || 0) + 1);
+          campaignActiveWs.add(wsId);
+          bumpActivity(wsId, c.updatedAt);
+        });
+        (allPublicViews as any[]).forEach(v => {
+          const wsId = v.workspaceId || DEFAULT_WORKSPACE_ID;
+          wsDocViewCount.set(wsId, (wsDocViewCount.get(wsId) || 0) + 1);
+        });
+        (allRepoDocs as any[]).forEach(r => repoActiveWs.add(r.workspaceId || DEFAULT_WORKSPACE_ID));
+        (allForms as any[]).forEach(f => formsActiveWs.add(f.workspaceId || DEFAULT_WORKSPACE_ID));
+
+        const membersByWs = new Map<string, any[]>();
+        const userJoinedCount = new Map<string, number>();
+        (allMembers as any[]).forEach(m => {
+          userJoinedCount.set(m.userId, (userJoinedCount.get(m.userId) || 0) + 1);
+        });
+        (allMembers as any[]).forEach(m => {
+          const u = userById.get(m.userId);
+          const list = membersByWs.get(m.workspaceId) || [];
+          list.push({
+            id: m.userId,
+            name: m.name || u?.name || m.email,
+            email: m.email || u?.email || '',
+            role: m.role || 'member',
+            workspacesOwned: (allWorkspaces as any[]).filter(w => w.ownerUserId === m.userId).length,
+            workspacesJoined: userJoinedCount.get(m.userId) || 1,
+            signedUpAt: u?.createdAt || m.joinedAt || m.createdAt || null
+          });
+          membersByWs.set(m.workspaceId, list);
+        });
+
+        let activeWorkspaces7d = 0;
+        const workspaces = (allWorkspaces as any[]).map(ws => {
+          const owner = userById.get(ws.ownerUserId);
+          const wsMembersList = membersByWs.get(ws.id) || [];
+          const memberCount = wsMembersList.length;
+          const lastMs = wsLastActivity.get(ws.id) || (ws.updatedAt ? new Date(ws.updatedAt).getTime() : 0);
+          if (lastMs >= d7) activeWorkspaces7d++;
+          return {
+            id: ws.id,
+            name: ws.name,
+            slug: ws.slug,
+            ownerName: owner?.name || '',
+            ownerEmail: owner?.email || ws.ownerUserId,
+            memberCount,
+            members: wsMembersList,
+            taskCount: wsTaskCount.get(ws.id) || 0,
+            clickupCount: wsClickupCount.get(ws.id) || 0,
+            campaignCount: wsCampaignCount.get(ws.id) || 0,
+            docViews: wsDocViewCount.get(ws.id) || 0,
+            lastActiveAt: lastMs ? new Date(lastMs).toISOString() : null,
+            createdAt: ws.createdAt || null
+          };
+        });
+
+        const totalTasks = allProducts.length + allIssues.length + allProjects.length;
+        const totalMeetings = tarunCount + adminCount + studentMeetCount + amaCount + stakeholderMeetCount;
+
+        return res.status(200).json({
+          success: true,
+          summary: {
+            totalUsers: users.length,
+            newUsers7d,
+            newUsers30d,
+            totalWorkspaces: workspaces.length,
+            activeWorkspaces7d,
+            pendingInvites: pendingInvitesCount,
+            totalTasks,
+            totalMeetings,
+            totalClickupLinked,
+            totalCampaigns: allCampaigns.length,
+            totalPublicDocViews: allPublicViews.length
+          },
+          featureAdoption: [
+            { feature: 'Task & Milestone Tracking', workspacesUsing: Array.from(wsTaskCount.keys()).length, totalItems: totalTasks },
+            { feature: 'ClickUp 2-Way Sync', workspacesUsing: clickupActiveWs.size, totalItems: totalClickupLinked },
+            { feature: 'Campaign Builder', workspacesUsing: campaignActiveWs.size, totalItems: allCampaigns.length },
+            { feature: 'Repository Docs', workspacesUsing: repoActiveWs.size, totalItems: allRepoDocs.length },
+            { feature: 'Public Doc Sharing', workspacesUsing: Array.from(wsDocViewCount.keys()).length, totalItems: allPublicViews.length },
+            { feature: 'Feedback Forms', workspacesUsing: formsActiveWs.size, totalItems: allForms.length }
+          ],
+          weeklyGrowth,
+          users,
+          workspaces
+        });
+      }
+
+      if (action === 'platform-workspace-tabs') {
+        const authUser = await resolveAuthenticatedUser(req);
+        if (!authUser) return res.status(401).json({ success: false, error: 'Unauthorized' });
+        const defaultWs: any = await WorkspaceModel.findOne({ id: DEFAULT_WORKSPACE_ID }).lean();
+        const platformAdminEmail = String(process.env.PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase();
+        const userEmail = String(authUser.email || '').trim().toLowerCase();
+        const isPlatformOwner =
+          (platformAdminEmail && userEmail === platformAdminEmail) ||
+          (defaultWs && defaultWs.ownerUserId === authUser.id);
+        if (!isPlatformOwner) {
+          return res.status(403).json({ success: false, error: 'Restricted to platform owner.' });
+        }
+
+        const targetWsId = String(url.searchParams.get('wsId') || DEFAULT_WORKSPACE_ID).trim();
+        const targetWs: any = await WorkspaceModel.findOne({ id: targetWsId }).lean();
+        if (!targetWs) return res.status(404).json({ success: false, error: 'Workspace not found' });
+        const targetScope = (f: Record<string, any> = {}) => withWorkspaceFilter(f, targetWs.id);
+
+        const [
+          shSetting,
+          visitStats,
+          products,
+          plans,
+          projects,
+          issues,
+          challenges,
+          campaigns,
+          repoDocs,
+          tarunMeetings,
+          adminCalls,
+          studentMeetings,
+          amaSessions,
+          stakeholderMeetings,
+          contacts,
+          speakers,
+          deletedProductsCount
+        ] = await Promise.all([
+          GlobalSettingsModel.findOne(targetScope({ key: 'stakeholderTabs' })).lean(),
+          TabVisitStatModel.find({ workspaceId: targetWs.id }).lean(),
+          ProductItemModel.find(targetScope(NOT_DELETED_FILTER), 'id notes').lean(),
+          PlanItemModel.countDocuments(targetScope(NOT_DELETED_FILTER)),
+          StudentProjectModel.countDocuments(targetScope(NOT_DELETED_FILTER)),
+          DailyIssueModel.find(targetScope(NOT_DELETED_FILTER), 'id type').lean(),
+          ChallengeModel.countDocuments(targetScope(NOT_DELETED_FILTER)),
+          CampaignModel.countDocuments(targetScope({})),
+          RepoDocModel.countDocuments(targetScope({})),
+          TarunSirMeetingModel.countDocuments(targetScope(NOT_DELETED_FILTER)),
+          AdminCallModel.countDocuments(targetScope(NOT_DELETED_FILTER)),
+          StudentMeetingModel.countDocuments(targetScope(NOT_DELETED_FILTER)),
+          AMASessionModel.countDocuments(targetScope(NOT_DELETED_FILTER)),
+          StakeholderMeetingModel.find(targetScope(NOT_DELETED_FILTER), 'id tabId').lean(),
+          DirectoryContactModel.countDocuments(targetScope({})),
+          ConfigSpeakerModel.countDocuments(targetScope({})),
+          ProductItemModel.countDocuments(targetScope({ isDeleted: true }))
+        ]);
+
+        const { tabs: orderedStakeholderTabs } = getStakeholderTabsFromSettings(shSetting);
+        const requestedFeatureTypes = new Set(['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript']);
+        const reqFeaturesCount = (issues as any[]).filter(i => requestedFeatureTypes.has(i.type)).length;
+        const dailyNeedsCount = (issues as any[]).length - reqFeaturesCount;
+
+        const validProducts = (products as any[]).filter(p => !String(p.id || '').startsWith('prod-temp-'));
+        const tarunTasksCount = validProducts.filter(p => String(p.id || '').startsWith('prod-tarun-')).length;
+        const adminTasksCount = validProducts.filter(p => String(p.id || '').startsWith('prod-call-')).length;
+        const amaTasksCount = validProducts.filter(p => String(p.id || '').startsWith('prod-ama-')).length;
+
+        const visitMap = new Map<string, { visitCount: number; lastVisitedAt: string | null }>();
+        (visitStats as any[]).forEach(v => {
+          visitMap.set(v.tabId, {
+            visitCount: Number(v.visitCount || 0),
+            lastVisitedAt: v.lastVisitedAt ? new Date(v.lastVisitedAt).toISOString() : null
+          });
+        });
+
+        const buildRow = (id: string, label: string, group: string, taskCount: number | null) => {
+          const vs = visitMap.get(id);
+          return {
+            id,
+            label,
+            group,
+            taskCount,
+            visitCount: vs?.visitCount || 0,
+            lastVisitedAt: vs?.lastVisitedAt || null
+          };
+        };
+
+        const stakeholderRows = orderedStakeholderTabs.map((t: any) => {
+          if (t.id === 'tarun-meetings') return buildRow(t.id, t.label, 'Meetings & People', tarunMeetings + tarunTasksCount);
+          if (t.id === 'admin') return buildRow(t.id, t.label, 'Meetings & People', adminCalls + adminTasksCount);
+          if (t.id === 'meetings') return buildRow(t.id, t.label, 'Meetings & People', studentMeetings + amaSessions + amaTasksCount);
+          const customMtgCount = (stakeholderMeetings as any[]).filter(m => m.tabId === t.id).length;
+          const customTaskCount = validProducts.filter(p => String(p.id || '').startsWith('prod-sh-') && String(p.notes || '').includes(`Tab: ${t.id}`)).length;
+          return buildRow(t.id, t.label, 'Meetings & People', customMtgCount + customTaskCount);
+        });
+
+        const allTabRows = [
+          buildRow('dashboard', 'Dashboard', 'Overview & Planning', null),
+          buildRow('my-tasks', 'My Tasks', 'Overview & Planning', null),
+          buildRow('plan', 'Sprint Planning', 'Overview & Planning', null),
+          buildRow('calendar', 'Calendar View', 'Overview & Planning', null),
+          buildRow('analytics', 'Analytics', 'Overview & Planning', null),
+          buildRow('product-wise', 'Product Breakdown', 'Product & Intake', validProducts.length),
+          buildRow('feature-requests', 'Requested Features', 'Product & Intake', reqFeaturesCount),
+          buildRow('issues', 'Daily Needs', 'Product & Intake', dailyNeedsCount),
+          buildRow('challenges', 'Challenges Tracker', 'Product & Intake', challenges),
+          buildRow('campaigns', 'Campaign Builder', 'Product & Intake', campaigns),
+          buildRow('repository', 'Repository', 'Product & Intake', repoDocs),
+          ...stakeholderRows,
+          buildRow('projects', 'Student Projects', 'Meetings & People', projects),
+          buildRow('team', 'Team', 'Meetings & People', speakers),
+          buildRow('contacts', 'Contacts Directory', 'Meetings & People', contacts),
+          buildRow('deleted', 'Deleted', 'System Settings', deletedProductsCount),
+          buildRow('config', 'Configuration', 'System Settings', null)
+        ];
+
+        const mostVisitedTab = allTabRows.reduce((best: any, cur: any) => {
+          if (cur.visitCount <= 0) return best;
+          if (!best || cur.visitCount > best.visitCount) return cur;
+          return best;
+        }, null);
+
+        return res.status(200).json({
+          success: true,
+          workspace: { id: targetWs.id, name: targetWs.name },
+          mostVisitedTab,
+          tabs: allTabRows
+        });
+      }
+
+      // 1. Authentication & Workspace Membership Check
+      const userId = req.headers['x-user-id'];
+      let isAuthenticated = false;
+      const host = req.headers.host || '';
+      const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
+      const authHeader = String(req.headers.authorization || '');
+
+      if (authHeader.startsWith('Bearer ')) {
+        const { ctx } = await resolveWorkspaceContext(req, activeWorkspaceId);
+        if (ctx) isAuthenticated = true;
+      } else if (isLocalhost) {
+        isAuthenticated = true;
+      } else if (userId) {
+        const [speaker, member] = await Promise.all([
+          modelsMap['speakers'].findOne(wsScope({ id: userId })).lean(),
+          WorkspaceMemberModel.findOne({ workspaceId: activeWorkspaceId, userId }).lean()
+        ]);
+        if (speaker || member) {
+          isAuthenticated = true;
+        }
+      }
 
       if (action) {
         if (!isAuthenticated && action !== 'init' && !(isPublicCalendar && action === 'calendar-events') && action !== 'get-public-doc' && action !== 'unreleased-meeting-task-counts') {
@@ -335,14 +764,14 @@ export default async function handler(req: any, res: any) {
           // development when MongoDB is hosted in a remote region.
           await Promise.all(allowedKeys.map(async (key) => {
             if (key === 'speakers') {
-              const rawSpeakers = await modelsMap[key].find({}).lean();
+              const rawSpeakers = await modelsMap[key].find(wsScope({})).lean();
               results[key] = rawSpeakers.map((s: any) => {
                 const copy = { ...s };
                 delete copy.password;
                 return copy;
               });
             } else if (key === 'settings') {
-              const rawSettings = await modelsMap[key].find({}).lean();
+              const rawSettings = await modelsMap[key].find(wsScope({})).lean();
               results[key] = rawSettings.map((s: any) => {
                 if (s.key === 'clickupApiKey' || s.key === 'geminiApiKey') {
                   return { ...s, value: s.value ? '••••••••' : '' };
@@ -350,10 +779,11 @@ export default async function handler(req: any, res: any) {
                 return s;
               });
             } else if (key === 'stickyNotes') {
-              results[key] = await modelsMap[key].find({ userId: userId || '', completed: false }).lean();
-              results['stickyNotesCompletedCount'] = [{ count: await modelsMap[key].countDocuments({ userId: userId || '', completed: true }) }] as any;
+              results[key] = await modelsMap[key].find(wsScope({ userId: userId || '', completed: false })).lean();
+              results['stickyNotesCompletedCount'] = [{ count: await modelsMap[key].countDocuments(wsScope({ userId: userId || '', completed: true })) }] as any;
             } else {
-              const rawItems = await modelsMap[key].find(SOFT_DELETE_TYPES.has(key) ? NOT_DELETED_FILTER : {}).lean();
+              const baseFilter = SOFT_DELETE_TYPES.has(key) ? NOT_DELETED_FILTER : {};
+              const rawItems = await modelsMap[key].find(wsScope(baseFilter)).lean();
               if (key === 'products') {
                 results[key] = rawItems.map((item: any) => {
                   const hasLink = item.taskLink && item.taskLink.trim() !== '';
@@ -635,18 +1065,18 @@ export default async function handler(req: any, res: any) {
 
         if (action === 'deleted-items') {
           const [products, plans, projects, amaSessions, studentMeetings, adminCalls, tarunSirMeetings, stakeholderMeetings, contentItems, dailyIssues, challenges, stakeholderSetting] = await Promise.all([
-            ProductItemModel.find({ isDeleted: true }).lean(),
-            PlanItemModel.find({ isDeleted: true }).lean(),
-            StudentProjectModel.find({ isDeleted: true }).lean(),
-            AMASessionModel.find({ isDeleted: true }).lean(),
-            StudentMeetingModel.find({ isDeleted: true }).lean(),
-            AdminCallModel.find({ isDeleted: true }).lean(),
-            TarunSirMeetingModel.find({ isDeleted: true }).lean(),
-            StakeholderMeetingModel.find({ isDeleted: true }).lean(),
-            ContentItemModel.find({ isDeleted: true }).lean(),
-            DailyIssueModel.find({ isDeleted: true }).lean(),
-            ChallengeModel.find({ isDeleted: true }).lean(),
-            GlobalSettingsModel.findOne({ key: 'stakeholderTabs' }).lean()
+            ProductItemModel.find(wsScope({ isDeleted: true })).lean(),
+            PlanItemModel.find(wsScope({ isDeleted: true })).lean(),
+            StudentProjectModel.find(wsScope({ isDeleted: true })).lean(),
+            AMASessionModel.find(wsScope({ isDeleted: true })).lean(),
+            StudentMeetingModel.find(wsScope({ isDeleted: true })).lean(),
+            AdminCallModel.find(wsScope({ isDeleted: true })).lean(),
+            TarunSirMeetingModel.find(wsScope({ isDeleted: true })).lean(),
+            StakeholderMeetingModel.find(wsScope({ isDeleted: true })).lean(),
+            ContentItemModel.find(wsScope({ isDeleted: true })).lean(),
+            DailyIssueModel.find(wsScope({ isDeleted: true })).lean(),
+            ChallengeModel.find(wsScope({ isDeleted: true })).lean(),
+            GlobalSettingsModel.findOne(wsScope({ key: 'stakeholderTabs' })).lean()
           ]);
           const { labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(stakeholderSetting);
 
@@ -689,19 +1119,19 @@ export default async function handler(req: any, res: any) {
 
         if (action === 'analytics-data' || action === 'analytics-list') {
           const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw, rawSettings, campaignsRaw, cuStatusHistoryRaw] = await Promise.all([
-            ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc notes').lean(),
-            StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
+            ProductItemModel.find(wsScope(NOT_DELETED_FILTER), 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc notes').lean(),
+            StudentProjectModel.find(wsScope(NOT_DELETED_FILTER), 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
             Promise.resolve([]),
-            DailyIssueModel.find(NOT_DELETED_FILTER, 'id module issues product poc clickupAssignee status clickupStatus coachlmsStatus priority raisedByTarunSir blocker blockers type createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
-            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id summary cohort product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
-            AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            StakeholderMeetingModel.find(NOT_DELETED_FILTER, 'id tabId').lean(),
-            GlobalSettingsModel.find({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay', 'stakeholderTabs'] } }).lean(),
-            CampaignModel.find({}, 'id name channel ownerName sentTo recipientProgress sentDate trackingDays viewsCount viewsUpdatedAt').lean(),
+            DailyIssueModel.find(wsScope(NOT_DELETED_FILTER), 'id module issues product poc clickupAssignee status clickupStatus coachlmsStatus priority raisedByTarunSir blocker blockers type createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
+            StudentMeetingModel.find(wsScope(NOT_DELETED_FILTER), 'id summary cohort product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
+            AMASessionModel.find(wsScope(NOT_DELETED_FILTER), 'id').lean(),
+            AdminCallModel.find(wsScope(NOT_DELETED_FILTER), 'id').lean(),
+            TarunSirMeetingModel.find(wsScope(NOT_DELETED_FILTER), 'id').lean(),
+            StakeholderMeetingModel.find(wsScope(NOT_DELETED_FILTER), 'id tabId').lean(),
+            GlobalSettingsModel.find(wsScope({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay', 'stakeholderTabs'] } })).lean(),
+            CampaignModel.find(wsScope({}), 'id name channel ownerName sentTo recipientProgress sentDate trackingDays viewsCount viewsUpdatedAt').lean(),
             ChangeHistoryModel.aggregate([
-              { $match: { fieldName: 'clickupStatus' } },
+              { $match: wsScope({ fieldName: 'clickupStatus' }) },
               { $sort: { createdAt: -1 } },
               { $group: { _id: '$itemId', statusChangedAt: { $first: '$createdAt' } } }
             ])
@@ -1854,9 +2284,9 @@ export default async function handler(req: any, res: any) {
           const pageSize = Math.min(100, Math.max(1, parseInt(url.searchParams.get('pageSize') || '20', 10) || 20));
 
           const [speakerDoc, orderSetting, stakeholderSetting]: [any, any, any] = await Promise.all([
-            userId ? ConfigSpeakerModel.findOne({ id: userId }).lean() : Promise.resolve(null),
-            GlobalSettingsModel.findOne({ key: 'clickupStatusOrder' }).lean(),
-            GlobalSettingsModel.findOne({ key: 'stakeholderTabs' }).lean()
+            userId ? ConfigSpeakerModel.findOne(wsScope({ id: userId })).lean() : Promise.resolve(null),
+            GlobalSettingsModel.findOne(wsScope({ key: 'clickupStatusOrder' })).lean(),
+            GlobalSettingsModel.findOne(wsScope({ key: 'stakeholderTabs' })).lean()
           ]);
           const { labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(stakeholderSetting);
 
@@ -1877,10 +2307,10 @@ export default async function handler(req: any, res: any) {
           const clickupLabelStatuses = allowedStatuses.filter(s => s.toLowerCase() !== 'no clickup status');
 
           const [amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw] = await Promise.all([
-            AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            StakeholderMeetingModel.find(NOT_DELETED_FILTER, 'id').lean()
+            AMASessionModel.find(wsScope(NOT_DELETED_FILTER), 'id').lean(),
+            AdminCallModel.find(wsScope(NOT_DELETED_FILTER), 'id').lean(),
+            TarunSirMeetingModel.find(wsScope(NOT_DELETED_FILTER), 'id').lean(),
+            StakeholderMeetingModel.find(wsScope(NOT_DELETED_FILTER), 'id').lean()
           ]);
           const amaIdSet = new Set((amaSessionsRaw as any[]).map(a => a.id || String(a._id)));
           const callIdSet = new Set((adminCallsRaw as any[]).map(c => c.id || String(c._id)));
@@ -1933,15 +2363,15 @@ export default async function handler(req: any, res: any) {
             noMeetingsRaw,
             noContentRaw
           ] = await Promise.all([
-            statusFilter ? ProductItemModel.find(statusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean() : Promise.resolve([]),
-            statusFilter ? DailyIssueModel.find(statusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
-            statusFilter ? StudentProjectModel.find(statusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
-            statusFilter ? StudentMeetingModel.find(statusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? ProductItemModel.find(wsScope(statusFilter), 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean() : Promise.resolve([]),
+            statusFilter ? DailyIssueModel.find(wsScope(statusFilter), 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? StudentProjectModel.find(wsScope(statusFilter), 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
+            statusFilter ? StudentMeetingModel.find(wsScope(statusFilter), 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
             Promise.resolve([]),
-            ProductItemModel.find(noStatusFilter, 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean(),
-            DailyIssueModel.find(noStatusFilter, 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
-            StudentProjectModel.find(noStatusFilter, 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
-            StudentMeetingModel.find(noStatusFilter, 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
+            ProductItemModel.find(wsScope(noStatusFilter), 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean(),
+            DailyIssueModel.find(wsScope(noStatusFilter), 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
+            StudentProjectModel.find(wsScope(noStatusFilter), 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
+            StudentMeetingModel.find(wsScope(noStatusFilter), 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
             Promise.resolve([])
           ]);
 
@@ -2160,21 +2590,21 @@ export default async function handler(req: any, res: any) {
           const statusType = url.searchParams.get('statusType') || 'my';
 
           const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, speakers, productGroups, configStatuses, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw, formConfigs, feedbackSubmissions, stakeholderSetting] = await Promise.all([
-            ProductItemModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline finalRelease notes finalReleaseCompleted createdAt updatedAt').lean(),
-            StudentProjectModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline completeInfoDate title thingsWeBuild finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+            ProductItemModel.find(wsScope(NOT_DELETED_FILTER), 'id poc product status clickupStatus taskLink deadline productDeadline finalRelease notes finalReleaseCompleted createdAt updatedAt').lean(),
+            StudentProjectModel.find(wsScope(NOT_DELETED_FILTER), 'id poc product status clickupStatus taskLink deadline productDeadline completeInfoDate title thingsWeBuild finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
             Promise.resolve([]),
-            DailyIssueModel.find(NOT_DELETED_FILTER, 'id poc contact product status clickupStatus taskLink deadline module issues notes type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
-            StudentMeetingModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline date cohort summary notes finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
-            ConfigSpeakerModel.find({}, 'name').lean(),
-            ConfigProductGroupModel.find({}).lean(),
-            ConfigStatusModel.find({}).lean(),
-            AMASessionModel.find(NOT_DELETED_FILTER, 'id date cohort topic speaker link status pinned discussion').lean(),
-            AdminCallModel.find(NOT_DELETED_FILTER, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
-            TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
-            StakeholderMeetingModel.find(NOT_DELETED_FILTER, 'id tabId date cohortTopic adminPoc status discussion actions').lean(),
-            FeedbackFormConfigModel.find({}).lean(),
-            FeedbackSubmissionModel.find({}).lean(),
-            GlobalSettingsModel.findOne({ key: 'stakeholderTabs' }).lean()
+            DailyIssueModel.find(wsScope(NOT_DELETED_FILTER), 'id poc contact product status clickupStatus taskLink deadline module issues notes type finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+            StudentMeetingModel.find(wsScope(NOT_DELETED_FILTER), 'id poc product status clickupStatus taskLink deadline productDeadline date cohort summary notes finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
+            ConfigSpeakerModel.find(wsScope({}), 'name').lean(),
+            ConfigProductGroupModel.find(wsScope({})).lean(),
+            ConfigStatusModel.find(wsScope({})).lean(),
+            AMASessionModel.find(wsScope(NOT_DELETED_FILTER), 'id date cohort topic speaker link status pinned discussion').lean(),
+            AdminCallModel.find(wsScope(NOT_DELETED_FILTER), 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
+            TarunSirMeetingModel.find(wsScope(NOT_DELETED_FILTER), 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
+            StakeholderMeetingModel.find(wsScope(NOT_DELETED_FILTER), 'id tabId date cohortTopic adminPoc status discussion actions').lean(),
+            FeedbackFormConfigModel.find(wsScope({})).lean(),
+            FeedbackSubmissionModel.find(wsScope({})).lean(),
+            GlobalSettingsModel.findOne(wsScope({ key: 'stakeholderTabs' })).lean()
           ]);
           const { tabs: orderedStakeholderTabs, labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(stakeholderSetting);
 
@@ -3469,7 +3899,7 @@ export default async function handler(req: any, res: any) {
           const isPublic = url.searchParams.get('public-calendar') === 'true';
 
           // Load settings
-          const rawSettings = await modelsMap['settings'].find({}).lean();
+          const rawSettings = await modelsMap['settings'].find(wsScope({})).lean();
           const { labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(rawSettings);
           const calSourcesSetting = rawSettings.find((s: any) => s.key === 'sharableCalendarSources');
           const allowedSources = calSourcesSetting ? calSourcesSetting.value.split(',') : [
@@ -3482,16 +3912,16 @@ export default async function handler(req: any, res: any) {
            ];
 
           const [productsRaw, projectsRaw, amaSessionsRaw, meetingsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw, contentRaw, issuesRaw, campaignsRaw] = await Promise.all([
-            ProductItemModel.find(NOT_DELETED_FILTER).lean(),
-            StudentProjectModel.find(NOT_DELETED_FILTER).lean(),
-            AMASessionModel.find(NOT_DELETED_FILTER).lean(),
-            StudentMeetingModel.find(NOT_DELETED_FILTER).lean(),
-            AdminCallModel.find(NOT_DELETED_FILTER).lean(),
-            TarunSirMeetingModel.find(NOT_DELETED_FILTER).lean(),
-            StakeholderMeetingModel.find(NOT_DELETED_FILTER).lean(),
-            ContentItemModel.find(NOT_DELETED_FILTER).lean(),
-            DailyIssueModel.find(NOT_DELETED_FILTER).lean(),
-            isPublic ? Promise.resolve([]) : CampaignModel.find({}).lean()
+            ProductItemModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            StudentProjectModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            AMASessionModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            StudentMeetingModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            AdminCallModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            TarunSirMeetingModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            StakeholderMeetingModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            ContentItemModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            DailyIssueModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
+            isPublic ? Promise.resolve([]) : CampaignModel.find(wsScope({})).lean()
           ]);
 
           const products = productsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
@@ -6596,14 +7026,14 @@ export default async function handler(req: any, res: any) {
         // Return everything for authenticated users, but strip passwords and mask ClickUp keys
         for (const key of keys) {
           if (key === 'speakers') {
-            const rawSpeakers = await modelsMap[key].find({}).lean();
+            const rawSpeakers = await modelsMap[key].find(wsScope({})).lean();
             results[key] = rawSpeakers.map((s: any) => {
               const copy = { ...s };
               delete copy.password;
               return copy;
             });
           } else if (key === 'settings') {
-            const rawSettings = await modelsMap[key].find({}).lean();
+            const rawSettings = await modelsMap[key].find(wsScope({})).lean();
             results[key] = rawSettings.map((s: any) => {
               if (s.key === 'clickupApiKey') {
                 return { ...s, value: s.value ? '••••••••' : '' }; // Mask ClickUp API key
@@ -6611,16 +7041,16 @@ export default async function handler(req: any, res: any) {
               return s;
             });
           } else {
-            results[key] = await modelsMap[key].find({}).lean();
+            results[key] = await modelsMap[key].find(wsScope({})).lean();
           }
         }
       } else if (isFeedback) {
         // Return only what is needed for public feedback form
         for (const key of keys) {
           if (key === 'formConfigs' || key === 'feedbackSubmissions') {
-            results[key] = await modelsMap[key].find({}).lean();
+            results[key] = await modelsMap[key].find(wsScope({})).lean();
           } else if (key === 'settings') {
-            const rawSettings = await modelsMap[key].find({}).lean();
+            const rawSettings = await modelsMap[key].find(wsScope({})).lean();
             results[key] = rawSettings.map((s: any) => {
               if (s.key === 'clickupApiKey') {
                 return { ...s, value: '' }; // Redact ClickUp API key
@@ -6629,7 +7059,7 @@ export default async function handler(req: any, res: any) {
             });
           } else if (feedbackId && ['adminCalls', 'studentMeetings', 'amaSessions', 'projects'].includes(key)) {
             // Find only the specific item being reviewed
-            results[key] = await modelsMap[key].find({ id: feedbackId }).lean();
+            results[key] = await modelsMap[key].find(wsScope({ id: feedbackId })).lean();
           } else {
             results[key] = [];
           }
@@ -6638,7 +7068,7 @@ export default async function handler(req: any, res: any) {
         // Unauthenticated login page request: only return settings (redacted)
         for (const key of keys) {
           if (key === 'settings') {
-            const rawSettings = await modelsMap[key].find({}).lean();
+            const rawSettings = await modelsMap[key].find(wsScope({})).lean();
             results[key] = rawSettings.map((s: any) => {
               if (s.key === 'clickupApiKey') {
                 return { ...s, value: '' }; // Redact ClickUp API key
@@ -6716,77 +7146,347 @@ export default async function handler(req: any, res: any) {
       try {
         const { credential } = data || {};
         if (!credential) {
-          return res.status(400).json({ success: false, error: 'Credential token is required for authentication.' });
+          return res.status(400).json({ success: false, error: 'Google credential token is required.' });
         }
 
-        // Verify token with Google Auth API
-        const tokeninfoResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${credential}`);
+        const tokeninfoResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
         if (!tokeninfoResponse.ok) {
           return res.status(401).json({ success: false, error: 'Invalid Google identity token.' });
         }
 
-        const payload = await tokeninfoResponse.json();
+        const payload: any = await tokeninfoResponse.json();
         const email = payload.email;
-
         if (!email) {
           return res.status(400).json({ success: false, error: 'Google account email not found in token payload.' });
         }
 
-        const ConfigSpeaker = modelsMap['speakers'];
-        const targetEmail = email.toLowerCase().trim();
-        
-        // Find speakers
-        const speakers = await ConfigSpeaker.find({}).lean();
-        const speaker = speakers.find((s: any) => {
-          if (!s.email) return false;
-          const emails = s.email.split(',').map((e: any) => e.trim().toLowerCase());
-          return emails.includes(targetEmail);
-        });
+        const targetEmail = String(email).toLowerCase().trim();
+        const displayName = String(payload.name || targetEmail.split('@')[0]);
+        const avatarUrl = String(payload.picture || '');
 
-        if (!speaker) {
-          // Check if this is a valid domain login from the allowed domains settings
-          const GlobalSettings = modelsMap['settings'];
-          const allowedDomainsSetting = await GlobalSettings.findOne({ key: 'googleAllowedDomains' }).lean() as any;
-          const allowedDomains = allowedDomainsSetting?.value
-            ? allowedDomainsSetting.value.split(',').map((d: any) => d.trim().toLowerCase()).filter(Boolean)
-            : [];
-          
-          const emailDomain = targetEmail.split('@')[1];
-          const isDomainAllowed = allowedDomains.length === 0 || allowedDomains.includes(emailDomain);
-          
-          if (isDomainAllowed) {
-            // Return a virtual guest speaker object
-            const guestUser = {
-              id: `guest-${targetEmail}`,
-              name: payload.name || targetEmail.split('@')[0],
-              email: targetEmail,
-              role: 'Guest',
-              isGuest: true
-            };
-            return res.status(200).json({
-              success: true,
-              user: guestUser
-            });
-          }
-
-          return res.status(401).json({ 
-            success: false, 
-            error: `Access Denied: Your Google email (${email}) is not authorized.` 
-          });
+        let userDoc: any = await UserModel.findOne({ email: targetEmail }).lean();
+        if (!userDoc) {
+          userDoc = (await UserModel.create({
+            id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            email: targetEmail,
+            name: displayName,
+            avatarUrl,
+            lastActiveWorkspaceId: ''
+          })).toObject();
+        } else if ((avatarUrl && !userDoc.avatarUrl) || (displayName && !userDoc.name)) {
+          await UserModel.updateOne(
+            { id: userDoc.id },
+            { $set: { avatarUrl: avatarUrl || userDoc.avatarUrl, name: displayName || userDoc.name } }
+          );
         }
 
-        // Return user without password
-        const safeUser = { ...speaker };
-        delete safeUser.password;
+        const memberships: any[] = await WorkspaceMemberModel.find({
+          $or: [{ userId: userDoc.id }, { email: targetEmail }]
+        }).lean();
+
+        const wsIds = Array.from(new Set(memberships.map(m => m.workspaceId)));
+        const workspacesRaw: any[] = wsIds.length > 0 ? await WorkspaceModel.find({ id: { $in: wsIds } }).lean() : [];
+        const workspaces = workspacesRaw.map(ws => {
+          const mem = memberships.find(m => m.workspaceId === ws.id);
+          return {
+            id: ws.id,
+            name: ws.name,
+            slug: ws.slug,
+            logoUrl: ws.logoUrl || '',
+            ownerUserId: ws.ownerUserId,
+            role: mem?.role || 'member',
+            isAdmin: Boolean(mem?.isAdmin || mem?.role === 'owner' || mem?.role === 'admin'),
+            allowedTabs: Array.isArray(mem?.allowedTabs) ? mem.allowedTabs : null,
+            allowedClickupStatuses: Array.isArray(mem?.allowedClickupStatuses) ? mem.allowedClickupStatuses : []
+          };
+        });
+
+        const pendingInvites: any[] = await WorkspaceInviteModel.find({
+          email: targetEmail,
+          status: 'pending'
+        }).lean();
+
+        const token = signSessionToken({ userId: userDoc.id, email: targetEmail });
+        const ownedCount = await WorkspaceModel.countDocuments({ ownerUserId: userDoc.id });
+
+        const preferredWs = workspaces.find(w => w.id === activeWorkspaceId)
+          || workspaces.find(w => w.id === userDoc.lastActiveWorkspaceId)
+          || workspaces[0]
+          || null;
+
+        const speakerInPreferred: any = preferredWs
+          ? await modelsMap['speakers'].findOne({ workspaceId: preferredWs.id, email: { $regex: `^${targetEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }).lean()
+          : null;
 
         return res.status(200).json({
           success: true,
-          user: safeUser
+          token,
+          user: {
+            id: speakerInPreferred?.id || userDoc.id,
+            globalUserId: userDoc.id,
+            name: speakerInPreferred?.name || userDoc.name,
+            email: targetEmail,
+            avatarUrl: userDoc.avatarUrl || avatarUrl,
+            role: preferredWs?.role || 'member',
+            isAdmin: preferredWs ? preferredWs.isAdmin : false,
+            allowedTabs: preferredWs ? preferredWs.allowedTabs : null,
+            allowedClickupStatuses: preferredWs ? preferredWs.allowedClickupStatuses : []
+          },
+          workspaces,
+          activeWorkspace: preferredWs,
+          pendingInvites,
+          ownedCount,
+          maxOwnedWorkspaces: MAX_OWNED_WORKSPACES_PER_USER
         });
       } catch (err: any) {
         console.error('Login action error:', err);
         return res.status(500).json({ success: false, error: err.message });
       }
+    }
+
+    if (action === 'create-workspace') {
+      try {
+        const authUser = await resolveAuthenticatedUser(req);
+        if (!authUser) {
+          return res.status(401).json({ success: false, error: 'Please sign in with Google first.' });
+        }
+        const name = String(data?.name || '').trim();
+        const logoUrl = String(data?.logoUrl || '').trim();
+        if (!name || name.length < 2) {
+          return res.status(400).json({ success: false, error: 'Workspace name must be at least 2 characters.' });
+        }
+
+        const ownedCount = await WorkspaceModel.countDocuments({ ownerUserId: authUser.id });
+        if (ownedCount >= MAX_OWNED_WORKSPACES_PER_USER) {
+          return res.status(403).json({
+            success: false,
+            error: `Workspace limit reached: each account can create up to ${MAX_OWNED_WORKSPACES_PER_USER} workspaces.`
+          });
+        }
+
+        let slug = toWorkspaceSlug(name);
+        const existingSlug = await WorkspaceModel.findOne({ slug }).lean();
+        if (existingSlug) {
+          slug = `${slug}-${Date.now().toString().slice(-4)}`;
+        }
+        const wsId = `ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const wsDoc = await WorkspaceModel.create({
+          id: wsId,
+          name,
+          slug,
+          logoUrl,
+          ownerUserId: authUser.id
+        });
+        await WorkspaceMemberModel.create({
+          id: `mem-${wsId}-${authUser.id}`,
+          workspaceId: wsId,
+          userId: authUser.id,
+          email: authUser.email,
+          name: authUser.name,
+          role: 'owner',
+          isAdmin: true,
+          allowedTabs: null,
+          allowedClickupStatuses: []
+        });
+        await seedNewWorkspaceDefaults(wsId, name, {
+          id: authUser.id,
+          name: authUser.name,
+          email: authUser.email
+        });
+        await UserModel.updateOne({ id: authUser.id }, { $set: { lastActiveWorkspaceId: wsId } });
+
+        return res.status(201).json({
+          success: true,
+          workspace: {
+            id: wsDoc.id,
+            name: wsDoc.name,
+            slug: wsDoc.slug,
+            logoUrl: wsDoc.logoUrl || '',
+            ownerUserId: wsDoc.ownerUserId,
+            role: 'owner',
+            isAdmin: true,
+            allowedTabs: null
+          }
+        });
+      } catch (err: any) {
+        console.error('Create workspace error:', err);
+        return res.status(500).json({ success: false, error: err.message || 'Failed to create workspace.' });
+      }
+    }
+
+    if (action === 'switch-workspace') {
+      const authUser = await resolveAuthenticatedUser(req);
+      if (!authUser) return res.status(401).json({ success: false, error: 'Unauthorized' });
+      const targetWsId = String(data?.workspaceId || '').trim();
+      const mem = await WorkspaceMemberModel.findOne({ workspaceId: targetWsId, userId: authUser.id }).lean();
+      if (!mem) return res.status(403).json({ success: false, error: 'Not a member of this workspace.' });
+      await UserModel.updateOne({ id: authUser.id }, { $set: { lastActiveWorkspaceId: targetWsId } });
+      return res.status(200).json({ success: true });
+    }
+
+    if (action === 'track-tab-visit') {
+      const tabId = String(data?.tabId || '').trim();
+      if (!tabId) return res.status(400).json({ success: false, error: 'tabId is required' });
+      await TabVisitStatModel.updateOne(
+        { workspaceId: activeWorkspaceId, tabId },
+        {
+          $inc: { visitCount: 1 },
+          $set: { lastVisitedAt: new Date() }
+        },
+        { upsert: true }
+      );
+      return res.status(200).json({ success: true });
+    }
+
+    if (action === 'invite-member') {
+      const { ctx, errorStatus, errorMessage } = await resolveWorkspaceContext(req, activeWorkspaceId);
+      if (!ctx) return res.status(errorStatus || 401).json({ success: false, error: errorMessage });
+      if (!ctx.isAdmin) return res.status(403).json({ success: false, error: 'Only workspace admins can invite members.' });
+
+      const email = String(data?.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        return res.status(400).json({ success: false, error: 'A valid email address is required.' });
+      }
+      const role = ['admin', 'member', 'viewer'].includes(data?.role) ? data.role : 'member';
+      const isAdmin = role === 'admin';
+      const allowedTabs = Array.isArray(data?.allowedTabs) ? data.allowedTabs : null;
+
+      const existingMember = await WorkspaceMemberModel.findOne({ workspaceId: ctx.workspaceId, email }).lean();
+      if (existingMember) {
+        return res.status(409).json({ success: false, error: `${email} is already a member of this workspace.` });
+      }
+
+      const token = `inv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const invite = await WorkspaceInviteModel.findOneAndUpdate(
+        { workspaceId: ctx.workspaceId, email, status: 'pending' },
+        {
+          $set: {
+            workspaceName: ctx.workspaceName,
+            role,
+            isAdmin,
+            allowedTabs,
+            invitedByUserId: ctx.userId,
+            invitedByName: ctx.name,
+            token,
+            expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
+          },
+          $setOnInsert: {
+            id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            workspaceId: ctx.workspaceId,
+            email,
+            status: 'pending'
+          }
+        },
+        { upsert: true, new: true }
+      ).lean();
+
+      return res.status(200).json({ success: true, invite });
+    }
+
+    if (action === 'accept-invite') {
+      const authUser = await resolveAuthenticatedUser(req);
+      if (!authUser) return res.status(401).json({ success: false, error: 'Please sign in with Google first.' });
+
+      const inviteToken = String(data?.token || '').trim();
+      const inviteId = String(data?.inviteId || '').trim();
+      const invite: any = await WorkspaceInviteModel.findOne({
+        ...(inviteToken ? { token: inviteToken } : { id: inviteId }),
+        status: 'pending'
+      }).lean();
+
+      if (!invite) {
+        return res.status(404).json({ success: false, error: 'Invite not found or already used.' });
+      }
+      if (String(invite.email).toLowerCase() !== String(authUser.email).toLowerCase()) {
+        return res.status(403).json({ success: false, error: `This invite was sent to ${invite.email}.` });
+      }
+
+      await WorkspaceMemberModel.updateOne(
+        { workspaceId: invite.workspaceId, userId: authUser.id },
+        {
+          $setOnInsert: {
+            id: `mem-${invite.workspaceId}-${authUser.id}`,
+            workspaceId: invite.workspaceId,
+            userId: authUser.id,
+            email: authUser.email,
+            name: authUser.name,
+            role: invite.role || 'member',
+            isAdmin: Boolean(invite.isAdmin || invite.role === 'admin'),
+            allowedTabs: Array.isArray(invite.allowedTabs) ? invite.allowedTabs : null,
+            allowedClickupStatuses: Array.isArray(invite.allowedClickupStatuses) ? invite.allowedClickupStatuses : [],
+            joinedAt: new Date()
+          }
+        },
+        { upsert: true }
+      );
+      await modelsMap['speakers'].updateOne(
+        { workspaceId: invite.workspaceId, email: authUser.email },
+        {
+          $setOnInsert: {
+            id: `sp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            workspaceId: invite.workspaceId,
+            name: authUser.name,
+            email: authUser.email,
+            role: invite.role === 'admin' ? 'Admin' : 'Member',
+            isAdmin: Boolean(invite.isAdmin || invite.role === 'admin'),
+            allowedTabs: Array.isArray(invite.allowedTabs) ? invite.allowedTabs : null
+          }
+        },
+        { upsert: true }
+      );
+      await WorkspaceInviteModel.updateOne({ id: invite.id }, { $set: { status: 'accepted' } });
+      await UserModel.updateOne({ id: authUser.id }, { $set: { lastActiveWorkspaceId: invite.workspaceId } });
+
+      const ws: any = await WorkspaceModel.findOne({ id: invite.workspaceId }).lean();
+      return res.status(200).json({
+        success: true,
+        workspace: ws ? {
+          id: ws.id,
+          name: ws.name,
+          slug: ws.slug,
+          logoUrl: ws.logoUrl || '',
+          ownerUserId: ws.ownerUserId,
+          role: invite.role || 'member',
+          isAdmin: Boolean(invite.isAdmin || invite.role === 'admin'),
+          allowedTabs: Array.isArray(invite.allowedTabs) ? invite.allowedTabs : null
+        } : null
+      });
+    }
+
+    if (action === 'decline-invite' || action === 'revoke-invite') {
+      const authUser = await resolveAuthenticatedUser(req);
+      if (!authUser) return res.status(401).json({ success: false, error: 'Unauthorized' });
+      const inviteId = String(data?.inviteId || id || '').trim();
+      await WorkspaceInviteModel.updateOne({ id: inviteId }, { $set: { status: 'revoked' } });
+      return res.status(200).json({ success: true });
+    }
+
+    if (action === 'update-member' || action === 'remove-member') {
+      const { ctx, errorStatus, errorMessage } = await resolveWorkspaceContext(req, activeWorkspaceId);
+      if (!ctx) return res.status(errorStatus || 401).json({ success: false, error: errorMessage });
+      if (!ctx.isAdmin) return res.status(403).json({ success: false, error: 'Only workspace admins can manage members.' });
+
+      const memberId = String(data?.memberId || id || '').trim();
+      const target: any = await WorkspaceMemberModel.findOne({ id: memberId, workspaceId: ctx.workspaceId }).lean();
+      if (!target) return res.status(404).json({ success: false, error: 'Member not found.' });
+      if (target.role === 'owner') return res.status(403).json({ success: false, error: 'Cannot modify or remove the workspace owner.' });
+
+      if (action === 'remove-member') {
+        await WorkspaceMemberModel.deleteOne({ id: memberId, workspaceId: ctx.workspaceId });
+        return res.status(200).json({ success: true });
+      }
+      const nextRole = ['admin', 'member', 'viewer'].includes(data?.role) ? data.role : target.role;
+      await WorkspaceMemberModel.updateOne(
+        { id: memberId, workspaceId: ctx.workspaceId },
+        {
+          $set: {
+            role: nextRole,
+            isAdmin: nextRole === 'admin',
+            ...(data?.allowedTabs !== undefined ? { allowedTabs: data.allowedTabs } : {})
+          }
+        }
+      );
+      return res.status(200).json({ success: true });
     }
 
     if (action === 'ai-meeting-assist') {
@@ -8810,38 +9510,24 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
     const isPublicFeedbackSubmit = action === 'create' && type === 'feedbackSubmissions';
     if (!isPublicFeedbackSubmit) {
       const userId = req.headers['x-user-id'];
-      console.log(`[AUTH DEBUG] Action: ${action}, Type: ${type}, userId header: ${userId}`);
+      const authHeader = String(req.headers.authorization || '');
       let isAuthenticated = false;
       const host = req.headers.host || '';
-      const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000');
-      
-      if (isLocalhost) {
+      const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
+
+      if (authHeader.startsWith('Bearer ')) {
+        const { ctx } = await resolveWorkspaceContext(req, activeWorkspaceId);
+        if (ctx) isAuthenticated = true;
+      } else if (isLocalhost) {
         isAuthenticated = true;
-        console.log(`[AUTH DEBUG] Authenticated via localhost bypass.`);
       } else if (userId) {
-        if (String(userId).startsWith('guest-')) {
-          const targetEmail = String(userId).replace('guest-', '');
-          const GlobalSettings = modelsMap['settings'];
-          const allowedDomainsSetting = await GlobalSettings.findOne({ key: 'googleAllowedDomains' }).lean() as any;
-          const allowedDomains = allowedDomainsSetting?.value
-            ? allowedDomainsSetting.value.split(',').map((d: any) => d.trim().toLowerCase()).filter(Boolean)
-            : [];
-          
-          const emailDomain = targetEmail.split('@')[1];
-          const isDomainAllowed = allowedDomains.length === 0 || allowedDomains.includes(emailDomain);
-          if (isDomainAllowed) {
-            isAuthenticated = true;
-          }
-        } else {
-          const ConfigSpeaker = modelsMap['speakers'];
-          const speaker = await ConfigSpeaker.findOne({ id: userId }).lean();
-          console.log(`[AUTH DEBUG] Found speaker for id ${userId}: ${speaker ? JSON.stringify(speaker) : 'null'}`);
-          if (speaker) {
-            isAuthenticated = true;
-          }
+        const [speaker, member] = await Promise.all([
+          modelsMap['speakers'].findOne(wsScope({ id: userId })).lean(),
+          WorkspaceMemberModel.findOne({ workspaceId: activeWorkspaceId, userId }).lean()
+        ]);
+        if (speaker || member) {
+          isAuthenticated = true;
         }
-      } else {
-        console.log(`[AUTH DEBUG] No userId header present in request headers: ${JSON.stringify(req.headers)}`);
       }
       if (!isAuthenticated) {
         return res.status(401).json({ success: false, error: 'Unauthorized write operation.' });
@@ -9003,6 +9689,9 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           }
           data.name = categoryName;
         }
+        if (data && typeof data === 'object') {
+          data.workspaceId = activeWorkspaceId;
+        }
         const newItem = new Model(data);
         await newItem.save();
         if (type === 'comments') {
@@ -9029,8 +9718,8 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
       if (action === 'update') {
         if (!id) return res.status(400).json({ success: false, error: 'ID is required for update' });
         
-        // Use key for settings, and id for all other tables
-        const query = type === 'settings' ? { key: id } : { id };
+        // Use key for settings, and id for all other tables (scoped to activeWorkspaceId)
+        const query = wsScope(type === 'settings' ? { key: id } : { id });
         const syncBefore: any = type === 'dailyIssues' ? await Model.findOne(query).lean() : null;
         if (syncBefore?.externalSource === 'coachlms') {
           if (data.taskLink !== undefined && String(data.taskLink || '').trim() && !extractClickupTaskId(data.taskLink)) {
@@ -9380,8 +10069,8 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           }
         }
         
-        // Use key for settings, and id for all other tables
-        const query = type === 'settings' ? { key: id } : { id };
+        // Use key for settings, and id for all other tables (scoped to activeWorkspaceId)
+        const query = wsScope(type === 'settings' ? { key: id } : { id });
         if (type === 'organizations') {
           await modelsMap['categories'].updateMany({ organizationId: id }, { $set: { organizationId: '' } });
         }

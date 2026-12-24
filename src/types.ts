@@ -133,6 +133,41 @@ export interface StakeholderTabConfig {
   order: number;
 }
 
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl?: string;
+  ownerUserId: string;
+  role: 'owner' | 'admin' | 'member' | 'viewer';
+  isAdmin: boolean;
+  allowedTabs?: string[] | null;
+  allowedClickupStatuses?: string[];
+}
+
+export interface WorkspaceMember {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  email: string;
+  name: string;
+  role: 'owner' | 'admin' | 'member' | 'viewer';
+  isAdmin: boolean;
+  allowedTabs?: string[] | null;
+  joinedAt?: string;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  workspaceId: string;
+  workspaceName?: string;
+  email: string;
+  role: 'admin' | 'member' | 'viewer';
+  token: string;
+  status: 'pending' | 'accepted' | 'revoked' | 'expired';
+  invitedByName?: string;
+}
+
 export interface StakeholderMeeting {
   id: string;
   tabId: string;

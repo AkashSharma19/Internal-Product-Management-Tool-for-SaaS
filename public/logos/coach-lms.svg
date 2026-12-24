@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 40" fill="none">
+  <rect x="2" y="5" width="30" height="30" rx="8" fill="#4F46E5" />
+  <path d="M17 11L26 15.5L17 20L8 15.5L17 11Z" fill="#FFFFFF" />
+  <path d="M11.5 18.2V23.2C11.5 24.8 14 26.5 17 26.5C20 26.5 22.5 24.8 22.5 23.2V18.2L17 21L11.5 18.2Z" fill="#C7D2FE" />
+  <text x="41" y="25.5" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" font-weight="800" fill="#0F172A" letter-spacing="-0.4">Coach</text>
+  <text x="97" y="25.5" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" font-weight="700" fill="#4F46E5" letter-spacing="-0.3">LMS</text>
+</svg>

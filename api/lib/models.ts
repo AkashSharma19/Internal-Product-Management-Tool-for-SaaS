@@ -441,11 +441,13 @@ const ConfigCohortSchema = new Schema({
   order: { type: Number, default: 0 }
 });
 
-// Global Settings (ClickUp Key, etc.)
+// Global Settings (ClickUp Key, etc.) — scoped per workspace
 const GlobalSettingsSchema = new Schema({
-  key: { type: String, required: true, unique: true },
+  workspaceId: { type: String, required: true, default: 'ws-default', index: true },
+  key: { type: String, required: true, index: true },
   value: { type: String, default: "" }
 });
+GlobalSettingsSchema.index({ workspaceId: 1, key: 1 }, { unique: true });
 
 const DirectoryContactSchema = new Schema({
   id: { type: String, required: true, unique: true },
@@ -472,6 +474,32 @@ const StickyNoteSchema = new Schema({
   userId: { type: String, default: "", index: true },
   createdAt: { type: String, default: "" }
 }, { timestamps: true });
+
+const workspaceField = {
+  workspaceId: { type: String, required: true, default: 'ws-default', index: true }
+};
+[
+  ProductItemSchema,
+  PlanItemSchema,
+  StudentProjectSchema,
+  AMASessionSchema,
+  StudentMeetingSchema,
+  AdminCallSchema,
+  TarunSirMeetingSchema,
+  StakeholderMeetingSchema,
+  ContentItemSchema,
+  DailyIssueSchema,
+  FeatureAdoptionSchema,
+  ConfigSpeakerSchema,
+  ConfigProductGroupSchema,
+  ConfigStatusSchema,
+  ConfigOrganizationSchema,
+  ConfigCategorySchema,
+  ConfigProgramSchema,
+  ConfigCohortSchema,
+  DirectoryContactSchema,
+  StickyNoteSchema
+].forEach(s => s.add(workspaceField));
 
 // Exports
 export const ProductItemModel = mongoose.models.ProductItem || mongoose.model('ProductItem', ProductItemSchema);
@@ -795,3 +823,82 @@ const ReleaseNoteSchema = new Schema({
 }, { timestamps: true });
 
 export const ReleaseNoteModel = mongoose.models.ReleaseNote || mongoose.model('ReleaseNote', ReleaseNoteSchema);
+
+// Add workspaceId to post-export tenant schemas so every collection is tenant-isolated
+[
+  PublicDocViewSchema,
+  FeedbackFormConfigSchema,
+  FeedbackSubmissionSchema,
+  CommentSchema,
+  WebhookInboxSchema,
+  WebhookOutboxSchema,
+  ChangeHistorySchema,
+  RepoTabSchema,
+  RepoDocSchema,
+  ChallengeSchema,
+  CampaignSchema,
+  FeedbackAnalysisSchema,
+  ReleaseNoteSchema
+].forEach(s => s.add({ workspaceId: { type: String, required: true, default: 'ws-default', index: true } }));
+
+// ── Multi-Workspace SaaS Models ───────────────────────────────────────────────
+
+const UserSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  name: { type: String, required: true },
+  avatarUrl: { type: String, default: '' },
+  lastActiveWorkspaceId: { type: String, default: '' }
+}, { timestamps: true });
+
+const WorkspaceSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  name: { type: String, required: true },
+  slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  logoUrl: { type: String, default: '' },
+  ownerUserId: { type: String, required: true, index: true }
+}, { timestamps: true });
+
+const WorkspaceMemberSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  workspaceId: { type: String, required: true, index: true },
+  userId: { type: String, required: true, index: true },
+  email: { type: String, required: true, lowercase: true, trim: true, index: true },
+  name: { type: String, default: '' },
+  role: { type: String, enum: ['owner', 'admin', 'member', 'viewer'], default: 'member' },
+  isAdmin: { type: Boolean, default: false },
+  allowedTabs: { type: [String], default: null },
+  allowedClickupStatuses: { type: [String], default: [] },
+  joinedAt: { type: Date, default: Date.now }
+}, { timestamps: true });
+WorkspaceMemberSchema.index({ workspaceId: 1, userId: 1 }, { unique: true });
+
+const WorkspaceInviteSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  workspaceId: { type: String, required: true, index: true },
+  workspaceName: { type: String, default: '' },
+  email: { type: String, required: true, lowercase: true, trim: true, index: true },
+  role: { type: String, enum: ['admin', 'member', 'viewer'], default: 'member' },
+  isAdmin: { type: Boolean, default: false },
+  allowedTabs: { type: [String], default: null },
+  allowedClickupStatuses: { type: [String], default: [] },
+  invitedByUserId: { type: String, default: '' },
+  invitedByName: { type: String, default: '' },
+  token: { type: String, required: true, unique: true },
+  status: { type: String, enum: ['pending', 'accepted', 'revoked', 'expired'], default: 'pending', index: true },
+  expiresAt: { type: Date, default: () => new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) }
+}, { timestamps: true });
+
+const TabVisitStatSchema = new Schema({
+  workspaceId: { type: String, required: true, index: true },
+  tabId: { type: String, required: true },
+  visitCount: { type: Number, default: 0 },
+  lastVisitedAt: { type: Date, default: Date.now }
+}, { versionKey: false });
+TabVisitStatSchema.index({ workspaceId: 1, tabId: 1 }, { unique: true });
+
+export const UserModel = mongoose.models.User || mongoose.model('User', UserSchema);
+export const WorkspaceModel = mongoose.models.Workspace || mongoose.model('Workspace', WorkspaceSchema);
+export const WorkspaceMemberModel = mongoose.models.WorkspaceMember || mongoose.model('WorkspaceMember', WorkspaceMemberSchema);
+export const WorkspaceInviteModel = mongoose.models.WorkspaceInvite || mongoose.model('WorkspaceInvite', WorkspaceInviteSchema);
+export const TabVisitStatModel = mongoose.models.TabVisitStat || mongoose.model('TabVisitStat', TabVisitStatSchema);

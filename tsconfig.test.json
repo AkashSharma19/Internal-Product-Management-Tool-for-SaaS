@@ -6,6 +6,8 @@
   "include": [
     "tests/**/*.ts",
     "api/lib/stakeholderHelpers.ts",
+    "api/lib/tenantScope.ts",
+    "api/lib/workspaceContext.ts",
     "src/constants/tabs.ts"
   ]
 }

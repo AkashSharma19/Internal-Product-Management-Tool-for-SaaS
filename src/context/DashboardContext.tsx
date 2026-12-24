@@ -18,6 +18,8 @@ import type {
   TarunSirMeeting,
   StakeholderTabConfig,
   StakeholderMeeting,
+  WorkspaceSummary,
+  WorkspaceInvite,
   ContentItem, 
   DailyIssue, 
   FeatureAdoption,
@@ -289,10 +291,20 @@ interface DashboardContextType {
   digestDayOfWeek: string;
   updateDigestDayOfWeek: (val: string) => void;
 
-  // User Authentication
+  // User Authentication & Multi-Workspace
   currentUser: ConfigSpeaker | null;
   canUserEdit: boolean;
   canUserDelete: boolean;
+  workspaces: WorkspaceSummary[];
+  activeWorkspace: WorkspaceSummary | null;
+  pendingInvites: WorkspaceInvite[];
+  ownedWorkspaceCount: number;
+  maxOwnedWorkspaces: number;
+  switchWorkspace: (workspaceId: string) => Promise<void>;
+  createWorkspace: (name: string, logoUrl?: string) => Promise<{ success: boolean; error?: string; workspace?: WorkspaceSummary }>;
+  acceptWorkspaceInvite: (idOrToken: string, isToken?: boolean) => Promise<{ success: boolean; error?: string }>;
+  declineWorkspaceInvite: (inviteId: string) => Promise<void>;
+  refreshMyWorkspaces: () => Promise<void>;
   loginUser: (speakerId: string, password: string) => Promise<{ success: boolean; error?: string }>;
   loginUserByEmail: (credential: string) => Promise<{ success: boolean; error?: string }>;
   logoutUser: () => void;
@@ -502,7 +514,20 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const separator = url.includes('?') ? '&' : '?';
     const finalUrl = `${url}${separator}_b=${Math.floor(Date.now() / 1000)}`;
 
-    const headersKey = options?.headers ? JSON.stringify(options.headers) : '';
+    const mergedHeaders: Record<string, string> = {
+      ...((options?.headers as Record<string, string>) || {})
+    };
+    const activeWsId = localStorage.getItem('active-workspace-id') || 'ws-default';
+    if (!mergedHeaders['x-workspace-id']) {
+      mergedHeaders['x-workspace-id'] = activeWsId;
+    }
+    const authToken = localStorage.getItem('auth-token');
+    if (authToken && !mergedHeaders['Authorization']) {
+      mergedHeaders['Authorization'] = `Bearer ${authToken}`;
+    }
+    const finalOptions = { ...options, headers: mergedHeaders };
+
+    const headersKey = JSON.stringify(mergedHeaders);
     const key = `${finalUrl}::${headersKey}`;
 
     if (activeFetchesRef.current[key]) {
@@ -510,7 +535,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return res.clone();
     }
 
-    const promise = fetch(finalUrl, options);
+    const promise = fetch(finalUrl, finalOptions);
     activeFetchesRef.current[key] = promise;
 
     try {
@@ -633,9 +658,32 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     setPreviewProductId(null);
   };
 
-  // Sync state changes to browser URL search parameters
+  const lastTrackedTabRef = useRef<string>('');
+
+  // Sync state changes to browser URL search parameters (only when signed in)
   useEffect(() => {
     if (pendingInitialUrlTabRef.current) return;
+    const savedUserId = localStorage.getItem('logged-in-user-id');
+    if (!savedUserId) return;
+
+    const wsId = localStorage.getItem('active-workspace-id') || 'ws-default';
+    const trackKey = `${wsId}::${activeTab}`;
+    if (lastTrackedTabRef.current !== trackKey) {
+      lastTrackedTabRef.current = trackKey;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-workspace-id': wsId,
+        'x-user-id': savedUserId
+      };
+      const authToken = localStorage.getItem('auth-token');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      fetch('/api/data', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'track-tab-visit', type: 'workspaces', id: null, data: { tabId: activeTab } })
+      }).catch(() => null);
+    }
+
     const url = new URL(window.location.href);
     const currentTab = url.searchParams.get('tab');
     const currentTask = url.searchParams.get('task');
@@ -1178,6 +1226,31 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     }
   }, [previewProductId, productItems]);
 
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>(() => {
+    try {
+      const saved = localStorage.getItem('user-workspaces');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceSummary | null>(() => {
+    try {
+      const saved = localStorage.getItem('active-workspace');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return null;
+  });
+  const [pendingInvites, setPendingInvites] = useState<WorkspaceInvite[]>([]);
+  const [ownedWorkspaceCount, setOwnedWorkspaceCount] = useState<number>(0);
+  const [maxOwnedWorkspaces, setMaxOwnedWorkspaces] = useState<number>(2);
+
+  useEffect(() => {
+    const urlWs = new URLSearchParams(window.location.search).get('ws');
+    if (urlWs && !localStorage.getItem('active-workspace-id')) {
+      localStorage.setItem('active-workspace-id', urlWs);
+    }
+  }, []);
+
   const [currentUser, setCurrentUser] = useState<ConfigSpeaker | null>(() => {
     const savedUserData = localStorage.getItem('logged-in-user-data');
     if (savedUserData) {
@@ -1207,6 +1280,169 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     return { success: true };
   };
 
+  const refreshMyWorkspaces = useCallback(async () => {
+    try {
+      const headers: Record<string, string> = {};
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+      const res = await fetch('/api/data?action=me-workspaces', { headers });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.success) return;
+      const wsList: WorkspaceSummary[] = Array.isArray(data.workspaces) ? data.workspaces : [];
+      setWorkspaces(wsList);
+      localStorage.setItem('user-workspaces', JSON.stringify(wsList));
+      setPendingInvites(Array.isArray(data.pendingInvites) ? data.pendingInvites : []);
+      setOwnedWorkspaceCount(Number(data.ownedCount || 0));
+      setMaxOwnedWorkspaces(Number(data.maxOwnedWorkspaces || 2));
+
+      const urlWs = new URLSearchParams(window.location.search).get('ws');
+      const savedWsId = localStorage.getItem('active-workspace-id');
+      const chosen = (urlWs && wsList.find(w => w.id === urlWs || w.slug === urlWs))
+        || (savedWsId && wsList.find(w => w.id === savedWsId || w.slug === savedWsId))
+        || wsList.find(w => w.id === data.user?.lastActiveWorkspaceId)
+        || wsList[0]
+        || null;
+
+      if (chosen) {
+        setActiveWorkspace(chosen);
+        localStorage.setItem('active-workspace', JSON.stringify(chosen));
+        localStorage.setItem('active-workspace-id', chosen.id);
+      }
+    } catch (e) {
+      console.warn('refreshMyWorkspaces failed:', e);
+    }
+  }, []);
+
+  const switchWorkspace = async (workspaceId: string) => {
+    const target = workspaces.find(w => w.id === workspaceId || w.slug === workspaceId);
+    if (!target) return;
+    setActiveWorkspace(target);
+    localStorage.setItem('active-workspace', JSON.stringify(target));
+    localStorage.setItem('active-workspace-id', target.id);
+    if (currentUser) {
+      const updatedUser = {
+        ...currentUser,
+        isAdmin: target.isAdmin,
+        allowedTabs: target.allowedTabs ?? undefined
+      };
+      setCurrentUser(updatedUser);
+      localStorage.setItem('logged-in-user-data', JSON.stringify(updatedUser));
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('ws', target.slug);
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const authToken = localStorage.getItem('auth-token');
+    const savedUserId = localStorage.getItem('logged-in-user-id');
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    if (savedUserId) headers['x-user-id'] = savedUserId;
+    await fetch('/api/data', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'switch-workspace', type: 'workspaces', id: target.id, data: { workspaceId: target.id } })
+    }).catch(() => null);
+
+    setLoadedTabs([]);
+    setPreviewProductId(null);
+    await refreshAllData();
+  };
+
+  const createWorkspace = async (name: string, logoUrl = ''): Promise<{ success: boolean; error?: string; workspace?: WorkspaceSummary }> => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+
+      const res = await fetch('/api/data', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'create-workspace', type: 'workspaces', id: null, data: { name, logoUrl } })
+      });
+      const resData = await res.json();
+      if (!res.ok || !resData.success) {
+        return { success: false, error: resData.error || 'Failed to create workspace.' };
+      }
+      const created: WorkspaceSummary = resData.workspace;
+      const nextList = [...workspaces, created];
+      setWorkspaces(nextList);
+      localStorage.setItem('user-workspaces', JSON.stringify(nextList));
+      setOwnedWorkspaceCount(prev => prev + 1);
+      setActiveWorkspace(created);
+      localStorage.setItem('active-workspace', JSON.stringify(created));
+      localStorage.setItem('active-workspace-id', created.id);
+      if (currentUser) {
+        const updatedUser = { ...currentUser, isAdmin: true, allowedTabs: undefined };
+        setCurrentUser(updatedUser);
+        localStorage.setItem('logged-in-user-data', JSON.stringify(updatedUser));
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.set('ws', created.slug);
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      setLoadedTabs([]);
+      setPreviewProductId(null);
+      await refreshAllData();
+      return { success: true, workspace: created };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error creating workspace.' };
+    }
+  };
+
+  const acceptWorkspaceInvite = async (idOrToken: string, isToken = false): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+
+      const res = await fetch('/api/data', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'accept-invite',
+          type: 'workspaces',
+          id: null,
+          data: isToken ? { token: idOrToken } : { inviteId: idOrToken }
+        })
+      });
+      const resData = await res.json();
+      if (!res.ok || !resData.success) {
+        return { success: false, error: resData.error || 'Failed to accept invite.' };
+      }
+      await refreshMyWorkspaces();
+      if (resData.workspace) {
+        setActiveWorkspace(resData.workspace);
+        localStorage.setItem('active-workspace', JSON.stringify(resData.workspace));
+        localStorage.setItem('active-workspace-id', resData.workspace.id);
+        setLoadedTabs([]);
+        await refreshAllData();
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error accepting invite.' };
+    }
+  };
+
+  const declineWorkspaceInvite = async (inviteId: string) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const authToken = localStorage.getItem('auth-token');
+    const savedUserId = localStorage.getItem('logged-in-user-id');
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    if (savedUserId) headers['x-user-id'] = savedUserId;
+    await fetch('/api/data', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'decline-invite', type: 'workspaces', id: inviteId, data: { inviteId } })
+    }).catch(() => null);
+    setPendingInvites(prev => prev.filter(i => i.id !== inviteId));
+  };
+
   const loginUserByEmail = async (credential: string): Promise<{ success: boolean; error?: string }> => {
     try {
       const response = await fetch('/api/data', {
@@ -1227,13 +1463,35 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
         return { success: false, error: resData.error || 'Authentication failed' };
       }
 
+      if (resData.token) {
+        localStorage.setItem('auth-token', resData.token);
+      }
+      const wsList: WorkspaceSummary[] = Array.isArray(resData.workspaces) ? resData.workspaces : [];
+      setWorkspaces(wsList);
+      localStorage.setItem('user-workspaces', JSON.stringify(wsList));
+      setPendingInvites(Array.isArray(resData.pendingInvites) ? resData.pendingInvites : []);
+      setOwnedWorkspaceCount(Number(resData.ownedCount || 0));
+      setMaxOwnedWorkspaces(Number(resData.maxOwnedWorkspaces || 2));
+
+      const chosenWs: WorkspaceSummary | null = resData.activeWorkspace || wsList[0] || null;
+      if (chosenWs) {
+        setActiveWorkspace(chosenWs);
+        localStorage.setItem('active-workspace', JSON.stringify(chosenWs));
+        localStorage.setItem('active-workspace-id', chosenWs.id);
+      } else {
+        setActiveWorkspace(null);
+        localStorage.removeItem('active-workspace');
+        localStorage.removeItem('active-workspace-id');
+      }
+
       const speaker = resData.user;
       setCurrentUser(speaker);
       localStorage.setItem('logged-in-user-id', speaker.id);
       localStorage.setItem('logged-in-user-data', JSON.stringify(speaker));
 
-      // Fetch the full authenticated dataset now that logged-in-user-id is saved
-      await refreshAllData();
+      if (chosenWs) {
+        await refreshAllData();
+      }
 
       return { success: true };
     } catch (err: any) {
@@ -1244,8 +1502,20 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
 
   const logoutUser = () => {
     setCurrentUser(null);
+    setWorkspaces([]);
+    setActiveWorkspace(null);
+    setPendingInvites([]);
     localStorage.removeItem('logged-in-user-id');
     localStorage.removeItem('logged-in-user-data');
+    localStorage.removeItem('auth-token');
+    localStorage.removeItem('user-workspaces');
+    localStorage.removeItem('active-workspace');
+    localStorage.removeItem('active-workspace-id');
+    const url = new URL(window.location.href);
+    url.searchParams.delete('tab');
+    url.searchParams.delete('task');
+    url.searchParams.delete('ws');
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
   };
 
 
@@ -1345,11 +1615,16 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     const writePromise = pendingWritesRef.current.then(async () => {
       try {
         const headers: Record<string, string> = {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'x-workspace-id': localStorage.getItem('active-workspace-id') || 'ws-default'
         };
         const savedUserId = localStorage.getItem('logged-in-user-id');
         if (savedUserId) {
           headers['x-user-id'] = savedUserId;
+        }
+        const authToken = localStorage.getItem('auth-token');
+        if (authToken) {
+          headers['Authorization'] = `Bearer ${authToken}`;
         }
 
         const response = await fetch('/api/data', {
@@ -2288,7 +2563,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
   useEffect(() => {
     if (hasInitializedRef.current) return;
     hasInitializedRef.current = true;
-    refreshAllData().finally(() => setIsLoading(false));
+    refreshMyWorkspaces().finally(() => {
+      refreshAllData().finally(() => setIsLoading(false));
+    });
   }, []);
 
   // Auto-sync Admin Call status based on related tasks
@@ -3844,6 +4121,8 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       teamClickupMembers, updateTeamClickupMembers,
       clickupMemberRoles, updateClickupMemberRoles,
       currentUser, canUserEdit, canUserDelete, loginUser, loginUserByEmail, logoutUser,
+      workspaces, activeWorkspace, pendingInvites, ownedWorkspaceCount, maxOwnedWorkspaces,
+      switchWorkspace, createWorkspace, acceptWorkspaceInvite, declineWorkspaceInvite, refreshMyWorkspaces,
       isLoading, syncStatus, lastSyncError,
       confirm,
       alert,

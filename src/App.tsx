@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { DashboardProvider, useDashboard } from './context/DashboardContext';
 import type { ProductItem, DailyIssue, ContentItem } from './types';
 import {
@@ -29,6 +30,7 @@ const CampaignBuilder = React.lazy(() => import('./components/CampaignBuilder').
 const DeletedTasksView = React.lazy(() => import('./components/DeletedTasksView').then(m => ({ default: m.DeletedTasksView })));
 const AnalyticsView = React.lazy(() => import('./components/AnalyticsView').then(m => ({ default: m.AnalyticsView })));
 const MyTasksView = React.lazy(() => import('./components/MyTasksView').then(m => ({ default: m.MyTasksView })));
+const LandingPage = React.lazy(() => import('./components/LandingPage').then(m => ({ default: m.LandingPage })));
 import {
   LayoutDashboard,
   CheckSquare,
@@ -95,14 +97,14 @@ const ProductShipLogo: React.FC<{ size?: number; style?: React.CSSProperties }> 
 
 const TESTIMONIALS = [
   {
-    text: "ProductShip coordinates all our internal priority requests, daily bug tracking, and release timelines in a single, high-fidelity operations console.",
-    name: "Tarun Sir",
-    role: "Director of Product & Engineering"
+    text: "Developers stay in ClickUp while product and leadership get clear milestone dates, owners, and blockers in one place.",
+    name: "Product Ship",
+    role: "Built for Product & Ops Teams"
   },
   {
-    text: "Tracking cohort progress, planning weekly AMA speaker sessions, and compiling admin feedback forms is now completely automated.",
-    name: "Akash Sharma",
-    role: "Product Manager"
+    text: "Every stakeholder meeting turns into tracked deliverables with real working-day timelines and shareable docs.",
+    name: "Multi-Workspace",
+    role: "Masters' Union • TETR • Coach LMS"
   }
 ];
 
@@ -134,8 +136,8 @@ const AvatarCircle: React.FC<{ name: string }> = ({ name }) => {
   );
 };
 
-const LoginView: React.FC = () => {
-  const { loginUserByEmail, googleClientId, isLoading, workspaceName, workspaceLogoUrl } = useDashboard();
+const LoginView: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
+  const { loginUserByEmail, googleClientId, isLoading } = useDashboard();
   const [error, setError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0); // 0 = Testimonial 1, 1 = Dashboard Card, 2 = Testimonial 2
@@ -212,20 +214,28 @@ const LoginView: React.FC = () => {
       {/* LEFT PANEL: Clean, minimalist Auth portal */}
       <div className="login-auth-panel">
         {/* Brand Header */}
-        <div className="login-brand-header">
-          {workspaceLogoUrl ? (
-            <img src={workspaceLogoUrl} alt={workspaceName} style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'contain' }} />
-          ) : (
+        <div className="login-brand-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <ProductShipLogo size={38} />
+            <span className="login-brand-name">Product Ship</span>
+          </div>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="btn btn-secondary"
+              style={{ padding: '5px 10px', fontSize: '0.76rem', borderRadius: '8px' }}
+            >
+              ← Home
+            </button>
           )}
-          <span className="login-brand-name">{workspaceName}</span>
         </div>
 
         {/* Welcome Text & Google Sign-In */}
         <div className="login-form-wrapper" style={{ maxWidth: '360px' }}>
-          <h1 className="login-welcome-title">Welcome Back!</h1>
+          <h1 className="login-welcome-title">Sign in to Product Ship</h1>
           <p className="login-welcome-subtitle">
-            Sign in to access your operations dashboard, coordinate sprint deliverables, and track release milestones.
+            Open your existing workspace or create a new one in seconds.
           </p>
 
           {/* Loader or Error indicator */}
@@ -280,7 +290,7 @@ const LoginView: React.FC = () => {
                 </button>
               </div>
               <p style={{ margin: 0, fontSize: '0.725rem', color: 'var(--text-muted)', textAlign: 'left', lineHeight: '1.4' }}>
-                Only authorized domain emails can access the internal console.
+                Create up to 2 workspaces or join teams you’ve been invited to.
               </p>
             </div>
           ) : (
@@ -301,7 +311,7 @@ const LoginView: React.FC = () => {
 
         {/* Auth Panel Footer */}
         <div className="login-auth-footer">
-          <span>&copy; {new Date().getFullYear()} ProductShip</span>
+          <span>&copy; {new Date().getFullYear()} Product Ship</span>
           <a href="#" onClick={(e) => e.preventDefault()} className="login-auth-footer-link">Privacy Policy</a>
         </div>
       </div>
@@ -311,7 +321,7 @@ const LoginView: React.FC = () => {
         <div className="login-showcase-gradient-card">
           {/* Showcase badge indicator */}
           <div className="showcase-badge">
-            ProductShip Console v1.2
+            Product Ship
           </div>
 
           {/* Interactive Slide Animation */}
@@ -319,7 +329,7 @@ const LoginView: React.FC = () => {
             {activeSlide === 0 && (
               <div className="animate-fade-in">
                 <h2 className="showcase-tagline">
-                  Streamline operations and deliver quality code faster.
+                  Stop chasing engineers for status updates.
                 </h2>
                 <div className="showcase-quote-wrapper">
                   <div style={{ color: 'rgba(255, 255, 255, 0.25)', marginBottom: '0.5rem' }}>
@@ -934,8 +944,53 @@ const DashboardContent: React.FC = () => {
     fetchUnreleasedMeetingCounts,
     stakeholderTabs,
     workspaceName,
-    workspaceLogoUrl
+    workspaceLogoUrl,
+    workspaces,
+    activeWorkspace,
+    pendingInvites,
+    ownedWorkspaceCount,
+    maxOwnedWorkspaces,
+    switchWorkspace,
+    createWorkspace,
+    acceptWorkspaceInvite,
+    declineWorkspaceInvite
   } = useDashboard();
+  const [isWsMenuOpen, setIsWsMenuOpen] = useState(false);
+  const [wsMenuPos, setWsMenuPos] = useState<{ top: number; left: number }>({ top: 54, left: 14 });
+  const wsMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const wsMenuRef = useRef<HTMLDivElement>(null);
+  const [isCreateWsOpen, setIsCreateWsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isWsMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (wsMenuRef.current?.contains(target) || wsMenuBtnRef.current?.contains(target)) return;
+      setIsWsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isWsMenuOpen]);
+
+  // Handle ?invite=<token> if user just signed in with Google
+  useEffect(() => {
+    const inviteToken = new URLSearchParams(window.location.search).get('invite');
+    if (currentUser && inviteToken) {
+      acceptWorkspaceInvite(inviteToken, true).finally(() => {
+        const u = new URL(window.location.href);
+        u.searchParams.delete('invite');
+        window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+      });
+    }
+  }, [currentUser?.id]);
+  const [newWsName, setNewWsName] = useState('');
+  const [newWsLogo, setNewWsLogo] = useState('');
+  const [newWsError, setNewWsError] = useState<string | null>(null);
+  const [creatingWs, setCreatingWs] = useState(false);
+  const [showLoginScreen, setShowLoginScreen] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return Boolean(params.get('invite') || params.get('login'));
+  });
   const [isCollapsed, setIsCollapsed] = React.useState(true);
   const [hoveredNavTip, setHoveredNavTip] = React.useState<{ label: string; sub?: string; top: number; left: number } | null>(null);
   const [isRefreshingClickup, setIsRefreshingClickup] = useState(false);
@@ -1976,7 +2031,92 @@ const DashboardContent: React.FC = () => {
   }
 
   if (!currentUser) {
-    return <LoginView />;
+    if (!showLoginScreen) {
+      return (
+        <React.Suspense fallback={<div style={{ minHeight: '100vh', background: 'var(--background)' }} />}>
+          <LandingPage onGetStarted={() => setShowLoginScreen(true)} />
+        </React.Suspense>
+      );
+    }
+    return <LoginView onBack={() => setShowLoginScreen(false)} />;
+  }
+
+  // Onboarding / Invite Lobby when user has 0 workspaces
+  if (!isLoading && workspaces.length === 0) {
+    const handleCreateFirstWs = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!newWsName.trim() || creatingWs) return;
+      setCreatingWs(true);
+      setNewWsError(null);
+      const res = await createWorkspace(newWsName.trim(), newWsLogo.trim());
+      setCreatingWs(false);
+      if (!res.success) {
+        setNewWsError(res.error || 'Failed to create workspace');
+      } else {
+        setNewWsName('');
+        setNewWsLogo('');
+      }
+    };
+
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', background: 'var(--background)' }}>
+        <div style={{ width: '100%', maxWidth: '520px', background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '16px', padding: '2rem', boxShadow: '0 20px 40px rgba(0,0,0,0.12)', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)' }}>Welcome, {currentUser.name}</h2>
+              <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>Create a new workspace or accept an invitation to get started.</p>
+            </div>
+            <button onClick={logoutUser} className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 10px' }}>Sign out</button>
+          </div>
+
+          {pendingInvites.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', padding: '1rem', borderRadius: '12px', background: 'var(--background-alt)', border: '1px solid var(--border)' }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pending Workspace Invites</div>
+              {pendingInvites.map(inv => (
+                <div key={inv.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.6rem 0.75rem', borderRadius: '8px', background: 'var(--panel-bg)', border: '1px solid var(--border)' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>{inv.workspaceName || 'Workspace'}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Invited by {inv.invitedByName || 'Admin'} • Role: {inv.role}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button onClick={() => void acceptWorkspaceInvite(inv.id)} className="btn btn-primary" style={{ padding: '5px 12px', fontSize: '0.78rem' }}>Accept</button>
+                    <button onClick={() => void declineWorkspaceInvite(inv.id)} className="btn btn-secondary" style={{ padding: '5px 10px', fontSize: '0.78rem' }}>Decline</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={handleCreateFirstWs} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>Create Your Workspace</span>
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{ownedWorkspaceCount} / {maxOwnedWorkspaces} owned</span>
+            </div>
+            <input
+              type="text"
+              required
+              value={newWsName}
+              onChange={(e) => setNewWsName(e.target.value)}
+              placeholder="Workspace Name (e.g. Acme Product Ops)"
+              className="config-input"
+              style={{ width: '100%' }}
+            />
+            <input
+              type="url"
+              value={newWsLogo}
+              onChange={(e) => setNewWsLogo(e.target.value)}
+              placeholder="Logo Image URL (optional)"
+              className="config-input"
+              style={{ width: '100%' }}
+            />
+            {newWsError && <div style={{ fontSize: '0.8rem', color: 'var(--danger)' }}>{newWsError}</div>}
+            <button type="submit" disabled={creatingWs || ownedWorkspaceCount >= maxOwnedWorkspaces} className="btn btn-primary" style={{ padding: '10px 16px', fontWeight: 700 }}>
+              {creatingWs ? 'Creating Workspace...' : 'Create Workspace'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
   }
 
   // Helper styles matching user initials
@@ -2130,25 +2270,183 @@ const DashboardContent: React.FC = () => {
             </div>
           ) : (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', overflow: 'hidden' }}>
-                {workspaceLogoUrl ? (
-                  <img src={workspaceLogoUrl} alt={workspaceName} style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'contain', flexShrink: 0 }} />
-                ) : (
-                  <ProductShipLogo size={28} />
+              <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+                <button
+                  ref={wsMenuBtnRef}
+                  type="button"
+                  onClick={() => {
+                    if (!isWsMenuOpen && wsMenuBtnRef.current) {
+                      const rect = wsMenuBtnRef.current.getBoundingClientRect();
+                      setWsMenuPos({ top: rect.bottom + 6, left: rect.left });
+                    }
+                    setIsWsMenuOpen(prev => !prev);
+                  }}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: '0.55rem', width: '100%',
+                    background: 'transparent', border: 'none', padding: '4px 6px', borderRadius: '8px',
+                    cursor: 'pointer', textAlign: 'left'
+                  }}
+                  title="Switch or create workspace"
+                >
+                  {(activeWorkspace?.logoUrl || workspaceLogoUrl) ? (
+                    <img src={activeWorkspace?.logoUrl || workspaceLogoUrl} alt={activeWorkspace?.name || workspaceName} style={{ width: 26, height: 26, borderRadius: 6, objectFit: 'contain', flexShrink: 0 }} />
+                  ) : (
+                    <ProductShipLogo size={26} />
+                  )}
+                  <span style={{
+                    fontSize: '0.86rem',
+                    fontWeight: 800,
+                    color: 'var(--text-primary)',
+                    fontFamily: "'WF Visual Sans Variable', 'WF Visual Sans', 'Outfit', sans-serif",
+                    letterSpacing: '-0.01em',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    flex: 1
+                  }}>
+                    {activeWorkspace?.name || workspaceName}
+                  </span>
+                  <ChevronRight size={14} style={{ color: 'var(--text-muted)', transform: isWsMenuOpen ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }} />
+                </button>
+
+                {isWsMenuOpen && createPortal(
+                  <div
+                    ref={wsMenuRef}
+                    style={{
+                      position: 'fixed', top: `${wsMenuPos.top}px`, left: `${wsMenuPos.left}px`, width: '270px',
+                      background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '12px',
+                      boxShadow: '0 16px 36px rgba(0,0,0,0.22)', zIndex: 9998, padding: '8px',
+                      display: 'flex', flexDirection: 'column', gap: '4px'
+                    }}
+                  >
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', padding: '4px 8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      Your Workspaces ({workspaces.length})
+                    </div>
+                    {workspaces.map(ws => {
+                      const isActiveWs = ws.id === activeWorkspace?.id;
+                      return (
+                        <button
+                          key={ws.id}
+                          type="button"
+                          onClick={() => {
+                            setIsWsMenuOpen(false);
+                            if (!isActiveWs) void switchWorkspace(ws.id);
+                          }}
+                          style={{
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                            padding: '7px 8px', borderRadius: '8px', border: 'none', cursor: 'pointer',
+                            background: isActiveWs ? 'var(--primary-glow)' : 'transparent',
+                            color: 'var(--text-primary)', textAlign: 'left'
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '0.82rem', fontWeight: isActiveWs ? 700 : 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{ws.name}</div>
+                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>{ws.role}</div>
+                          </div>
+                          {isActiveWs && <span style={{ fontSize: '0.72rem', color: 'var(--primary)', fontWeight: 700 }}>Active</span>}
+                        </button>
+                      );
+                    })}
+
+                    {pendingInvites.length > 0 && (
+                      <div style={{ borderTop: '1px solid var(--border)', marginTop: '4px', paddingTop: '6px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--primary)', padding: '2px 8px' }}>Pending Invites</div>
+                        {pendingInvites.map(inv => (
+                          <div key={inv.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '5px 8px', borderRadius: '6px', background: 'var(--background-alt)' }}>
+                            <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>{inv.workspaceName || 'Workspace'}</span>
+                            <button
+                              type="button"
+                              onClick={() => { setIsWsMenuOpen(false); void acceptWorkspaceInvite(inv.id); }}
+                              className="btn btn-primary"
+                              style={{ padding: '2px 8px', fontSize: '0.7rem' }}
+                            >
+                              Join
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ borderTop: '1px solid var(--border)', marginTop: '4px', paddingTop: '6px' }}>
+                      <button
+                        type="button"
+                        disabled={ownedWorkspaceCount >= maxOwnedWorkspaces}
+                        onClick={() => { setIsWsMenuOpen(false); setNewWsError(null); setIsCreateWsOpen(true); }}
+                        style={{
+                          width: '100%', padding: '7px 8px', borderRadius: '8px', border: '1px dashed var(--border)',
+                          background: 'transparent', color: ownedWorkspaceCount >= maxOwnedWorkspaces ? 'var(--text-muted)' : 'var(--primary)',
+                          fontWeight: 700, fontSize: '0.78rem', cursor: ownedWorkspaceCount >= maxOwnedWorkspaces ? 'not-allowed' : 'pointer',
+                          textAlign: 'center'
+                        }}
+                      >
+                        {ownedWorkspaceCount >= maxOwnedWorkspaces
+                          ? `Workspace Limit Reached (${ownedWorkspaceCount}/${maxOwnedWorkspaces})`
+                          : `+ Create Workspace (${ownedWorkspaceCount}/${maxOwnedWorkspaces})`}
+                      </button>
+                    </div>
+                  </div>,
+                  document.body
                 )}
-                <span style={{
-                  fontSize: '0.9rem',
-                  fontWeight: 800,
-                  color: 'var(--text-primary)',
-                  fontFamily: "'WF Visual Sans Variable', 'WF Visual Sans', 'Outfit', sans-serif",
-                  letterSpacing: '-0.01em',
-                  textTransform: 'uppercase',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis'
-                }}>
-                  {workspaceName}
-                </span>
+
+                {isCreateWsOpen && createPortal(
+                  <div
+                    onClick={() => setIsCreateWsOpen(false)}
+                    style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ width: '420px', maxWidth: '92vw', background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '14px', padding: '1.5rem', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: '1rem' }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>Create New Workspace</h3>
+                        <button type="button" onClick={() => setIsCreateWsOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={18} /></button>
+                      </div>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!newWsName.trim() || creatingWs) return;
+                          setCreatingWs(true);
+                          setNewWsError(null);
+                          const res = await createWorkspace(newWsName.trim(), newWsLogo.trim());
+                          setCreatingWs(false);
+                          if (!res.success) {
+                            setNewWsError(res.error || 'Failed to create workspace');
+                          } else {
+                            setNewWsName('');
+                            setNewWsLogo('');
+                            setIsCreateWsOpen(false);
+                          }
+                        }}
+                        style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}
+                      >
+                        <input
+                          type="text"
+                          required
+                          autoFocus
+                          value={newWsName}
+                          onChange={(e) => setNewWsName(e.target.value)}
+                          placeholder="Workspace Name (e.g. Growth Team)"
+                          className="config-input"
+                          style={{ width: '100%' }}
+                        />
+                        <input
+                          type="url"
+                          value={newWsLogo}
+                          onChange={(e) => setNewWsLogo(e.target.value)}
+                          placeholder="Logo Image URL (optional)"
+                          className="config-input"
+                          style={{ width: '100%' }}
+                        />
+                        {newWsError && <div style={{ fontSize: '0.78rem', color: 'var(--danger)' }}>{newWsError}</div>}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                          <button type="button" onClick={() => setIsCreateWsOpen(false)} className="btn btn-secondary">Cancel</button>
+                          <button type="submit" disabled={creatingWs} className="btn btn-primary">{creatingWs ? 'Creating...' : 'Create Workspace'}</button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>,
+                  document.body
+                )}
               </div>
               <button
                 onClick={() => setIsCollapsed(true)}

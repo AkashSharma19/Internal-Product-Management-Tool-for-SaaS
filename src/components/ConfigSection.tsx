@@ -6532,7 +6532,7 @@ const WorkingScheduleSection: React.FC = () => {
 };
 
 const StakeholderTabsSection: React.FC = () => {
-  const { stakeholderTabs, updateStakeholderTabs, workspaceName, workspaceLogoUrl, updateWorkspaceBranding, canUserEdit, confirm, alert } = useDashboard();
+  const { stakeholderTabs, updateStakeholderTabs, workspaceName, workspaceLogoUrl, updateWorkspaceBranding, activeWorkspace, canUserEdit, confirm, alert } = useDashboard();
   const [newTabName, setNewTabName] = useState('');
   const [newTabColor, setNewTabColor] = useState('#7b61ff');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -6540,6 +6540,69 @@ const StakeholderTabsSection: React.FC = () => {
   const [brandName, setBrandName] = useState(workspaceName);
   const [brandLogo, setBrandLogo] = useState(workspaceLogoUrl);
   const [brandSaved, setBrandSaved] = useState(false);
+
+  const [wsMembers, setWsMembers] = useState<any[]>([]);
+  const [wsInvites, setWsInvites] = useState<any[]>([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'viewer'>('member');
+  const [inviteStatusMsg, setInviteStatusMsg] = useState<string | null>(null);
+
+  const loadWorkspaceMembers = async () => {
+    try {
+      const headers: Record<string, string> = {
+        'x-workspace-id': activeWorkspace?.id || localStorage.getItem('active-workspace-id') || 'ws-default'
+      };
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+      const res = await fetch('/api/data?action=workspace-members', { headers });
+      if (res.ok) {
+        const d = await res.json();
+        if (d.success) {
+          setWsMembers(d.members || []);
+          setWsInvites(d.invites || []);
+        }
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    void loadWorkspaceMembers();
+  }, [activeWorkspace?.id]);
+
+  const handleInviteMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteEmail.trim() || !canUserEdit) return;
+    setInviteStatusMsg(null);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-workspace-id': activeWorkspace?.id || localStorage.getItem('active-workspace-id') || 'ws-default'
+    };
+    const authToken = localStorage.getItem('auth-token');
+    const savedUserId = localStorage.getItem('logged-in-user-id');
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    if (savedUserId) headers['x-user-id'] = savedUserId;
+
+    const res = await fetch('/api/data', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        action: 'invite-member',
+        type: 'workspaces',
+        id: null,
+        data: { email: inviteEmail.trim(), role: inviteRole }
+      })
+    });
+    const d = await res.json();
+    if (!res.ok || !d.success) {
+      setInviteStatusMsg(d.error || 'Failed to invite member.');
+      return;
+    }
+    setInviteEmail('');
+    setInviteStatusMsg(`Invited ${d.invite?.email}. Invite link: ${window.location.origin}/?invite=${d.invite?.token}`);
+    void loadWorkspaceMembers();
+  };
 
   useEffect(() => {
     setBrandName(workspaceName);
@@ -6750,11 +6813,90 @@ const StakeholderTabsSection: React.FC = () => {
         </div>
       </div>
       </SectionCard>
+
+      <SectionCard
+        icon={<Users size={16} />}
+        title="Workspace Members & Invites"
+        subtitle="Invite teammates by Google email to collaborate in this workspace"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '720px' }}>
+          {canUserEdit && (
+            <form onSubmit={handleInviteMember} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                type="email"
+                required
+                className="config-input"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="teammate@company.com"
+                style={{ flex: 1, minWidth: '220px' }}
+              />
+              <select
+                className="config-input"
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value as any)}
+                style={{ width: '130px' }}
+              >
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+                <option value="viewer">Viewer</option>
+              </select>
+              <button type="submit" className="btn btn-primary" style={{ height: '38px', padding: '0 16px' }}>
+                <Plus size={14} /> Send Invite
+              </button>
+            </form>
+          )}
+          {inviteStatusMsg && (
+            <div style={{ fontSize: '0.78rem', padding: '8px 10px', borderRadius: '8px', background: 'var(--background-alt)', border: '1px solid var(--border)', wordBreak: 'break-all' }}>
+              {inviteStatusMsg}
+            </div>
+          )}
+
+          {wsInvites.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Pending Invites ({wsInvites.length})</div>
+              {wsInvites.map(inv => (
+                <div key={inv.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--panel-bg)' }}>
+                  <div>
+                    <strong style={{ fontSize: '0.84rem' }}>{inv.email}</strong>
+                    <span style={{ marginLeft: '8px', fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>({inv.role})</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                      onClick={() => navigator.clipboard.writeText(`${window.location.origin}/?invite=${inv.token}`)}
+                    >
+                      Copy Link
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Members ({wsMembers.length})</div>
+            {wsMembers.map(m => (
+              <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--panel-bg)' }}>
+                <div>
+                  <strong style={{ fontSize: '0.84rem' }}>{m.name || m.email}</strong>
+                  <span style={{ marginLeft: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>{m.email}</span>
+                </div>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', border: '1px solid var(--border)', textTransform: 'capitalize' }}>
+                  {m.role}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </SectionCard>
     </div>
   );
 };
 
-type ConfigTab = 'speakers' | 'groups' | 'statuses' | 'programs' | 'stakeholders' | 'integrations' | 'forms' | 'calendar' | 'schedule';
+type ConfigTab = 'speakers' | 'groups' | 'statuses' | 'programs' | 'stakeholders' | 'integrations' | 'forms' | 'calendar' | 'schedule' | 'platform';
 
 const CONFIG_TABS: { id: ConfigTab; label: string; icon: React.ReactNode }[] = [
   { id: 'speakers', label: 'POC Owners / Speakers', icon: <Users size={15} /> },
@@ -6765,7 +6907,442 @@ const CONFIG_TABS: { id: ConfigTab; label: string; icon: React.ReactNode }[] = [
   { id: 'forms',    label: 'Form Builder',           icon: <ClipboardList size={15} /> },
   { id: 'calendar', label: 'Sharable Calendar',      icon: <Calendar size={15} /> },
   { id: 'schedule', label: 'Working Days & Holidays', icon: <Calendar size={15} /> },
+  { id: 'platform', label: 'Platform Stats',         icon: <Sparkles size={15} /> }
 ];
+
+const PlatformStatsSection: React.FC = () => {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [selectedWsMembers, setSelectedWsMembers] = useState<{ workspaceName: string; members: any[] } | null>(null);
+  const [selectedWsTabs, setSelectedWsTabs] = useState<{
+    loading: boolean;
+    workspaceName: string;
+    mostVisitedTab: { id: string; label: string; visitCount: number; lastVisitedAt: string | null } | null;
+    tabs: Array<{ id: string; label: string; group: string; taskCount: number | null; visitCount: number; lastVisitedAt: string | null }>;
+  } | null>(null);
+
+  const openWorkspaceTabsModal = async (ws: { id: string; name: string }) => {
+    setSelectedWsTabs({ loading: true, workspaceName: ws.name, mostVisitedTab: null, tabs: [] });
+    try {
+      const headers: Record<string, string> = {};
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+      const res = await fetch(`/api/data?action=platform-workspace-tabs&wsId=${encodeURIComponent(ws.id)}`, { headers });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSelectedWsTabs({
+          loading: false,
+          workspaceName: ws.name,
+          mostVisitedTab: data.mostVisitedTab || null,
+          tabs: Array.isArray(data.tabs) ? data.tabs : []
+        });
+      } else {
+        setSelectedWsTabs(null);
+      }
+    } catch {
+      setSelectedWsTabs(null);
+    }
+  };
+  const [stats, setStats] = useState<{
+    summary: {
+      totalUsers: number;
+      newUsers7d: number;
+      newUsers30d: number;
+      totalWorkspaces: number;
+      activeWorkspaces7d: number;
+      pendingInvites: number;
+      totalTasks: number;
+      totalMeetings: number;
+      totalClickupLinked: number;
+      totalCampaigns: number;
+      totalPublicDocViews: number;
+    };
+    featureAdoption: Array<{ feature: string; workspacesUsing: number; totalItems: number }>;
+    weeklyGrowth: Array<{ label: string; users: number; workspaces: number }>;
+    users: any[];
+    workspaces: any[];
+  } | null>(null);
+
+  const loadStats = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const headers: Record<string, string> = {};
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+      const res = await fetch('/api/data?action=platform-stats', { headers });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setError(data.error || 'Unable to load tool analytics');
+      } else {
+        setStats(data);
+      }
+    } catch (e: any) {
+      setError(e.message || 'Network error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadStats();
+  }, []);
+
+  const q = search.trim().toLowerCase();
+  const filteredWorkspaces = (stats?.workspaces || []).filter(w =>
+    !q || String(w.name || '').toLowerCase().includes(q) || String(w.ownerEmail || '').toLowerCase().includes(q)
+  );
+  const maxGrowth = Math.max(1, ...(stats?.weeklyGrowth || []).map(g => Math.max(g.users, g.workspaces)));
+
+  return (
+    <SectionCard
+      icon={<Sparkles size={16} />}
+      title="Product Ship — Tool & Platform Analytics"
+      subtitle="Platform-wide sign-ups, workspace activity, and feature adoption across all tenants (Platform Owner only)"
+    >
+        {loading ? (
+          <div style={{ padding: '1.5rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>Loading tool analytics...</div>
+        ) : error ? (
+          <div style={{ padding: '1rem', color: 'var(--danger)', fontSize: '0.85rem' }}>{error}</div>
+        ) : stats && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            {/* Top SaaS & Usage KPIs */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '0.75rem' }}>
+              {[
+                { label: 'TOTAL ACCOUNTS', val: stats.summary.totalUsers, sub: `+${stats.summary.newUsers7d} in 7d`, color: 'var(--primary)' },
+                { label: 'WORKSPACES', val: stats.summary.totalWorkspaces, sub: `${stats.summary.activeWorkspaces7d} active (7d)`, color: '#10b981' },
+                { label: 'TASKS TRACKED', val: stats.summary.totalTasks, sub: `${stats.summary.totalClickupLinked} ClickUp linked`, color: '#2563eb' },
+                { label: 'MEETINGS LOGGED', val: stats.summary.totalMeetings, sub: `${stats.summary.totalCampaigns} campaigns`, color: '#d97706' },
+                { label: 'PUBLIC DOC VIEWS', val: stats.summary.totalPublicDocViews, sub: `${stats.summary.pendingInvites} pending invites`, color: '#db2777' }
+              ].map(k => (
+                <div key={k.label} style={{ padding: '0.9rem 1rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--background)' }}>
+                  <div style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--text-muted)' }}>{k.label}</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 850, color: k.color, marginTop: '2px' }}>{k.val}</div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>{k.sub}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Growth Line Graph + Feature Adoption */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+              <div style={{ padding: '1rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--background)' }}>
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, marginBottom: '0.6rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                  <span>Weekly Sign-Ups vs. Workspaces (Last 6 Weeks)</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#7c3aed' }} /> Users
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} /> Workspaces
+                    </span>
+                  </div>
+                </div>
+                {(() => {
+                  const pts = stats.weeklyGrowth || [];
+                  const W = 640;
+                  const H = 195;
+                  const padL = 28;
+                  const padR = 18;
+                  const padT = 16;
+                  const padB = 26;
+                  const plotW = W - padL - padR;
+                  const plotH = H - padT - padB;
+                  const stepX = pts.length > 1 ? plotW / (pts.length - 1) : 0;
+                  const getX = (i: number) => (pts.length === 1 ? padL + plotW / 2 : padL + i * stepX);
+                  const getY = (v: number) => padT + plotH - (v / maxGrowth) * plotH;
+                  const userPts = pts.map((p, i) => `${getX(i)},${getY(p.users)}`).join(' ');
+                  const wsPts = pts.map((p, i) => `${getX(i)},${getY(p.workspaces)}`).join(' ');
+                  const userArea = pts.length > 0
+                    ? `${getX(0)},${padT + plotH} ${userPts} ${getX(pts.length - 1)},${padT + plotH}`
+                    : '';
+
+                  return (
+                    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
+                      <defs>
+                        <linearGradient id="platformUserAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#7c3aed" stopOpacity="0.22" />
+                          <stop offset="100%" stopColor="#7c3aed" stopOpacity="0.01" />
+                        </linearGradient>
+                      </defs>
+                      {[0, 0.5, 1].map(frac => {
+                        const y = padT + plotH * (1 - frac);
+                        const tickVal = Math.round(maxGrowth * frac);
+                        return (
+                          <g key={frac}>
+                            <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
+                            <text x={padL - 6} y={y + 3.5} textAnchor="end" fontSize="11" fill="var(--text-muted)">{tickVal}</text>
+                          </g>
+                        );
+                      })}
+                      {userArea && <polygon points={userArea} fill="url(#platformUserAreaGrad)" />}
+                      {pts.length > 1 && (
+                        <>
+                          <polyline fill="none" stroke="#7c3aed" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" points={userPts} />
+                          <polyline fill="none" stroke="#10b981" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" points={wsPts} />
+                        </>
+                      )}
+                      {pts.map((p, i) => {
+                        const cx = getX(i);
+                        const uy = getY(p.users);
+                        const wy = getY(p.workspaces);
+                        return (
+                          <g key={p.label}>
+                            <circle cx={cx} cy={uy} r="4.5" fill="#7c3aed" stroke="var(--panel-bg)" strokeWidth="1.5">
+                              <title>{`${p.label}: ${p.users} new users`}</title>
+                            </circle>
+                            <circle cx={cx} cy={wy} r="4.5" fill="#10b981" stroke="var(--panel-bg)" strokeWidth="1.5">
+                              <title>{`${p.label}: ${p.workspaces} new workspaces`}</title>
+                            </circle>
+                            <text x={cx} y={H - 6} textAnchor="middle" fontSize="11" fill="var(--text-muted)">{p.label}</text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  );
+                })()}
+              </div>
+
+              <div style={{ padding: '1rem 1.15rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--background)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Feature Adoption Across Workspaces</span>
+                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>{stats.summary.totalWorkspaces} total workspace{stats.summary.totalWorkspaces === 1 ? '' : 's'}</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {stats.featureAdoption.map(f => {
+                    const pct = stats.summary.totalWorkspaces > 0 ? Math.round((f.workspacesUsing / stats.summary.totalWorkspaces) * 100) : 0;
+                    return (
+                      <div key={f.feature}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', marginBottom: '5px', gap: '8px' }}>
+                          <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>{f.feature}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                              {f.totalItems.toLocaleString()} items
+                            </span>
+                            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary)', background: 'var(--primary-glow)', padding: '1px 7px', borderRadius: '999px' }}>
+                              {pct}% ({f.workspacesUsing}/{stats.summary.totalWorkspaces})
+                            </span>
+                          </div>
+                        </div>
+                        <div style={{ height: '7px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
+                          <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, #7c3aed, #6366f1)', borderRadius: '999px' }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                className="config-input"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search accounts or workspaces by name/email..."
+                style={{ maxWidth: '340px', width: '100%' }}
+              />
+              <button type="button" onClick={() => void loadStats()} className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 12px' }}>
+                Refresh
+              </button>
+            </div>
+
+            {/* Per-Workspace Activity */}
+            <div>
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
+                Workspace Activity ({filteredWorkspaces.length})
+              </div>
+              <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden' }}>
+                <table className="grid-table" style={{ width: '100%' }}>
+                  <thead>
+                    <tr>
+                      <th>Workspace</th>
+                      <th>Owner</th>
+                      <th>Members</th>
+                      <th>Tasks</th>
+                      <th>ClickUp</th>
+                      <th>Comms</th>
+                      <th>Doc Views</th>
+                      <th>Last Active</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredWorkspaces.map(w => (
+                      <tr
+                        key={w.id}
+                        onClick={() => void openWorkspaceTabsModal(w)}
+                        style={{ cursor: 'pointer' }}
+                        title="Click to inspect all tabs, task counts & visit history"
+                      >
+                        <td style={{ fontWeight: 700, color: 'var(--primary)' }}>{w.name}</td>
+                        <td style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{w.ownerEmail}</td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedWsMembers({ workspaceName: w.name, members: w.members || [] });
+                            }}
+                            style={{
+                              background: 'var(--primary-glow)',
+                              color: 'var(--primary)',
+                              border: 'none',
+                              borderRadius: '999px',
+                              padding: '2px 10px',
+                              fontWeight: 700,
+                              fontSize: '0.76rem',
+                              cursor: 'pointer'
+                            }}
+                            title="Click to view workspace members"
+                          >
+                            {w.memberCount}
+                          </button>
+                        </td>
+                        <td>{w.taskCount}</td>
+                        <td>{w.clickupCount}</td>
+                        <td>{w.campaignCount}</td>
+                        <td>{w.docViews}</td>
+                        <td style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>
+                          {w.lastActiveAt ? new Date(w.lastActiveAt).toLocaleDateString() : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {selectedWsTabs && (
+        <div
+          onClick={() => setSelectedWsTabs(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1.5rem' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '820px', maxWidth: '95vw', maxHeight: '84vh', display: 'flex', flexDirection: 'column', background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '14px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', overflow: 'hidden' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.25rem', borderBottom: '1px solid var(--border)' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>{selectedWsTabs.workspaceName} — Tabs &amp; Activity</h3>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                  {selectedWsTabs.mostVisitedTab ? (
+                    <>
+                      Most Visited Tab:{' '}
+                      <strong style={{ color: 'var(--primary)' }}>
+                        {selectedWsTabs.mostVisitedTab.label} ({selectedWsTabs.mostVisitedTab.visitCount} visits)
+                      </strong>
+                    </>
+                  ) : (
+                    'Tab visit tracking starts as you navigate tabs'
+                  )}
+                </div>
+              </div>
+              <button type="button" onClick={() => setSelectedWsTabs(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ overflowY: 'auto', flex: 1 }}>
+              {selectedWsTabs.loading ? (
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>Loading workspace tabs...</div>
+              ) : (
+                <table className="grid-table" style={{ width: '100%' }}>
+                  <thead>
+                    <tr>
+                      <th>Tab</th>
+                      <th>Section</th>
+                      <th>Tasks / Items</th>
+                      <th>Visits</th>
+                      <th>Last Visited</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedWsTabs.tabs.map(t => {
+                      const isMostVisited = selectedWsTabs.mostVisitedTab?.id === t.id;
+                      return (
+                        <tr key={t.id} style={isMostVisited ? { background: 'var(--primary-glow)' } : undefined}>
+                          <td style={{ fontWeight: 700 }}>
+                            {t.label}
+                            {isMostVisited && (
+                              <span style={{ marginLeft: '8px', fontSize: '0.66rem', fontWeight: 700, color: 'var(--primary)', padding: '1px 6px', borderRadius: '999px', border: '1px solid var(--primary)' }}>
+                                Most Visited
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{t.group}</td>
+                          <td style={{ fontWeight: 600 }}>{t.taskCount === null ? '—' : t.taskCount}</td>
+                          <td style={{ fontWeight: 600 }}>{t.visitCount}</td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                            {t.lastVisitedAt ? new Date(t.lastVisitedAt).toLocaleString() : 'Not visited yet'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedWsMembers && (
+        <div
+          onClick={() => setSelectedWsMembers(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1.5rem' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '760px', maxWidth: '95vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column', background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '14px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', overflow: 'hidden' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.25rem', borderBottom: '1px solid var(--border)' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>{selectedWsMembers.workspaceName} — Members ({selectedWsMembers.members.length})</h3>
+              </div>
+              <button type="button" onClick={() => setSelectedWsMembers(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ overflowY: 'auto', flex: 1 }}>
+              <table className="grid-table" style={{ width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Owned</th>
+                    <th>Joined</th>
+                    <th>Signed Up</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedWsMembers.members.map((m: any) => (
+                    <tr key={`${m.id}-${m.email}`}>
+                      <td style={{ fontWeight: 600 }}>{m.name}</td>
+                      <td style={{ color: 'var(--text-secondary)' }}>{m.email}</td>
+                      <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{m.role}</td>
+                      <td>{m.workspacesOwned} / 2</td>
+                      <td>{m.workspacesJoined}</td>
+                      <td style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                        {m.signedUpAt ? new Date(m.signedUpAt).toLocaleDateString() : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </SectionCard>
+  );
+};
 
 const LockedIntegrationsView: React.FC = () => {
   return (
@@ -7242,9 +7819,11 @@ const SpeakersAndTeamSection: React.FC = () => {
 };
 
 export const ConfigSection: React.FC = () => {
-  const { currentUser } = useDashboard();
+  const { currentUser, workspaces } = useDashboard();
   const isCurrentUserAdmin = currentUser ? (currentUser.isAdmin !== false) : false;
+  const isPlatformOwner = workspaces.some(w => w.id === 'ws-default' && w.role === 'owner');
   const [activeTab, setActiveTab] = useState<ConfigTab>('speakers');
+  const visibleTabs = CONFIG_TABS.filter(t => t.id !== 'platform' || isPlatformOwner);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -7259,8 +7838,8 @@ export const ConfigSection: React.FC = () => {
         padding: '1rem 2rem',
       }}>
         {/* Tab bar */}
-        <div style={{ display: 'flex', gap: '0.25rem' }}>
-          {CONFIG_TABS.map(tab => {
+        <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
+          {visibleTabs.map(tab => {
             const isActive = activeTab === tab.id;
             const isLocked = tab.id === 'integrations' && !isCurrentUserAdmin;
             return (
@@ -7313,6 +7892,7 @@ export const ConfigSection: React.FC = () => {
           {activeTab === 'forms' && <FormBuilderSection />}
           {activeTab === 'calendar' && <CalendarConfigSection />}
           {activeTab === 'schedule' && <WorkingScheduleSection />}
+          {activeTab === 'platform' && isPlatformOwner && <PlatformStatsSection />}
         </div>
       </div>
     </div>
