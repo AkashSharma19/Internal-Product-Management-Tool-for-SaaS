@@ -674,7 +674,7 @@ export default async function handler(req: any, res: any) {
             ...studentMeetings.map((i: any) => mapRow('studentMeetings', stakeholderLabels['meetings'] || 'Stakeholder 3', i.summary || i.cohort, i)),
             ...adminCalls.map((i: any) => mapRow('adminCalls', `${stakeholderLabels['admin'] || 'Stakeholder 2'} (Call)`, i.cohortTopic, i)),
             ...tarunSirMeetings.map((i: any) => mapRow('tarunSirMeetings', stakeholderLabels['tarun-meetings'] || 'Stakeholder 1', i.cohortTopic, i)),
-            ...stakeholderMeetings.map((i: any) => mapRow('stakeholderMeetings', stakeholderLabels[i.tabId] || 'Stakeholder Meetings', i.topic, i)),
+            ...stakeholderMeetings.map((i: any) => mapRow('stakeholderMeetings', stakeholderLabels[i.tabId] || 'Stakeholder Meetings', i.cohortTopic || i.topic, i)),
             ...contentItems.map((i: any) => mapRow('contentItems', 'Content Pipeline', i.module, i)),
             ...dailyIssues.map((i: any) => {
               const isReq = ['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript'].includes(i.type);
@@ -1124,9 +1124,73 @@ export default async function handler(req: any, res: any) {
             const totalPages = Math.ceil(totalItems / limit) || 1;
             const activePage = Math.min(page, totalPages);
             const startIndex = (activePage - 1) * limit;
+
+            const computeDrilldownDuration = (item: any): { durationDays: number | null; durationHours: number | null } => {
+              let days: number | null = null;
+              if (bucket === 'milestone-poc' && rowMilestonePoc) {
+                const pocNeedle = rowMilestonePoc.trim().toLowerCase();
+                const stageDefs = [
+                  { poc: item.productDeadlinePoc, done: item.productDeadlineCompleted, start: item.createdAt, end: item.productDeadline },
+                  { poc: item.uiuxPoc, done: item.uiuxCompleted, start: item.productDeadline || item.createdAt, end: item.uiux },
+                  { poc: item.reviewPoc, done: item.reviewCompleted, start: item.uiux || item.productDeadline || item.createdAt, end: item.review },
+                  { poc: item.deadlinePoc, done: item.deadlineCompleted, start: item.review || item.uiux || item.productDeadline || item.createdAt, end: item.deadline },
+                  { poc: item.finalReleasePoc, done: item.finalReleaseCompleted, start: item.deadline || item.review || item.uiux || item.productDeadline || item.createdAt, end: item.finalRelease }
+                ];
+                let sum = 0;
+                let hasAny = false;
+                stageDefs.forEach(st => {
+                  const pocList = String(st.poc || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+                  if (!pocList.includes(pocNeedle)) return;
+                  if (milestoneFilter === 'completed' && !st.done) return;
+                  if (milestoneFilter === 'overdue') {
+                    const iso = toIsoStringDate(st.end);
+                    if (st.done || !iso || iso >= todayIso) return;
+                  }
+                  const endRef = st.done ? st.end : (st.end || todayIso);
+                  const d = st.start && endRef ? getWorkingDaysDiffServer(st.start, endRef) : null;
+                  if (d !== null && d >= 0) {
+                    sum += d;
+                    hasAny = true;
+                  }
+                });
+                days = hasAny ? sum : null;
+              } else if (bucket === 'stage' && stageIndexStr !== null) {
+                const idx = parseInt(stageIndexStr, 10);
+                const pairs: Array<[string, string]> = [
+                  [item.createdAt, item.productDeadline],
+                  [item.productDeadline || item.createdAt, item.uiux],
+                  [item.uiux || item.productDeadline || item.createdAt, item.review],
+                  [item.review || item.uiux || item.productDeadline || item.createdAt, item.deadline],
+                  [item.deadline || item.review || item.uiux || item.productDeadline || item.createdAt, item.finalRelease]
+                ];
+                const pair = pairs[idx];
+                if (pair && pair[0] && pair[1]) {
+                  const d = getWorkingDaysDiffServer(pair[0], pair[1]);
+                  if (d !== null && d >= 0) days = d;
+                }
+              } else if (item.createdAt) {
+                const endRef = isReleased(item)
+                  ? (item.finalRelease || item.committedDate)
+                  : todayIso;
+                if (endRef) {
+                  const d = getWorkingDaysDiffServer(item.createdAt, endRef);
+                  if (d !== null && d >= 0) days = d;
+                }
+              }
+              return {
+                durationDays: days,
+                durationHours: days !== null ? Math.round(days * workingHoursPerDayVal * 10) / 10 : null
+              };
+            };
+
+            const pageItems = matching.slice(startIndex, startIndex + limit).map((item: any) => ({
+              ...item,
+              ...computeDrilldownDuration(item)
+            }));
+
             return res.status(200).json({
               success: true,
-              data: matching.slice(startIndex, startIndex + limit),
+              data: pageItems,
               totalItems,
               totalPages,
               page: activePage
@@ -2107,7 +2171,7 @@ export default async function handler(req: any, res: any) {
             AMASessionModel.find(NOT_DELETED_FILTER, 'id date cohort topic speaker link status pinned discussion').lean(),
             AdminCallModel.find(NOT_DELETED_FILTER, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
-            StakeholderMeetingModel.find(NOT_DELETED_FILTER, 'id tabId date topic poc status discussion actions').lean(),
+            StakeholderMeetingModel.find(NOT_DELETED_FILTER, 'id tabId date cohortTopic adminPoc status discussion actions').lean(),
             FeedbackFormConfigModel.find({}).lean(),
             FeedbackSubmissionModel.find({}).lean(),
             GlobalSettingsModel.findOne({ key: 'stakeholderTabs' }).lean()
@@ -3417,13 +3481,14 @@ export default async function handler(req: any, res: any) {
              'Specs', 'UI/UX', 'Review', 'Dev', 'Release', 'Commited'
            ];
 
-          const [productsRaw, projectsRaw, amaSessionsRaw, meetingsRaw, adminCallsRaw, tarunSirMeetingsRaw, contentRaw, issuesRaw, campaignsRaw] = await Promise.all([
+          const [productsRaw, projectsRaw, amaSessionsRaw, meetingsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw, contentRaw, issuesRaw, campaignsRaw] = await Promise.all([
             ProductItemModel.find(NOT_DELETED_FILTER).lean(),
             StudentProjectModel.find(NOT_DELETED_FILTER).lean(),
             AMASessionModel.find(NOT_DELETED_FILTER).lean(),
             StudentMeetingModel.find(NOT_DELETED_FILTER).lean(),
             AdminCallModel.find(NOT_DELETED_FILTER).lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER).lean(),
+            StakeholderMeetingModel.find(NOT_DELETED_FILTER).lean(),
             ContentItemModel.find(NOT_DELETED_FILTER).lean(),
             DailyIssueModel.find(NOT_DELETED_FILTER).lean(),
             isPublic ? Promise.resolve([]) : CampaignModel.find({}).lean()
@@ -3435,6 +3500,7 @@ export default async function handler(req: any, res: any) {
           const meetings = meetingsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
           const adminCalls = adminCallsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
           const tarunSirMeetings = tarunSirMeetingsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
+          const stakeholderMeetings = stakeholderMeetingsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
           const content = contentRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
           const issues = issuesRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
           const campaigns = campaignsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
@@ -3498,7 +3564,7 @@ export default async function handler(req: any, res: any) {
 
           const isLinkedToMeetingOrCall = (notes: string | undefined) => {
             if (!notes) return false;
-            return notes.includes('AMA Session ID:') || notes.includes('Admin Call ID:') || notes.includes('Tarun Sir Meeting ID:');
+            return notes.includes('AMA Session ID:') || notes.includes('Admin Call ID:') || notes.includes('Tarun Sir Meeting ID:') || notes.includes('Stakeholder Meeting ID:');
           };
 
           const addEvent = (
@@ -3524,6 +3590,7 @@ export default async function handler(req: any, res: any) {
               if (tab === 'meetings' && !allowedSources.includes('meetings')) return;
               if (tab === 'admin' && !allowedSources.includes('admin')) return;
               if (tab === 'tarun-meetings' && !allowedSources.includes('tarun-meetings')) return;
+              if (tab.startsWith('stakeholder-') && !allowedSources.includes(tab)) return;
               if (tab === 'content' && !allowedSources.includes('content')) return;
               if (tab === 'issues' && !allowedSources.includes('issues')) return;
 
@@ -3666,6 +3733,24 @@ export default async function handler(req: any, res: any) {
               addEvent(task.id, tarunLabel, task.feature, 'Dev', task.deadline, !!task.deadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
               addEvent(task.id, tarunLabel, task.feature, 'Final Release', task.finalRelease, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
               addEvent(task.id, tarunLabel, task.feature, 'Commited', task.committedDate, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
+            });
+          });
+
+          stakeholderMeetings.forEach((item: any) => {
+            const shLabel = stakeholderLabels[item.tabId] || 'Stakeholder Meetings';
+            const linked = products.filter(p =>
+              !p.id.startsWith('prod-temp-') &&
+              p.notes &&
+              p.notes.includes(`Stakeholder Meeting ID: ${item.id}`)
+            );
+            linked.forEach((task: any) => {
+              const isOverallCompleted = isCompletedStatus(task.status);
+              addEvent(task.id, shLabel, task.feature, 'Specs', task.productDeadline, !!task.productDeadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, item.tabId || 'stakeholder');
+              addEvent(task.id, shLabel, task.feature, 'UI/UX', task.uiux, !!task.uiuxCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, item.tabId || 'stakeholder');
+              addEvent(task.id, shLabel, task.feature, 'Review', task.review, !!task.reviewCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, item.tabId || 'stakeholder');
+              addEvent(task.id, shLabel, task.feature, 'Dev', task.deadline, !!task.deadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, item.tabId || 'stakeholder');
+              addEvent(task.id, shLabel, task.feature, 'Final Release', task.finalRelease, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, item.tabId || 'stakeholder');
+              addEvent(task.id, shLabel, task.feature, 'Commited', task.committedDate, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, item.tabId || 'stakeholder');
             });
           });
 
@@ -5909,6 +5994,7 @@ export default async function handler(req: any, res: any) {
             studentMeetings,
             adminCalls,
             tarunSirMeetings,
+            stakeholderMeetings,
             contentItems,
             dailyIssues
           ] = await Promise.all([
@@ -5996,6 +6082,16 @@ export default async function handler(req: any, res: any) {
                 { contact: regex },
                 { poc: regex },
                 { taskLink: regex }
+              ]
+            }).limit(10).lean(),
+
+            modelsMap['stakeholderMeetings'].find({
+              ...NOT_DELETED_FILTER,
+              $or: [
+                { cohortTopic: regex },
+                { adminPoc: regex },
+                { discussion: regex },
+                { actions: regex }
               ]
             }).limit(10).lean()
           ]);
@@ -6094,6 +6190,20 @@ export default async function handler(req: any, res: any) {
               subtitle: `Date: ${item.date} • POC: ${item.adminPoc} • Actions: ${item.actions ? item.actions.substring(0, 60) : ''}`,
               category: stakeholderLabelsSearch['tarun-meetings'] || 'Stakeholder 1',
               tab: 'tarun-meetings',
+              rawItem: { ...item, id: itemId }
+            });
+          });
+
+          // 7b. Custom Stakeholder Meetings
+          (stakeholderMeetings || []).forEach((item: any) => {
+            const itemId = item.id || String(item._id);
+            const shLabel = stakeholderLabelsSearch[item.tabId] || 'Stakeholder Meetings';
+            resultsList.push({
+              id: `sh-${itemId}`,
+              title: `${shLabel}: ${item.cohortTopic}`,
+              subtitle: `Date: ${item.date} • POC: ${item.adminPoc || 'Unassigned'} • Actions: ${item.actions ? item.actions.substring(0, 60) : ''}`,
+              category: shLabel,
+              tab: item.tabId || 'tarun-meetings',
               rawItem: { ...item, id: itemId }
             });
           });
@@ -8139,6 +8249,10 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
         const smtpPortSet = await GlobalSettings.findOne({ key: 'digestSMTPPort' }).lean();
         const smtpUserSet = await GlobalSettings.findOne({ key: 'digestSMTPUser' }).lean();
         const smtpPassSet = await GlobalSettings.findOne({ key: 'digestSMTPPass' }).lean();
+        const stakeholderTabsSet = await GlobalSettings.findOne({ key: 'stakeholderTabs' }).lean();
+        const workspaceNameSet = await GlobalSettings.findOne({ key: 'workspaceName' }).lean();
+        const { labelMap: digestStakeholderLabels } = getStakeholderTabsFromSettings(stakeholderTabsSet);
+        const digestWorkspaceName = (workspaceNameSet as any)?.value || 'ProductShip';
 
         const recipient = testRecipient || recipientSet?.value || '';
         const smtpHost = smtpHostSet?.value || '';
@@ -8404,7 +8518,7 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
                           <tr>
                             <td style="vertical-align: middle;">
                               <span style="font-size: 24px; vertical-align: middle; margin-right: 8px;">🚢</span>
-                              <span style="font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: -0.5px; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; vertical-align: middle;">Product Ship</span>
+                              <span style="font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: -0.5px; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; vertical-align: middle;">${digestWorkspaceName}</span>
                             </td>
                             <td align="right" style="vertical-align: middle;">
                               <span style="font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">Sync Digest</span>
@@ -8492,10 +8606,10 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
                             <th align="right" style="padding: 10px 14px; font-size: 10px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #e2e8f0; width: 100px; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">Progress</th>
                           </tr>
 
-                          <!-- Tarun Sir Meetings Row -->
+                          <!-- Stakeholder 1 Row -->
                           <tr>
                             <td align="left" style="padding: 12px 14px; font-size: 12px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                              👑 Tarun Sir Meetings <span style="font-weight: 400; color: #64748b; font-size: 11px;">(${tarunCallsCount} calls)</span>
+                              ${digestStakeholderLabels['tarun-meetings'] || 'Stakeholder 1'} <span style="font-weight: 400; color: #64748b; font-size: 11px;">(${tarunCallsCount} calls)</span>
                             </td>
                             <td align="right" style="padding: 12px 14px; font-size: 12px; font-weight: 700; color: #ea580c; border-bottom: 1px solid #e2e8f0; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                               ${tarunPending} / ${tarunTotal} pending
@@ -8505,10 +8619,10 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
                             </td>
                           </tr>
 
-                          <!-- Weekly Calls Row -->
+                          <!-- Stakeholder 2 Row -->
                           <tr>
                             <td align="left" style="padding: 12px 14px; font-size: 12px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                              📞 Weekly Calls <span style="font-weight: 400; color: #64748b; font-size: 11px;">(${weeklyCallsCount} calls)</span>
+                              📞 ${digestStakeholderLabels['admin'] || 'Stakeholder 2'} <span style="font-weight: 400; color: #64748b; font-size: 11px;">(${weeklyCallsCount} calls)</span>
                             </td>
                             <td align="right" style="padding: 12px 14px; font-size: 12px; font-weight: 700; color: #ea580c; border-bottom: 1px solid #e2e8f0; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                               ${adminPending} / ${adminTotal} pending
@@ -8518,10 +8632,10 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
                             </td>
                           </tr>
 
-                          <!-- AMA Sessions Row -->
+                          <!-- Stakeholder 3 Row -->
                           <tr>
                             <td align="left" style="padding: 12px 14px; font-size: 12px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                              🎥 AMA Sessions <span style="font-weight: 400; color: #64748b; font-size: 11px;">(${amaCallsCount} sessions)</span>
+                              🎥 ${digestStakeholderLabels['meetings'] || 'Stakeholder 3'} <span style="font-weight: 400; color: #64748b; font-size: 11px;">(${amaCallsCount} sessions)</span>
                             </td>
                             <td align="right" style="padding: 12px 14px; font-size: 12px; font-weight: 700; color: #2563eb; border-bottom: 1px solid #e2e8f0; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                               ${amaPending} / ${amaTotal} pending

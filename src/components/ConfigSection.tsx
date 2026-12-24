@@ -5247,13 +5247,16 @@ const CalendarConfigSection: React.FC = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const { getStakeholderTabLabel } = useDashboard();
+  const { stakeholderTabs, getStakeholderTabLabel } = useDashboard();
   const CALENDAR_SOURCES = [
     { id: 'product',        label: 'Priority Requests',      description: 'Milestones like Specs, UI/UX, Dev, and Final Release deadlines' },
     { id: 'projects',       label: 'Student Projects',       description: 'Milestones and specs deadlines for student projects' },
     { id: 'meetings',       label: getStakeholderTabLabel('meetings'), description: 'Scheduled AMA Sessions and Student Meetings deadlines' },
     { id: 'admin',          label: getStakeholderTabLabel('admin'),    description: 'Scheduled call dates and follow-up deadlines' },
     { id: 'tarun-meetings', label: getStakeholderTabLabel('tarun-meetings'), description: 'Scheduled meeting dates' },
+    ...stakeholderTabs
+      .filter(t => !t.legacyKey)
+      .map(t => ({ id: t.id, label: t.label, description: 'Scheduled stakeholder meeting dates' })),
     { id: 'issues',         label: 'Daily Needs',            description: 'Reported bugs and UX needs resolution deadlines' },
   ];
 
@@ -5484,7 +5487,9 @@ const EmailDigestSettingsSection: React.FC = () => {
     digestTime, updateDigestTime,
     digestDayOfWeek, updateDigestDayOfWeek,
     canUserEdit,
-    sendEmailDigest
+    sendEmailDigest,
+    workspaceName,
+    getStakeholderTabLabel
   } = useDashboard();
 
   const [recipient, setRecipient] = useState(digestRecipient);
@@ -5834,19 +5839,19 @@ const EmailDigestSettingsSection: React.FC = () => {
               <div>
                 <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>From:</span>{' '}
                 <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
-                  {smtpUser ? `ProductShip Console <${smtpUser}>` : 'ProductShip Console <digest@productship.com>'}
+                  {smtpUser ? `${workspaceName} Console <${smtpUser}>` : `${workspaceName} Console <digest@company.com>`}
                 </span>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>To:</span>{' '}
                 <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
-                  {recipient || 'Tarun Sir & Team <recipient@company.com>'}
+                  {recipient || 'Stakeholder & Team <recipient@company.com>'}
                 </span>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Subject:</span>{' '}
                 <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
-                  🚢 ProductShip Digest — Feature Delivery & Status
+                  {workspaceName} Digest — Feature Delivery & Status
                 </span>
               </div>
             </div>
@@ -5873,7 +5878,7 @@ const EmailDigestSettingsSection: React.FC = () => {
                   <span style={{ fontSize: '20px' }}>🚢</span>
                   <div>
                     <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 800, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                      ProductShip
+                      {workspaceName}
                     </h2>
                     <span style={{ fontSize: '10px', color: '#64748b', fontWeight: 500 }}>
                       Feature Delivery & Status Sync
@@ -5952,7 +5957,7 @@ const EmailDigestSettingsSection: React.FC = () => {
                   <tbody>
                     <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '10px 8px', fontWeight: 600, color: '#1e293b' }}>
-                        👑 Tarun Sir Meetings <span style={{ fontWeight: 400, color: '#64748b', fontSize: '11px' }}>(3 calls)</span>
+                        {getStakeholderTabLabel('tarun-meetings')} <span style={{ fontWeight: 400, color: '#64748b', fontSize: '11px' }}>(3 calls)</span>
                       </td>
                       <td style={{ padding: '10px 8px', textAlign: 'right', fontWeight: 700, color: '#f97316' }}>
                         10 / 20 pending
@@ -6527,11 +6532,27 @@ const WorkingScheduleSection: React.FC = () => {
 };
 
 const StakeholderTabsSection: React.FC = () => {
-  const { stakeholderTabs, updateStakeholderTabs, canUserEdit, confirm, alert } = useDashboard();
+  const { stakeholderTabs, updateStakeholderTabs, workspaceName, workspaceLogoUrl, updateWorkspaceBranding, canUserEdit, confirm, alert } = useDashboard();
   const [newTabName, setNewTabName] = useState('');
   const [newTabColor, setNewTabColor] = useState('#7b61ff');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+  const [brandName, setBrandName] = useState(workspaceName);
+  const [brandLogo, setBrandLogo] = useState(workspaceLogoUrl);
+  const [brandSaved, setBrandSaved] = useState(false);
+
+  useEffect(() => {
+    setBrandName(workspaceName);
+    setBrandLogo(workspaceLogoUrl);
+  }, [workspaceName, workspaceLogoUrl]);
+
+  const handleSaveBranding = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canUserEdit) return;
+    updateWorkspaceBranding(brandName, brandLogo);
+    setBrandSaved(true);
+    setTimeout(() => setBrandSaved(false), 2000);
+  };
 
   const sortedTabs = [...stakeholderTabs].sort((a, b) => (a.order || 0) - (b.order || 0));
 
@@ -6576,11 +6597,50 @@ const StakeholderTabsSection: React.FC = () => {
   };
 
   return (
-    <SectionCard
-      icon={<Users size={16} />}
-      title="Stakeholder Meeting Tabs"
-      subtitle="Customize the stakeholder meeting tabs in the left sidebar or add new stakeholder streams without affecting existing data"
-    >
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <SectionCard
+        icon={<Sparkles size={16} />}
+        title="Workspace Branding"
+        subtitle="Customize the application name and logo shown in the sidebar, login screen, shared docs, and email digests"
+      >
+        <form onSubmit={handleSaveBranding} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.75rem', alignItems: 'end' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Workspace Name</label>
+            <input
+              type="text"
+              className="config-input"
+              disabled={!canUserEdit}
+              value={brandName}
+              onChange={(e) => setBrandName(e.target.value)}
+              placeholder="e.g. Acme Product Ops"
+              style={{ width: '100%' }}
+            />
+          </div>
+          <div>
+            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Logo Image URL (optional)</label>
+            <input
+              type="url"
+              className="config-input"
+              disabled={!canUserEdit}
+              value={brandLogo}
+              onChange={(e) => setBrandLogo(e.target.value)}
+              placeholder="https://example.com/logo.png"
+              style={{ width: '100%' }}
+            />
+          </div>
+          {canUserEdit && (
+            <button type="submit" className="btn btn-primary" style={{ height: '38px', padding: '0 16px' }}>
+              {brandSaved ? 'Saved ✓' : 'Save Branding'}
+            </button>
+          )}
+        </form>
+      </SectionCard>
+
+      <SectionCard
+        icon={<Users size={16} />}
+        title="Stakeholder Meeting Tabs"
+        subtitle="Customize the stakeholder meeting tabs in the left sidebar or add new stakeholder streams without affecting existing data"
+      >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '720px' }}>
         {canUserEdit && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -6689,7 +6749,8 @@ const StakeholderTabsSection: React.FC = () => {
           })}
         </div>
       </div>
-    </SectionCard>
+      </SectionCard>
+    </div>
   );
 };
 

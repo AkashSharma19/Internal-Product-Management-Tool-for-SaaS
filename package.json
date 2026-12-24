@@ -8,6 +8,7 @@
     "dev:server": "npm run build:server && node --env-file-if-exists=.env --env-file-if-exists=.env.local server-dist/server/server.js",
     "build": "tsc -b && vite build",
     "build:server": "tsc -p tsconfig.server.json",
+    "test": "tsc -p tsconfig.test.json && node --test test-dist/tests/*.test.js",
     "lint": "eslint .",
     "preview": "vite preview",
     "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local server-dist/server/server.js",

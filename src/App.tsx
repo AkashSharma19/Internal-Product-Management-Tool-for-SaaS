@@ -17,17 +17,18 @@ import {
   RepositoryView,
   ChallengesTable
 } from './components/Tables';
-import { ConfigSection } from './components/ConfigSection';
 import { DashboardOverview } from './components/DashboardOverview';
-import { CalendarView } from './components/CalendarView';
 import { PublicFeedbackForm } from './components/PublicFeedbackForm';
-import { TeamView } from './components/TeamView';
-import { CampaignBuilder } from './components/CampaignBuilder';
-import { DeletedTasksView } from './components/DeletedTasksView';
 import { StakeholderMeetingsTable } from './components/tables/StakeholderMeetingsTable';
-import { AnalyticsView } from './components/AnalyticsView';
-import { MyTasksView } from './components/MyTasksView';
 import { ALL_APP_TAB_IDS, canUserAccessTab } from './constants/tabs';
+
+const ConfigSection = React.lazy(() => import('./components/ConfigSection').then(m => ({ default: m.ConfigSection })));
+const CalendarView = React.lazy(() => import('./components/CalendarView').then(m => ({ default: m.CalendarView })));
+const TeamView = React.lazy(() => import('./components/TeamView').then(m => ({ default: m.TeamView })));
+const CampaignBuilder = React.lazy(() => import('./components/CampaignBuilder').then(m => ({ default: m.CampaignBuilder })));
+const DeletedTasksView = React.lazy(() => import('./components/DeletedTasksView').then(m => ({ default: m.DeletedTasksView })));
+const AnalyticsView = React.lazy(() => import('./components/AnalyticsView').then(m => ({ default: m.AnalyticsView })));
+const MyTasksView = React.lazy(() => import('./components/MyTasksView').then(m => ({ default: m.MyTasksView })));
 import {
   LayoutDashboard,
   CheckSquare,
@@ -134,7 +135,7 @@ const AvatarCircle: React.FC<{ name: string }> = ({ name }) => {
 };
 
 const LoginView: React.FC = () => {
-  const { loginUserByEmail, googleClientId, isLoading } = useDashboard();
+  const { loginUserByEmail, googleClientId, isLoading, workspaceName, workspaceLogoUrl } = useDashboard();
   const [error, setError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0); // 0 = Testimonial 1, 1 = Dashboard Card, 2 = Testimonial 2
@@ -212,8 +213,12 @@ const LoginView: React.FC = () => {
       <div className="login-auth-panel">
         {/* Brand Header */}
         <div className="login-brand-header">
-          <ProductShipLogo size={38} />
-          <span className="login-brand-name">ProductShip</span>
+          {workspaceLogoUrl ? (
+            <img src={workspaceLogoUrl} alt={workspaceName} style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'contain' }} />
+          ) : (
+            <ProductShipLogo size={38} />
+          )}
+          <span className="login-brand-name">{workspaceName}</span>
         </div>
 
         {/* Welcome Text & Google Sign-In */}
@@ -443,6 +448,7 @@ const CommandPalette: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     amaSessions,
     studentMeetings,
     adminCalls,
+    stakeholderMeetings,
     contentItems,
     dailyIssues,
     setActiveTab,
@@ -558,8 +564,23 @@ const CommandPalette: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         id: `admin-${item.id}`,
         title: item.cohortTopic,
         subtitle: `Date: ${item.date} • POC: ${item.adminPoc} • Actions: ${item.actions ? item.actions.substring(0, 60) : ''}`,
-        category: 'Admin Calls',
+        category: getStakeholderTabLabel('admin'),
         tab: 'admin',
+        onSelect: () => {
+          setHighlightedCallId(item.id);
+          setMeetingSearchQuery(item.cohortTopic);
+        },
+        searchContent: ''
+      });
+    });
+
+    stakeholderMeetings.slice(0, 2).forEach(item => {
+      list.push({
+        id: `sh-${item.id}`,
+        title: item.cohortTopic,
+        subtitle: `Date: ${item.date} • POC: ${item.adminPoc || 'Unassigned'} • Actions: ${item.actions ? item.actions.substring(0, 60) : ''}`,
+        category: getStakeholderTabLabel(item.tabId),
+        tab: item.tabId,
         onSelect: () => {
           setHighlightedCallId(item.id);
           setMeetingSearchQuery(item.cohortTopic);
@@ -642,6 +663,11 @@ const CommandPalette: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             onSelect = () => {
               setHighlightedCallId(raw.id);
               setMeetingSearchQuery(raw.cohortTopic);
+            };
+          } else if (item.tab?.startsWith('stakeholder-')) {
+            onSelect = () => {
+              setHighlightedCallId(raw.id);
+              setMeetingSearchQuery(raw.cohortTopic || '');
             };
           } else if (item.category === 'Content Pipeline') {
             onSelect = () => setPreviewProductId(raw.id);
@@ -906,7 +932,9 @@ const DashboardContent: React.FC = () => {
     loadedTabs,
     unreleasedMeetingCounts,
     fetchUnreleasedMeetingCounts,
-    stakeholderTabs
+    stakeholderTabs,
+    workspaceName,
+    workspaceLogoUrl
   } = useDashboard();
   const [isCollapsed, setIsCollapsed] = React.useState(true);
   const [hoveredNavTip, setHoveredNavTip] = React.useState<{ label: string; sub?: string; top: number; left: number } | null>(null);
@@ -1067,7 +1095,7 @@ const DashboardContent: React.FC = () => {
     const docPoc = (publicDoc.poc || '').toLowerCase().trim();
     
     // Admin override check
-    const isAdmin = userName.includes('tarun') || currentUser.id === 'speaker-1' || currentUser.role === 'Admin';
+    const isAdmin = currentUser.isAdmin !== false || currentUser.id === 'speaker-1' || currentUser.role === 'Admin';
     if (isAdmin) return true;
     
     // POC string check
@@ -1441,8 +1469,12 @@ const DashboardContent: React.FC = () => {
             height: '56px', boxSizing: 'border-box', flexShrink: 0
           }}>
             <div className="header-logo" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: 800, color: 'var(--text-primary)' }} onClick={() => window.location.href = '/'}>
-              <ProductShipLogo size={20} />
-              <span>ProductShip Shared Doc</span>
+              {workspaceLogoUrl ? (
+                <img src={workspaceLogoUrl} alt={workspaceName} style={{ width: 20, height: 20, borderRadius: 4, objectFit: 'contain' }} />
+              ) : (
+                <ProductShipLogo size={20} />
+              )}
+              <span>{workspaceName} Shared Doc</span>
             </div>
             
             {/* Status Info */}
@@ -1559,7 +1591,7 @@ const DashboardContent: React.FC = () => {
               <span style={{ display: 'inline-flex', padding: '4px', borderRadius: '6px', background: 'var(--primary-glow)', color: 'var(--primary)' }}>
                 <CalendarDays size={18} />
               </span>
-              ProductShip Roadmap
+              {workspaceName} Roadmap
             </h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <button
@@ -2089,13 +2121,21 @@ const DashboardContent: React.FC = () => {
               className="collapsed-logo-container"
               title="Expand Sidebar"
             >
-              <SailboatIcon size={28} className="collapsed-logo-icon" />
+              {workspaceLogoUrl ? (
+                <img src={workspaceLogoUrl} alt={workspaceName} className="collapsed-logo-icon" style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'contain' }} />
+              ) : (
+                <SailboatIcon size={28} className="collapsed-logo-icon" />
+              )}
               <ChevronRight size={18} className="collapsed-logo-hover-icon" />
             </div>
           ) : (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', overflow: 'hidden' }}>
-                <ProductShipLogo size={28} />
+                {workspaceLogoUrl ? (
+                  <img src={workspaceLogoUrl} alt={workspaceName} style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'contain', flexShrink: 0 }} />
+                ) : (
+                  <ProductShipLogo size={28} />
+                )}
                 <span style={{
                   fontSize: '0.9rem',
                   fontWeight: 800,
@@ -2103,9 +2143,11 @@ const DashboardContent: React.FC = () => {
                   fontFamily: "'WF Visual Sans Variable', 'WF Visual Sans', 'Outfit', sans-serif",
                   letterSpacing: '-0.01em',
                   textTransform: 'uppercase',
-                  whiteSpace: 'nowrap'
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis'
                 }}>
-                  ProductShip
+                  {workspaceName}
                 </span>
               </div>
               <button
@@ -2624,7 +2666,9 @@ const DashboardContent: React.FC = () => {
                   <TableSkeleton />
                 ) : (
                   <div style={{ display: previewProductId ? 'none' : 'flex', flexDirection: 'column', height: '100%', width: '100%', minWidth: 0, maxWidth: '100%', flex: 1 }}>
-                    {renderActiveView()}
+                    <React.Suspense fallback={<TableSkeleton />}>
+                      {renderActiveView()}
+                    </React.Suspense>
                   </div>
                 )}
               </>

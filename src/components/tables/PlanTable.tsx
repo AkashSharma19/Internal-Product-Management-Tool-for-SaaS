@@ -281,7 +281,8 @@ export const PlanTable: React.FC = () => {
     productGroups: configProductGroups,
     openPreviewForFeature, canUserEdit, canUserDelete, confirm, comments, lastOpenedMap,
     isLoadingSprint, fetchSprintData,
-    getStakeholderTabLabel
+    getStakeholderTabLabel,
+    stakeholderTabs
   } = useDashboard();
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     const now = new Date();
@@ -1036,6 +1037,7 @@ export const PlanTable: React.FC = () => {
   const tarunLabel = getStakeholderTabLabel('tarun-meetings');
   const adminLabel = getStakeholderTabLabel('admin');
   const meetingsLabel = getStakeholderTabLabel('meetings');
+  const customStakeholderTabs = stakeholderTabs.filter(t => !t.legacyKey);
 
   const orderedBacklogTabs: Array<'All' | 'Needs Next Stage' | SourceTabName> = [
     'All',
@@ -1044,6 +1046,7 @@ export const PlanTable: React.FC = () => {
     tarunLabel,
     meetingsLabel,
     adminLabel,
+    ...customStakeholderTabs.map(t => t.label),
     'Requested Features',
     'Student Projects',
     'Daily Issues',
@@ -1119,11 +1122,18 @@ export const PlanTable: React.FC = () => {
     if (statusMap[targetColId]) updatePlanItem(itemId, { status: statusMap[targetColId] as any });
   };
 
+  const customSourceColors: Record<string, { bg: string; color: string }> = {};
+  customStakeholderTabs.forEach(t => {
+    const col = t.color || '#7b61ff';
+    customSourceColors[t.label] = { bg: `${col}1f`, color: col };
+  });
+
   const sourceColors: Record<string, { bg: string; color: string }> = {
     'Priority Requests': { bg: 'hsla(245,80%,60%,0.12)', color: 'hsl(245,70%,50%)' },
     [tarunLabel]: { bg: 'hsla(0,72%,50%,0.12)', color: 'hsl(0,72%,45%)' },
     [meetingsLabel]: { bg: 'hsla(142,70%,45%,0.12)', color: 'hsl(142,65%,32%)' },
     [adminLabel]: { bg: 'hsla(342,80%,55%,0.12)', color: 'hsl(342,70%,45%)' },
+    ...customSourceColors,
     'Requested Features': { bg: 'hsla(325,80%,60%,0.12)', color: 'hsl(325,70%,50%)' },
     'Student Projects': { bg: 'hsla(199,80%,50%,0.12)', color: 'hsl(199,80%,38%)' },
     'Content Pipeline': { bg: 'hsla(38,90%,50%,0.12)', color: 'hsl(38,85%,38%)' },

@@ -2,7 +2,12 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { AlertCircle, CheckCircle, Info } from 'lucide-react';
 import { triggerReleaseConfetti } from '../utils/confetti';
 import { setWorkingScheduleConfig, type HolidayEntry } from '../components/common/tableUtils';
-import { ALL_APP_TAB_IDS, toDisplayTaskId, resolveTaskIdParam } from '../constants/tabs';
+import {
+  toDisplayTaskId,
+  resolveTaskIdParam,
+  getUrlParamForTab,
+  resolveValidTabParam
+} from '../constants/tabs';
 import type { 
   ProductItem, 
   PlanItem, 
@@ -93,6 +98,9 @@ interface DashboardContextType {
   stakeholderTabs: StakeholderTabConfig[];
   updateStakeholderTabs: (tabs: StakeholderTabConfig[]) => void;
   getStakeholderTabLabel: (tabId: string) => string;
+  workspaceName: string;
+  workspaceLogoUrl: string;
+  updateWorkspaceBranding: (name: string, logoUrl: string) => void;
   updateTarunSirMeeting: (id: string, updated: Partial<TarunSirMeeting>) => void;
   addTarunSirMeeting: (item: TarunSirMeeting) => void;
   deleteTarunSirMeeting: (id: string) => void;
@@ -513,23 +521,6 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
-const LEGACY_TAB_ALIASES: Record<string, string> = {
-  'tarun-sir-meetings': 'tarun-meetings',
-  'admin-calls': 'admin',
-  'ama-meetings': 'meetings'
-};
-
-const NON_STAKEHOLDER_STATIC_TABS = new Set<string>(
-  ALL_APP_TAB_IDS.filter(id => !['tarun-meetings', 'admin', 'meetings'].includes(id)).concat(['product', 'content', 'adoption'])
-);
-
-const STATIC_VALID_TABS = new Set<string>([
-  ...ALL_APP_TAB_IDS,
-  'product',
-  'content',
-  'adoption'
-]);
-
 const DEFAULT_STAKEHOLDER_TABS: StakeholderTabConfig[] = [
   { id: 'tarun-meetings', label: 'Stakeholder 1', color: '#ef4444', legacyKey: 'tarun', order: 0 },
   { id: 'admin', label: 'Stakeholder 2', color: '#3b82f6', legacyKey: 'admin', order: 1 },
@@ -545,31 +536,6 @@ const loadInitialStakeholderTabs = (): StakeholderTabConfig[] => {
     }
   } catch {}
   return DEFAULT_STAKEHOLDER_TABS;
-};
-
-const toTabUrlSlug = (label: string): string =>
-  label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-
-const getUrlParamForTab = (tabId: string, stakeholderTabsList: StakeholderTabConfig[]): string => {
-  const sh = stakeholderTabsList.find(t => t.id === tabId);
-  if (!sh) return tabId;
-  const slug = toTabUrlSlug(sh.label);
-  if (!slug || NON_STAKEHOLDER_STATIC_TABS.has(slug)) return sh.id;
-  const firstWithSlug = stakeholderTabsList.find(t => toTabUrlSlug(t.label) === slug);
-  return firstWithSlug && firstWithSlug.id === sh.id ? slug : sh.id;
-};
-
-const resolveValidTabParam = (tabParam: string | null, stakeholderTabsList: StakeholderTabConfig[]): string | null => {
-  if (!tabParam) return null;
-  const trimmed = tabParam.trim();
-  const normalized = LEGACY_TAB_ALIASES[trimmed] || trimmed;
-  if (STATIC_VALID_TABS.has(normalized)) return normalized;
-  const slugLower = normalized.toLowerCase();
-  const matchedSh = stakeholderTabsList.find(
-    t => t.id === normalized || toTabUrlSlug(t.label) === slugLower
-  );
-  if (matchedSh) return matchedSh.id;
-  return null;
 };
 
 const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(loadInitialStakeholderTabs);
@@ -863,6 +829,14 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
   const [adminCalls, setAdminCalls] = useState<AdminCall[]>([]);
   const [tarunSirMeetings, setTarunSirMeetings] = useState<TarunSirMeeting[]>([]);
   const [stakeholderMeetings, setStakeholderMeetings] = useState<StakeholderMeeting[]>([]);
+  const [workspaceName, setWorkspaceName] = useState<string>(() => localStorage.getItem('config-workspace-name') || 'ProductShip');
+  const [workspaceLogoUrl, setWorkspaceLogoUrl] = useState<string>(() => localStorage.getItem('config-workspace-logo-url') || '');
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = workspaceName || 'ProductShip';
+    }
+  }, [workspaceName]);
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
   const [dailyIssues, setDailyIssues] = useState<DailyIssue[]>([]);
   const [challenges, setChallenges] = useState<Challenge[]>([]);
@@ -2173,6 +2147,18 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
           const calStagesSetting = db.settings.find((s: any) => s.key === 'sharableCalendarStages');
           if (calStagesSetting) setSharableCalendarStages(calStagesSetting.value || 'Specs,UI/UX,Review,Dev,Release');
 
+          const workspaceNameSetting = db.settings.find((s: any) => s.key === 'workspaceName');
+          if (workspaceNameSetting && workspaceNameSetting.value) {
+            setWorkspaceName(workspaceNameSetting.value);
+            localStorage.setItem('config-workspace-name', workspaceNameSetting.value);
+          }
+          const workspaceLogoSetting = db.settings.find((s: any) => s.key === 'workspaceLogoUrl');
+          if (workspaceLogoSetting !== undefined) {
+            const logoVal = workspaceLogoSetting.value || '';
+            setWorkspaceLogoUrl(logoVal);
+            localStorage.setItem('config-workspace-logo-url', logoVal);
+          }
+
           const workingDaysSetting = db.settings.find((s: any) => s.key === 'workingDays');
           const stakeholderTabsSetting = db.settings.find((s: any) => s.key === 'stakeholderTabs');
           if (stakeholderTabsSetting) {
@@ -2460,6 +2446,17 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     setStakeholderTabs(clean);
     localStorage.setItem('config-stakeholder-tabs', JSON.stringify(clean));
     persistChange('update', 'settings', 'stakeholderTabs', { id: 'stakeholderTabs', key: 'stakeholderTabs', value: JSON.stringify(clean) });
+  };
+
+  const updateWorkspaceBranding = (name: string, logoUrl: string) => {
+    const cleanName = name.trim() || 'ProductShip';
+    const cleanLogo = logoUrl.trim();
+    setWorkspaceName(cleanName);
+    setWorkspaceLogoUrl(cleanLogo);
+    localStorage.setItem('config-workspace-name', cleanName);
+    localStorage.setItem('config-workspace-logo-url', cleanLogo);
+    persistChange('update', 'settings', 'workspaceName', { id: 'workspaceName', key: 'workspaceName', value: cleanName });
+    persistChange('update', 'settings', 'workspaceLogoUrl', { id: 'workspaceLogoUrl', key: 'workspaceLogoUrl', value: cleanLogo });
   };
 
   const getStakeholderTabLabel = useCallback((tabId: string) => {
@@ -3802,6 +3799,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       tarunSirMeetings, setTarunSirMeetings, updateTarunSirMeeting, addTarunSirMeeting, deleteTarunSirMeeting,
       stakeholderMeetings, setStakeholderMeetings, addStakeholderMeeting, updateStakeholderMeeting, deleteStakeholderMeeting,
       stakeholderTabs, updateStakeholderTabs, getStakeholderTabLabel,
+      workspaceName, workspaceLogoUrl, updateWorkspaceBranding,
       contentItems, setContentItems, updateContentItem, addContentItem, deleteContentItem,
       dailyIssues, setDailyIssues, updateDailyIssue, addDailyIssue, deleteDailyIssue,
       challenges, setChallenges, updateChallenge, addChallenge, deleteChallenge,

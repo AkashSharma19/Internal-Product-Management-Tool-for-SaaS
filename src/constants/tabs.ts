@@ -68,6 +68,54 @@ export const resolveTaskIdParam = (id: string | null): string | null => {
   return id;
 };
 
+export const LEGACY_TAB_ALIASES: Record<string, string> = {
+  'tarun-sir-meetings': 'tarun-meetings',
+  'admin-calls': 'admin',
+  'ama-meetings': 'meetings'
+};
+
+export const NON_STAKEHOLDER_STATIC_TABS = new Set<string>(
+  ALL_APP_TAB_IDS.filter(id => !['tarun-meetings', 'admin', 'meetings'].includes(id)).concat(['product', 'content', 'adoption'])
+);
+
+export const STATIC_VALID_TABS = new Set<string>([
+  ...ALL_APP_TAB_IDS,
+  'product',
+  'content',
+  'adoption'
+]);
+
+export const toTabUrlSlug = (label: string): string =>
+  label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+export const getUrlParamForTab = (
+  tabId: string,
+  stakeholderTabsList: Array<{ id: string; label: string }>
+): string => {
+  const sh = stakeholderTabsList.find(t => t.id === tabId);
+  if (!sh) return tabId;
+  const slug = toTabUrlSlug(sh.label);
+  if (!slug || NON_STAKEHOLDER_STATIC_TABS.has(slug)) return sh.id;
+  const firstWithSlug = stakeholderTabsList.find(t => toTabUrlSlug(t.label) === slug);
+  return firstWithSlug && firstWithSlug.id === sh.id ? slug : sh.id;
+};
+
+export const resolveValidTabParam = (
+  tabParam: string | null,
+  stakeholderTabsList: Array<{ id: string; label: string }>
+): string | null => {
+  if (!tabParam) return null;
+  const trimmed = tabParam.trim();
+  const normalized = LEGACY_TAB_ALIASES[trimmed] || trimmed;
+  if (STATIC_VALID_TABS.has(normalized)) return normalized;
+  const slugLower = normalized.toLowerCase();
+  const matchedSh = stakeholderTabsList.find(
+    t => t.id === normalized || toTabUrlSlug(t.label) === slugLower
+  );
+  if (matchedSh) return matchedSh.id;
+  return null;
+};
+
 export const canUserAccessTab = (
   user: { isAdmin?: boolean; allowedTabs?: string[] | null } | null | undefined,
   tabId: string

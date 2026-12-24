@@ -264,7 +264,7 @@ export const ProductWiseSheet: React.FC = () => {
         'POC Owner', 'Priority', 'ProductShip Status', 'ClickUp Status', 'ClickUp Assignee',
         'ClickUp Subtasks', 'ClickUp Task Link', 'Primary Blocker', 'Blockers', 'Notes',
         'Specs Date', 'Specs Complete', 'UI/UX Date', 'UI/UX Complete', 'Dev Date', 'Dev Complete',
-        'Release Date', 'Release Complete', 'Committed Date', 'Super Priority', 'Tarun Sir Verified',
+        'Release Date', 'Release Complete', 'Committed Date', 'Super Priority', 'Stakeholder Verified',
         'Support Docs Required', 'Support Doc Link', 'Support Docs', 'Conduct Demo', 'Demo Cohorts',
         'Notification Sent', 'Created By', 'Created At', 'Updated At'
       ];

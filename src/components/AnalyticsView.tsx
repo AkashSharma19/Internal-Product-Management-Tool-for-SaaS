@@ -104,6 +104,8 @@ interface DrilldownTaskItem {
   deadline: string;
   finalRelease: string;
   finalReleaseCompleted: boolean;
+  durationDays?: number | null;
+  durationHours?: number | null;
 }
 
 type DatePreset = 'all' | '7d' | '30d' | '90d' | 'this-month' | 'custom';
@@ -1374,14 +1376,15 @@ export const AnalyticsView: React.FC = () => {
                 <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed' }}>
                   <thead>
                     <tr>
-                      <th style={{ width: '46%' }}>Task</th>
-                      <th style={{ width: '18%' }}>Status</th>
-                      <th style={{ width: '20%' }}>POC / CU</th>
-                      <th style={{ width: '16%' }}>Release</th>
+                      <th style={{ width: '38%' }}>Task</th>
+                      <th style={{ width: '16%' }}>Status</th>
+                      <th style={{ width: '18%' }}>POC / CU</th>
+                      <th style={{ width: '14%' }}>Release</th>
+                      <th style={{ width: '14%', textAlign: 'right' }}>Time Took</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <SkeletonTableRows rows={6} cols={4} />
+                    <SkeletonTableRows rows={6} cols={5} />
                   </tbody>
                 </table>
               ) : drilldownTasks.length === 0 ? (
@@ -1392,10 +1395,11 @@ export const AnalyticsView: React.FC = () => {
                 <table className="grid-table" style={{ width: '100%', minWidth: 0, tableLayout: 'fixed' }}>
                   <thead>
                     <tr>
-                      <th style={{ width: '46%' }}>Task</th>
-                      <th style={{ width: '18%' }}>Status</th>
-                      <th style={{ width: '20%' }}>POC / CU</th>
-                      <th style={{ width: '16%' }}>Release</th>
+                      <th style={{ width: '38%' }}>Task</th>
+                      <th style={{ width: '16%' }}>Status</th>
+                      <th style={{ width: '18%' }}>POC / CU</th>
+                      <th style={{ width: '14%' }}>Release</th>
+                      <th style={{ width: '14%', textAlign: 'right' }}>Time Took</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1431,6 +1435,15 @@ export const AnalyticsView: React.FC = () => {
                         </td>
                         <td style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {t.finalRelease ? formatDateToShortPattern(t.finalRelease) : t.finalReleaseCompleted ? 'Delivered' : (t.deadline ? `Dev: ${formatDateToShortPattern(t.deadline)}` : '—')}
+                        </td>
+                        <td style={{ textAlign: 'right', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                          {typeof t.durationDays === 'number' ? (
+                            <span title={typeof t.durationHours === 'number' ? `${t.durationHours} working hours` : undefined}>
+                              {t.durationDays}d{typeof t.durationHours === 'number' ? ` · ${t.durationHours}h` : ''}
+                            </span>
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>—</span>
+                          )}
                         </td>
                       </tr>
                     ))}

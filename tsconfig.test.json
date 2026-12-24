@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.server.json",
+  "compilerOptions": {
+    "outDir": "test-dist"
+  },
+  "include": [
+    "tests/**/*.ts",
+    "api/lib/stakeholderHelpers.ts",
+    "src/constants/tabs.ts"
+  ]
+}

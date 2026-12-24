@@ -355,6 +355,8 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
     studentMeetings,
     adminCalls,
     tarunSirMeetings,
+    stakeholderMeetings,
+    stakeholderTabs,
     contentItems,
     dailyIssues,
     setActiveTab,
@@ -717,6 +719,34 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
       });
     }
 
+    stakeholderTabs.filter(t => !t.legacyKey).forEach(tab => {
+      if (!allowed.includes(tab.id)) return;
+      stakeholderMeetings.filter(m => m.tabId === tab.id).forEach(item => {
+        const linked = productItems.filter(p =>
+          !p.id.startsWith('prod-temp-') &&
+          p.notes &&
+          p.notes.includes(`Stakeholder Meeting ID: ${item.id}`)
+        );
+        linked.forEach(task => {
+          const hasDate = !!parseDateToYYYYMMDD(task.finalRelease);
+          if (!hasDate) {
+            const isCompleted = !!task.finalReleaseCompleted || isCompletedStatus(task.status);
+            list.push({
+              id: task.id,
+              title: task.feature,
+              source: tab.label,
+              poc: task.poc,
+              priority: task.priority,
+              status: task.status,
+              taskLink: task.taskLink,
+              isCompleted,
+              rawItem: task
+            });
+          }
+        });
+      });
+    });
+
     if (allowed.includes('content')) {
       contentItems.forEach(item => {
         const hasDate = !!parseDateToYYYYMMDD(item.finalRelease || item.publishDate);
@@ -780,7 +810,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
       if (!a.isCompleted && b.isCompleted) return -1;
       return 0;
     });
-  }, [productItems, studentProjects, amaSessions, studentMeetings, adminCalls, tarunSirMeetings, contentItems, dailyIssues, sharableCalendarSources, isPublic]);
+  }, [productItems, studentProjects, amaSessions, studentMeetings, adminCalls, tarunSirMeetings, stakeholderMeetings, stakeholderTabs, contentItems, dailyIssues, sharableCalendarSources, isPublic]);
 
   // Events that belong to the currently viewed month (excluding out-of-month overdue items loaded for the header badge)
   const monthEvents = useMemo<CalendarEvent[]>(() => {

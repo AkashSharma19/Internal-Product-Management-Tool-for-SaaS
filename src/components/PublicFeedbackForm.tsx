@@ -37,7 +37,8 @@ export const PublicFeedbackForm: React.FC<PublicFeedbackFormProps> = ({ itemId, 
     isLoading,
     googleClientId,
     requireGoogleLogin,
-    googleAllowedDomains
+    googleAllowedDomains,
+    workspaceName
   } = useDashboard();
 
   const [answers, setAnswers] = useState<Record<string, any>>({});
@@ -898,7 +899,7 @@ export const PublicFeedbackForm: React.FC<PublicFeedbackFormProps> = ({ itemId, 
 
         {/* Footer info */}
         <div style={{ textAlign: 'center', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-          Powered by ProductShip • Secure Feedback Protocol
+          Powered by {workspaceName || 'ProductShip'} • Secure Feedback Protocol
         </div>
       </div>
     </div>

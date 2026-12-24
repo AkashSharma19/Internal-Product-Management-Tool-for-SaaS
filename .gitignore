@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 server-dist
+test-dist
 *.local
 
 # Editor directories and files
