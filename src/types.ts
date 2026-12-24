@@ -125,6 +125,30 @@ export interface StudentProject {
   feedbackFormId?: string;
 }
 
+export interface StakeholderTabConfig {
+  id: string;
+  label: string;
+  color?: string;
+  legacyKey?: 'tarun' | 'admin' | 'student';
+  order: number;
+}
+
+export interface StakeholderMeeting {
+  id: string;
+  tabId: string;
+  date: string;
+  adminPoc: string;
+  cohortTopic: string;
+  discussion: string;
+  actions: string;
+  status: 'Scheduled' | 'Pending Actions' | 'Completed' | 'On Hold' | 'In Progress' | 'Ongoing';
+  categoryId?: string;
+  programId?: string;
+  program?: string;
+  pinned?: boolean;
+  feedbackFormId?: string;
+}
+
 export interface AMASession {
   id: string;
   date: string;

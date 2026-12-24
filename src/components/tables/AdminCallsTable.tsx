@@ -49,6 +49,7 @@ export const AdminCallsTable: React.FC = () => {
     productItems, addProductItem, updateProductItem, deleteProductItem, setPreviewProductId,
     speakers: configSpeakers, statuses, currentUser, canUserDelete, confirm,
     categories, programs, fetchPaginatedMeetingsData,
+    getStakeholderTabLabel,
     meetingSearchQuery, setMeetingSearchQuery,
     highlightedCallId, setHighlightedCallId,
     feedbackSubmissions, formConfigs,
@@ -442,7 +443,7 @@ export const AdminCallsTable: React.FC = () => {
   return (
     <>
       <TabContainer
-        title="Admin Meetings"
+        title={getStakeholderTabLabel('admin')}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         onAddClick={subTab === 'schedule' ? handleAddNew : undefined}

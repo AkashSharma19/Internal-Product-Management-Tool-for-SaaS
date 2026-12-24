@@ -24,6 +24,7 @@ import { PublicFeedbackForm } from './components/PublicFeedbackForm';
 import { TeamView } from './components/TeamView';
 import { CampaignBuilder } from './components/CampaignBuilder';
 import { DeletedTasksView } from './components/DeletedTasksView';
+import { StakeholderMeetingsTable } from './components/tables/StakeholderMeetingsTable';
 import { AnalyticsView } from './components/AnalyticsView';
 import { MyTasksView } from './components/MyTasksView';
 import { ALL_APP_TAB_IDS, canUserAccessTab } from './constants/tabs';
@@ -451,7 +452,8 @@ const CommandPalette: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     setPreviousTab,
     searchGlobalTasks,
     setHighlightedCallId,
-    setMeetingSearchQuery
+    setMeetingSearchQuery,
+    getStakeholderTabLabel
   } = useDashboard();
 
   const [query, setQuery] = useState('');
@@ -541,7 +543,7 @@ const CommandPalette: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         id: `meeting-${item.id}`,
         title: `Meeting: ${item.cohort}`,
         subtitle: `Date: ${item.date} • Summary: ${item.summary ? item.summary.substring(0, 60) : ''}`,
-        category: 'Student Meetings',
+        category: getStakeholderTabLabel('meetings'),
         tab: 'meetings',
         onSelect: () => {
           setHighlightedCallId(item.id);
@@ -626,17 +628,17 @@ const CommandPalette: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               setHighlightedCallId(raw.id);
               setMeetingSearchQuery(raw.topic);
             };
-          } else if (item.category === 'Student Meetings') {
+          } else if (item.tab === 'meetings' && !item.id?.startsWith('ama-')) {
             onSelect = () => {
               setHighlightedCallId(raw.id);
               setMeetingSearchQuery(raw.cohort);
             };
-          } else if (item.category === 'Admin Calls') {
+          } else if (item.tab === 'admin') {
             onSelect = () => {
               setHighlightedCallId(raw.id);
               setMeetingSearchQuery(raw.cohortTopic);
             };
-          } else if (item.category === 'Tarun Sir Meetings') {
+          } else if (item.tab === 'tarun-meetings') {
             onSelect = () => {
               setHighlightedCallId(raw.id);
               setMeetingSearchQuery(raw.cohortTopic);
@@ -903,7 +905,8 @@ const DashboardContent: React.FC = () => {
     lastOpenedMap,
     loadedTabs,
     unreleasedMeetingCounts,
-    fetchUnreleasedMeetingCounts
+    fetchUnreleasedMeetingCounts,
+    stakeholderTabs
   } = useDashboard();
   const [isCollapsed, setIsCollapsed] = React.useState(true);
   const [hoveredNavTip, setHoveredNavTip] = React.useState<{ label: string; sub?: string; top: number; left: number } | null>(null);
@@ -1991,9 +1994,17 @@ const DashboardContent: React.FC = () => {
     {
       title: "Meetings & People",
       items: [
-        { id: 'tarun-meetings', label: 'Tarun Sir Meetings', icon: <Crown size={18} /> },
-        { id: 'admin', label: 'Admin Meetings', icon: <Briefcase size={18} /> },
-        { id: 'meetings', label: 'Student Meetings', icon: <GraduationCap size={18} /> },
+        ...stakeholderTabs.map(t => ({
+          id: t.id,
+          label: t.label,
+          icon: t.legacyKey === 'tarun'
+            ? <Crown size={18} />
+            : t.legacyKey === 'admin'
+              ? <Briefcase size={18} />
+              : t.legacyKey === 'student'
+                ? <GraduationCap size={18} />
+                : <Users size={18} />
+        })),
         { id: 'projects', label: 'Student Projects', icon: <FolderGit size={18} /> },
         { id: 'team', label: 'Team', icon: <UserCheck size={18} /> },
         { id: 'contacts', label: 'Contacts Directory', icon: <Users size={18} /> },
@@ -2056,8 +2067,13 @@ const DashboardContent: React.FC = () => {
         return <DeletedTasksView />;
       case 'config':
         return <ConfigSection />;
-      default:
+      default: {
+        const customStakeholderTab = stakeholderTabs.find(t => t.id === activeTab && !t.legacyKey);
+        if (customStakeholderTab) {
+          return <StakeholderMeetingsTable tabId={customStakeholderTab.id} title={customStakeholderTab.label} />;
+        }
         return <DashboardOverview />;
+      }
     }
   };
 

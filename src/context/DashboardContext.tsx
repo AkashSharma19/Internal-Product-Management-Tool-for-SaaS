@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { AlertCircle, CheckCircle, Info } from 'lucide-react';
 import { triggerReleaseConfetti } from '../utils/confetti';
 import { setWorkingScheduleConfig, type HolidayEntry } from '../components/common/tableUtils';
+import { ALL_APP_TAB_IDS, toDisplayTaskId, resolveTaskIdParam } from '../constants/tabs';
 import type { 
   ProductItem, 
   PlanItem, 
@@ -10,6 +11,8 @@ import type {
   StudentMeeting, 
   AdminCall, 
   TarunSirMeeting,
+  StakeholderTabConfig,
+  StakeholderMeeting,
   ContentItem, 
   DailyIssue, 
   FeatureAdoption,
@@ -85,6 +88,11 @@ interface DashboardContextType {
 
   tarunSirMeetings: TarunSirMeeting[];
   setTarunSirMeetings: React.Dispatch<React.SetStateAction<TarunSirMeeting[]>>;
+  stakeholderMeetings: StakeholderMeeting[];
+  setStakeholderMeetings: React.Dispatch<React.SetStateAction<StakeholderMeeting[]>>;
+  stakeholderTabs: StakeholderTabConfig[];
+  updateStakeholderTabs: (tabs: StakeholderTabConfig[]) => void;
+  getStakeholderTabLabel: (tabId: string) => string;
   updateTarunSirMeeting: (id: string, updated: Partial<TarunSirMeeting>) => void;
   addTarunSirMeeting: (item: TarunSirMeeting) => void;
   deleteTarunSirMeeting: (id: string) => void;
@@ -239,6 +247,9 @@ interface DashboardContextType {
   updateSharableCalendarStages: (val: string) => void;
   workingDays: number[];
   updateWorkingDays: (days: number[]) => void;
+  addStakeholderMeeting: (item: StakeholderMeeting) => void;
+  updateStakeholderMeeting: (id: string, updated: Partial<StakeholderMeeting>) => void;
+  deleteStakeholderMeeting: (id: string) => void;
   holidays: HolidayEntry[];
   updateHolidays: (list: HolidayEntry[]) => void;
   workingHoursPerDay: number;
@@ -397,7 +408,8 @@ interface DashboardContextType {
     search?: string;
   }) => Promise<{ success: boolean; data: any[] }>;
   fetchPaginatedMeetingsData: (options: {
-    type: 'amaSessions' | 'adminCalls' | 'tarunSirMeetings' | 'amaFeedback' | 'adminFeedback' | 'tarunFeedback' | 'dailyIssues' | 'featureRequests' | 'challenges';
+    type: 'amaSessions' | 'adminCalls' | 'tarunSirMeetings' | 'stakeholderMeetings' | 'amaFeedback' | 'adminFeedback' | 'tarunFeedback' | 'stakeholderFeedback' | 'dailyIssues' | 'featureRequests' | 'challenges';
+    tabId?: string;
     page: number;
     limit: number;
     search?: string;
@@ -501,20 +513,88 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
-  // Active Tab state
+const LEGACY_TAB_ALIASES: Record<string, string> = {
+  'tarun-sir-meetings': 'tarun-meetings',
+  'admin-calls': 'admin',
+  'ama-meetings': 'meetings'
+};
+
+const NON_STAKEHOLDER_STATIC_TABS = new Set<string>(
+  ALL_APP_TAB_IDS.filter(id => !['tarun-meetings', 'admin', 'meetings'].includes(id)).concat(['product', 'content', 'adoption'])
+);
+
+const STATIC_VALID_TABS = new Set<string>([
+  ...ALL_APP_TAB_IDS,
+  'product',
+  'content',
+  'adoption'
+]);
+
+const DEFAULT_STAKEHOLDER_TABS: StakeholderTabConfig[] = [
+  { id: 'tarun-meetings', label: 'Stakeholder 1', color: '#ef4444', legacyKey: 'tarun', order: 0 },
+  { id: 'admin', label: 'Stakeholder 2', color: '#3b82f6', legacyKey: 'admin', order: 1 },
+  { id: 'meetings', label: 'Stakeholder 3', color: '#8b5cf6', legacyKey: 'student', order: 2 }
+];
+
+const loadInitialStakeholderTabs = (): StakeholderTabConfig[] => {
+  try {
+    const saved = localStorage.getItem('config-stakeholder-tabs');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {}
+  return DEFAULT_STAKEHOLDER_TABS;
+};
+
+const toTabUrlSlug = (label: string): string =>
+  label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+const getUrlParamForTab = (tabId: string, stakeholderTabsList: StakeholderTabConfig[]): string => {
+  const sh = stakeholderTabsList.find(t => t.id === tabId);
+  if (!sh) return tabId;
+  const slug = toTabUrlSlug(sh.label);
+  if (!slug || NON_STAKEHOLDER_STATIC_TABS.has(slug)) return sh.id;
+  const firstWithSlug = stakeholderTabsList.find(t => toTabUrlSlug(t.label) === slug);
+  return firstWithSlug && firstWithSlug.id === sh.id ? slug : sh.id;
+};
+
+const resolveValidTabParam = (tabParam: string | null, stakeholderTabsList: StakeholderTabConfig[]): string | null => {
+  if (!tabParam) return null;
+  const trimmed = tabParam.trim();
+  const normalized = LEGACY_TAB_ALIASES[trimmed] || trimmed;
+  if (STATIC_VALID_TABS.has(normalized)) return normalized;
+  const slugLower = normalized.toLowerCase();
+  const matchedSh = stakeholderTabsList.find(
+    t => t.id === normalized || toTabUrlSlug(t.label) === slugLower
+  );
+  if (matchedSh) return matchedSh.id;
+  return null;
+};
+
+const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(loadInitialStakeholderTabs);
+
+// Active Tab state
   const [activeTab, rawSetActiveTab] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get('tab');
-    const validTabs = ['dashboard', 'my-tasks', 'analytics', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'deleted', 'config'];
-    if (tabParam && validTabs.includes(tabParam)) {
-      return tabParam;
+    const resolved = resolveValidTabParam(params.get('tab'), loadInitialStakeholderTabs());
+    if (resolved) {
+      return resolved;
     }
     return localStorage.getItem('active-tab') || 'dashboard';
   });
 
+  const pendingInitialUrlTabRef = useRef<string | null>(
+    (() => {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (!tabParam) return null;
+      return resolveValidTabParam(tabParam, loadInitialStakeholderTabs()) ? null : tabParam;
+    })()
+  );
+
   const [previewProductId, setPreviewProductId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('task');
+    return resolveTaskIdParam(params.get('task'));
   });
   const [activeSubtasksTaskLink, setActiveSubtasksTaskLink] = useState<string | null>(null);
 
@@ -582,38 +662,48 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [previewProductId]);
 
   const setActiveTab = (tab: string) => {
+    pendingInitialUrlTabRef.current = null;
     rawSetActiveTab(tab);
     setPreviewProductId(null);
   };
 
   // Sync state changes to browser URL search parameters
   useEffect(() => {
+    if (pendingInitialUrlTabRef.current) return;
     const url = new URL(window.location.href);
     const currentTab = url.searchParams.get('tab');
     const currentTask = url.searchParams.get('task');
+    const targetUrlTab = getUrlParamForTab(activeTab, stakeholderTabs);
+    const targetUrlTask = previewProductId ? toDisplayTaskId(previewProductId) : null;
 
-    if (currentTab !== activeTab || currentTask !== previewProductId) {
-      url.searchParams.set('tab', activeTab);
-      if (previewProductId) {
-        url.searchParams.set('task', previewProductId);
+    if (currentTab !== targetUrlTab || currentTask !== targetUrlTask) {
+      const currentResolvedTab = resolveValidTabParam(currentTab, stakeholderTabs);
+      const currentResolvedTask = resolveTaskIdParam(currentTask);
+      const isOnlySlugNormalization = currentResolvedTab === activeTab && currentResolvedTask === previewProductId;
+      url.searchParams.set('tab', targetUrlTab);
+      if (targetUrlTask) {
+        url.searchParams.set('task', targetUrlTask);
       } else {
         url.searchParams.delete('task');
       }
-      window.history.pushState({}, '', url.pathname + url.search + url.hash);
+      if (isOnlySlugNormalization) {
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      } else {
+        window.history.pushState({}, '', url.pathname + url.search + url.hash);
+      }
       localStorage.setItem('active-tab', activeTab);
     }
-  }, [activeTab, previewProductId]);
+  }, [activeTab, previewProductId, stakeholderTabs]);
 
   // Handle browser back/forward history navigation (popstate)
   useEffect(() => {
     const handlePopState = () => {
       const params = new URLSearchParams(window.location.search);
-      const tabParam = params.get('tab');
-      const taskParam = params.get('task');
+      const resolvedTab = resolveValidTabParam(params.get('tab'), stakeholderTabs);
+      const taskParam = resolveTaskIdParam(params.get('task'));
 
-      const validTabs = ['dashboard', 'my-tasks', 'analytics', 'calendar', 'product', 'plan', 'projects', 'meetings', 'admin', 'content', 'product-wise', 'issues', 'adoption', 'campaigns', 'deleted', 'config'];
-      if (tabParam && validTabs.includes(tabParam)) {
-        rawSetActiveTab(tabParam);
+      if (resolvedTab) {
+        rawSetActiveTab(resolvedTab);
       }
       setPreviewProductId(taskParam);
     };
@@ -772,6 +862,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [studentMeetings, setStudentMeetings] = useState<StudentMeeting[]>([]);
   const [adminCalls, setAdminCalls] = useState<AdminCall[]>([]);
   const [tarunSirMeetings, setTarunSirMeetings] = useState<TarunSirMeeting[]>([]);
+  const [stakeholderMeetings, setStakeholderMeetings] = useState<StakeholderMeeting[]>([]);
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
   const [dailyIssues, setDailyIssues] = useState<DailyIssue[]>([]);
   const [challenges, setChallenges] = useState<Challenge[]>([]);
@@ -1714,7 +1805,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const fetchPaginatedMeetingsData = useCallback(async (options: {
-    type: 'amaSessions' | 'adminCalls' | 'tarunSirMeetings' | 'amaFeedback' | 'adminFeedback' | 'tarunFeedback' | 'dailyIssues' | 'featureRequests' | 'challenges';
+    type: 'amaSessions' | 'adminCalls' | 'tarunSirMeetings' | 'stakeholderMeetings' | 'amaFeedback' | 'adminFeedback' | 'tarunFeedback' | 'stakeholderFeedback' | 'dailyIssues' | 'featureRequests' | 'challenges';
+    tabId?: string;
     page: number;
     limit: number;
     search?: string;
@@ -1738,6 +1830,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const params = new URLSearchParams();
       params.append('action', 'paginated-meetings-data');
       params.append('type', options.type);
+      if (options.tabId) params.append('tabId', options.tabId);
       params.append('page', String(options.page));
       params.append('limit', String(options.limit));
       if (options.search) params.append('search', options.search);
@@ -1999,6 +2092,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (db.studentMeetings !== undefined)                { setStudentMeetings(db.studentMeetings); updatedSheets++; }
         if (db.adminCalls !== undefined)                     { setAdminCalls(db.adminCalls);       updatedSheets++; }
         if (db.tarunSirMeetings !== undefined)               { setTarunSirMeetings(db.tarunSirMeetings); updatedSheets++; }
+        if (db.stakeholderMeetings !== undefined)            { setStakeholderMeetings(db.stakeholderMeetings); updatedSheets++; }
         if (db.contentItems !== undefined)                   { setContentItems(db.contentItems);   updatedSheets++; }
         if (db.dailyIssues !== undefined)                    { setDailyIssues(db.dailyIssues);     updatedSheets++; }
         if (db.challenges !== undefined)                     { setChallenges(db.challenges);       updatedSheets++; }
@@ -2080,6 +2174,26 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (calStagesSetting) setSharableCalendarStages(calStagesSetting.value || 'Specs,UI/UX,Review,Dev,Release');
 
           const workingDaysSetting = db.settings.find((s: any) => s.key === 'workingDays');
+          const stakeholderTabsSetting = db.settings.find((s: any) => s.key === 'stakeholderTabs');
+          if (stakeholderTabsSetting) {
+            try {
+              const parsed = JSON.parse(stakeholderTabsSetting.value || '[]');
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                setStakeholderTabs(parsed);
+                localStorage.setItem('config-stakeholder-tabs', JSON.stringify(parsed));
+                if (pendingInitialUrlTabRef.current) {
+                  const resolved = resolveValidTabParam(pendingInitialUrlTabRef.current, parsed);
+                  pendingInitialUrlTabRef.current = null;
+                  if (resolved) {
+                    rawSetActiveTab(resolved);
+                  }
+                }
+              }
+            } catch {}
+          }
+          if (pendingInitialUrlTabRef.current) {
+            pendingInitialUrlTabRef.current = null;
+          }
           if (workingDaysSetting) {
             try {
               const parsed = JSON.parse(workingDaysSetting.value || '[]');
@@ -2340,6 +2454,22 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setSharableCalendarStages(val);
     persistChange('update', 'settings', 'sharableCalendarStages', { id: 'sharableCalendarStages', key: 'sharableCalendarStages', value: val });
   };
+
+  const updateStakeholderTabs = (tabs: StakeholderTabConfig[]) => {
+    const clean = [...tabs].sort((a, b) => (a.order || 0) - (b.order || 0)).map((t, i) => ({ ...t, order: i }));
+    setStakeholderTabs(clean);
+    localStorage.setItem('config-stakeholder-tabs', JSON.stringify(clean));
+    persistChange('update', 'settings', 'stakeholderTabs', { id: 'stakeholderTabs', key: 'stakeholderTabs', value: JSON.stringify(clean) });
+  };
+
+  const getStakeholderTabLabel = useCallback((tabId: string) => {
+    const found = stakeholderTabs.find(t => t.id === tabId);
+    if (found) return found.label;
+    if (tabId === 'tarun-meetings') return 'Stakeholder 1';
+    if (tabId === 'admin') return 'Stakeholder 2';
+    if (tabId === 'meetings') return 'Stakeholder 3';
+    return tabId;
+  }, [stakeholderTabs]);
 
   const updateWorkingDays = (days: number[]) => {
     const clean = Array.from(new Set(days)).filter(d => d >= 0 && d <= 6).sort((a, b) => a - b);
@@ -2967,6 +3097,34 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         item.id.startsWith('prod-tarun-') && 
         item.notes && 
         item.notes.includes(`Tarun Sir Meeting ID: ${id}`)
+      );
+      itemsToDelete.forEach(item => {
+        persistChange('delete', 'products', item.id, null);
+      });
+      return prev.filter(item => !itemsToDelete.some(d => d.id === item.id));
+    });
+  };
+
+  const addStakeholderMeeting = (item: StakeholderMeeting) => {
+    setStakeholderMeetings(prev => [item, ...prev]);
+    persistChange('create', 'stakeholderMeetings', null, item);
+  };
+  const updateStakeholderMeeting = (id: string, updated: Partial<StakeholderMeeting>) => {
+    setStakeholderMeetings(prev => {
+      const next = prev.map(item => item.id === id ? { ...item, ...updated } : item);
+      const item = next.find(m => m.id === id);
+      if (item) persistChange('update', 'stakeholderMeetings', id, item);
+      return next;
+    });
+  };
+  const deleteStakeholderMeeting = (id: string) => {
+    setStakeholderMeetings(prev => prev.filter(item => item.id !== id));
+    persistChange('delete', 'stakeholderMeetings', id, null);
+    setProductItems(prev => {
+      const itemsToDelete = prev.filter(item =>
+        item.id.startsWith('prod-sh-') &&
+        item.notes &&
+        item.notes.includes(`Stakeholder Meeting ID: ${id}`)
       );
       itemsToDelete.forEach(item => {
         persistChange('delete', 'products', item.id, null);
@@ -3642,6 +3800,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       studentMeetings, setStudentMeetings, updateStudentMeeting, addStudentMeeting, deleteStudentMeeting,
       adminCalls, setAdminCalls, updateAdminCall, addAdminCall, deleteAdminCall,
       tarunSirMeetings, setTarunSirMeetings, updateTarunSirMeeting, addTarunSirMeeting, deleteTarunSirMeeting,
+      stakeholderMeetings, setStakeholderMeetings, addStakeholderMeeting, updateStakeholderMeeting, deleteStakeholderMeeting,
+      stakeholderTabs, updateStakeholderTabs, getStakeholderTabLabel,
       contentItems, setContentItems, updateContentItem, addContentItem, deleteContentItem,
       dailyIssues, setDailyIssues, updateDailyIssue, addDailyIssue, deleteDailyIssue,
       challenges, setChallenges, updateChallenge, addChallenge, deleteChallenge,

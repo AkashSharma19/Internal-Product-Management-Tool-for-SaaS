@@ -280,7 +280,8 @@ export const PlanTable: React.FC = () => {
     dailyIssues, updateDailyIssue,
     productGroups: configProductGroups,
     openPreviewForFeature, canUserEdit, canUserDelete, confirm, comments, lastOpenedMap,
-    isLoadingSprint, fetchSprintData
+    isLoadingSprint, fetchSprintData,
+    getStakeholderTabLabel
   } = useDashboard();
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     const now = new Date();
@@ -529,16 +530,7 @@ export const PlanTable: React.FC = () => {
     return todayIso;
   };
 
-  type SourceTabName =
-    | 'Priority Requests'
-    | 'Tarun Sir Meetings'
-    | 'Student Meetings'
-    | 'Admin Meetings'
-    | 'Requested Features'
-    | 'Student Projects'
-    | 'Content Pipeline'
-    | 'Product Breakdown'
-    | 'Daily Issues';
+  type SourceTabName = string;
 
   type StageId = 'product' | 'design' | 'review' | 'dev' | 'release' | 'committed';
   type StageField = 'productDeadline' | 'uiux' | 'review' | 'deadline' | 'finalRelease' | 'committedDate';
@@ -578,17 +570,25 @@ export const PlanTable: React.FC = () => {
   const normalizedRecords = useMemo<NormalizedRecord[]>(() => {
     const list: NormalizedRecord[] = [];
 
+    const tarunLabel = getStakeholderTabLabel('tarun-meetings');
+    const adminLabel = getStakeholderTabLabel('admin');
+    const meetingsLabel = getStakeholderTabLabel('meetings');
+
     productItems.forEach(item => {
       if (item.id.startsWith('prod-temp-')) return;
-      const source: SourceTabName = item.id.startsWith('prod-ama-')
-        ? 'Student Meetings'
-        : item.id.startsWith('prod-call-')
-          ? 'Admin Meetings'
-          : item.id.startsWith('prod-tarun-')
-            ? 'Tarun Sir Meetings'
-            : item.id.startsWith('prod-breakdown-')
-              ? 'Product Breakdown'
-              : 'Priority Requests';
+      let source: SourceTabName = 'Priority Requests';
+      if (item.id.startsWith('prod-ama-')) {
+        source = meetingsLabel;
+      } else if (item.id.startsWith('prod-call-')) {
+        source = adminLabel;
+      } else if (item.id.startsWith('prod-tarun-')) {
+        source = tarunLabel;
+      } else if (item.id.startsWith('prod-sh-')) {
+        const tabMatch = item.notes && String(item.notes).match(/Tab:\s*([^\s|;\]]+)/);
+        source = (tabMatch && tabMatch[1]) ? getStakeholderTabLabel(tabMatch[1]) : 'Stakeholder Meetings';
+      } else if (item.id.startsWith('prod-breakdown-')) {
+        source = 'Product Breakdown';
+      }
       list.push({
         id: item.id,
         table: 'products',
@@ -677,7 +677,7 @@ export const PlanTable: React.FC = () => {
         id: m.id,
         table: 'meetings',
         title: m.cohort || m.summary,
-        source: 'Student Meetings',
+        source: getStakeholderTabLabel('meetings'),
         priority: m.priority,
         poc: m.poc,
         product: m.product,
@@ -1033,13 +1033,17 @@ export const PlanTable: React.FC = () => {
     return counts;
   }, [backlogRecords]);
 
+  const tarunLabel = getStakeholderTabLabel('tarun-meetings');
+  const adminLabel = getStakeholderTabLabel('admin');
+  const meetingsLabel = getStakeholderTabLabel('meetings');
+
   const orderedBacklogTabs: Array<'All' | 'Needs Next Stage' | SourceTabName> = [
     'All',
     'Needs Next Stage',
     'Priority Requests',
-    'Tarun Sir Meetings',
-    'Student Meetings',
-    'Admin Meetings',
+    tarunLabel,
+    meetingsLabel,
+    adminLabel,
     'Requested Features',
     'Student Projects',
     'Daily Issues',
@@ -1117,9 +1121,9 @@ export const PlanTable: React.FC = () => {
 
   const sourceColors: Record<string, { bg: string; color: string }> = {
     'Priority Requests': { bg: 'hsla(245,80%,60%,0.12)', color: 'hsl(245,70%,50%)' },
-    'Tarun Sir Meetings': { bg: 'hsla(0,72%,50%,0.12)', color: 'hsl(0,72%,45%)' },
-    'Student Meetings': { bg: 'hsla(142,70%,45%,0.12)', color: 'hsl(142,65%,32%)' },
-    'Admin Meetings': { bg: 'hsla(342,80%,55%,0.12)', color: 'hsl(342,70%,45%)' },
+    [tarunLabel]: { bg: 'hsla(0,72%,50%,0.12)', color: 'hsl(0,72%,45%)' },
+    [meetingsLabel]: { bg: 'hsla(142,70%,45%,0.12)', color: 'hsl(142,65%,32%)' },
+    [adminLabel]: { bg: 'hsla(342,80%,55%,0.12)', color: 'hsl(342,70%,45%)' },
     'Requested Features': { bg: 'hsla(325,80%,60%,0.12)', color: 'hsl(325,70%,50%)' },
     'Student Projects': { bg: 'hsla(199,80%,50%,0.12)', color: 'hsl(199,80%,38%)' },
     'Content Pipeline': { bg: 'hsla(38,90%,50%,0.12)', color: 'hsl(38,85%,38%)' },

@@ -8,6 +8,7 @@ import {
   GripVertical, GripHorizontal, Trash2, Plus, Eye, MoreHorizontal
 } from 'lucide-react';
 import { ensureHtmlDescription } from '../utils/text';
+import { toDisplayTaskId } from '../constants/tabs';
 
 interface DocumentHeading {
   id: string;
@@ -1190,7 +1191,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
   const handleShare = () => {
     if (!itemId) return;
-    const publicLink = `${window.location.origin}?publicDoc=${itemId}`;
+    const publicLink = `${window.location.origin}?publicDoc=${toDisplayTaskId(itemId)}`;
     navigator.clipboard.writeText(publicLink).then(() => {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);

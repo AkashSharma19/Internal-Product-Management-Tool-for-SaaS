@@ -85,7 +85,7 @@ const isCompletedStatus = (status?: string): boolean => {
 
 interface CalendarEvent {
   id: string;
-  source: 'Priority Requests' | 'Student Projects' | 'Content Pipeline' | 'AMA Sessions' | 'Student Meetings' | 'Admin Calls' | 'Tarun Sir Meetings' | 'Daily Issues Log' | 'Daily Needs' | 'Campaign Communications';
+  source: string;
   title: string;
   stage: 'Specs' | 'UI/UX' | 'Review' | 'Dev' | 'Final Release' | 'AMA Date' | 'Call Date' | 'Meeting Date' | 'Publish Date' | 'Deadline' | 'Commited' | 'Communication Date';
   dateStr: string; // normalized YYYY-MM-DD
@@ -381,7 +381,8 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
     isLoadingCalendar,
     loadCalendarMonth,
     calendarMonth,
-    setCalendarMonth
+    setCalendarMonth,
+    getStakeholderTabLabel
   } = useDashboard();
 
   // Persist calendar month selection globally across routes/drawers
@@ -520,13 +521,13 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
         }
       } else if (evt.source === 'Daily Issues Log' || evt.source === 'Daily Needs') {
         updateDailyIssue(evt.rawItem.id, { [fieldToUpdate]: targetDateStr });
-      } else if (evt.source === 'Student Meetings') {
+      } else if (evt.source === 'Student Meetings' || evt.source === getStakeholderTabLabel('meetings')) {
         updateStudentMeeting(evt.rawItem.id, { [fieldToUpdate]: targetDateStr });
-      } else if (evt.source === 'Admin Calls') {
+      } else if (evt.source === 'Admin Calls' || evt.source === 'Admin Meetings' || evt.source === getStakeholderTabLabel('admin')) {
         updateAdminCall(evt.rawItem.id, { [fieldToUpdate]: targetDateStr });
       } else if (evt.source === 'AMA Sessions') {
         updateAMASession(evt.rawItem.id, { [fieldToUpdate]: targetDateStr });
-      } else if (evt.source === 'Tarun Sir Meetings') {
+      } else if (evt.source === 'Tarun Sir Meetings' || evt.source === getStakeholderTabLabel('tarun-meetings')) {
         updateTarunSirMeeting(evt.rawItem.id, { [fieldToUpdate]: targetDateStr });
       }
 
@@ -650,7 +651,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
           list.push({
             id: item.id,
             title: item.cohort,
-            source: 'Student Meetings',
+            source: getStakeholderTabLabel('meetings'),
             poc: item.poc || '',
             priority: item.priority,
             status: item.status,
@@ -676,7 +677,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
             list.push({
               id: task.id,
               title: task.feature,
-              source: 'Admin Calls',
+              source: getStakeholderTabLabel('admin'),
               poc: task.poc,
               priority: task.priority,
               status: task.status,
@@ -703,7 +704,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
             list.push({
               id: task.id,
               title: task.feature,
-              source: 'Tarun Sir Meetings',
+              source: getStakeholderTabLabel('tarun-meetings'),
               poc: task.poc,
               priority: task.priority,
               status: task.status,
@@ -995,15 +996,15 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
           taskLink: evt.rawItem.link, 
           status: evt.rawItem.status as any 
         });
-      } else if (evt.source === 'Student Meetings') {
+      } else if (evt.source === 'Student Meetings' || evt.source === getStakeholderTabLabel('meetings')) {
         openPreviewForFeature(evt.title, evt.rawItem as unknown as Partial<ProductItem>);
-      } else if (evt.source === 'Admin Calls') {
+      } else if (evt.source === 'Admin Calls' || evt.source === 'Admin Meetings' || evt.source === getStakeholderTabLabel('admin')) {
         openPreviewForFeature(evt.title, { 
           notes: evt.rawItem.discussion, 
           description: evt.rawItem.actions, 
           status: evt.rawItem.status as any 
         });
-      } else if (evt.source === 'Tarun Sir Meetings') {
+      } else if (evt.source === 'Tarun Sir Meetings' || evt.source === getStakeholderTabLabel('tarun-meetings')) {
         openPreviewForFeature(evt.title, evt.rawItem as unknown as Partial<ProductItem>);
       } else if (evt.source === 'Content Pipeline') {
         setPreviewProductId(evt.rawItem.id);

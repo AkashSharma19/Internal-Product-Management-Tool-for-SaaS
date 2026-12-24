@@ -16,6 +16,7 @@ import {
   StudentMeetingModel,
   AdminCallModel,
   TarunSirMeetingModel,
+  StakeholderMeetingModel,
   ContentItemModel,
   DailyIssueModel,
   FeatureAdoptionModel,
@@ -51,6 +52,7 @@ const modelsMap: Record<string, any> = {
   studentMeetings: StudentMeetingModel,
   adminCalls: AdminCallModel,
   tarunSirMeetings: TarunSirMeetingModel,
+  stakeholderMeetings: StakeholderMeetingModel,
   contentItems: ContentItemModel,
   dailyIssues: DailyIssueModel,
   featureAdoptions: FeatureAdoptionModel,
@@ -78,9 +80,80 @@ const modelsMap: Record<string, any> = {
 
 const SOFT_DELETE_TYPES = new Set([
   'products', 'plans', 'projects', 'amaSessions', 'studentMeetings',
-  'adminCalls', 'tarunSirMeetings', 'contentItems', 'dailyIssues', 'challenges'
+  'adminCalls', 'tarunSirMeetings', 'stakeholderMeetings', 'contentItems', 'dailyIssues', 'challenges'
 ]);
 const NOT_DELETED_FILTER = { isDeleted: { $ne: true } };
+
+const DEFAULT_STAKEHOLDER_TABS = [
+  { id: 'tarun-meetings', label: 'Stakeholder 1', legacyKey: 'tarun', order: 0 },
+  { id: 'admin', label: 'Stakeholder 2', legacyKey: 'admin', order: 1 },
+  { id: 'meetings', label: 'Stakeholder 3', legacyKey: 'student', order: 2 }
+];
+
+const getStakeholderTabsFromSettings = (settingsInput: any) => {
+  const settingsList = Array.isArray(settingsInput) ? settingsInput : settingsInput ? [settingsInput] : [];
+  const row = settingsList.find((s: any) => s?.key === 'stakeholderTabs');
+  let tabs = [...DEFAULT_STAKEHOLDER_TABS];
+  if (row?.value) {
+    try {
+      const parsed = JSON.parse(row.value);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        tabs = parsed
+          .filter((t: any) => t?.id && t?.label)
+          .map((t: any, idx: number) => ({
+            id: String(t.id),
+            label: String(t.label),
+            legacyKey: t.legacyKey ? String(t.legacyKey) : undefined,
+            order: typeof t.order === 'number' ? t.order : idx
+          }))
+          .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0));
+      }
+    } catch {}
+  }
+  const labelMap: Record<string, string> = {};
+  DEFAULT_STAKEHOLDER_TABS.forEach(t => {
+    labelMap[t.id] = t.label;
+  });
+  tabs.forEach((t: any) => {
+    labelMap[t.id] = t.label;
+  });
+  return { tabs, labelMap };
+};
+
+const resolveLegacyTaskId = (id: string): string => {
+  if (id.startsWith('prod-sh1-')) return `prod-tarun-${id.slice('prod-sh1-'.length)}`;
+  if (id.startsWith('prod-sh2-')) return `prod-call-${id.slice('prod-sh2-'.length)}`;
+  if (id.startsWith('prod-sh3-')) return `prod-ama-${id.slice('prod-ama-'.length)}`;
+  return id;
+};
+
+const getProductSourceLabel = (item: any, labelMap: Record<string, string>): string => {
+  const id = String(item?.id || item?._id || '');
+  const notes = String(item?.notes || '');
+  if (id.startsWith('prod-tarun-') || notes.startsWith('[From Tarun Sir Meetings]')) {
+    return labelMap['tarun-meetings'] || 'Stakeholder 1';
+  }
+  if (id.startsWith('prod-ama-') || notes.startsWith('[From Student Meetings]')) {
+    return labelMap['meetings'] || 'Stakeholder 3';
+  }
+  if (id.startsWith('prod-call-') || notes.startsWith('[From Admin Meetings]')) {
+    return labelMap['admin'] || 'Stakeholder 2';
+  }
+  if (id.startsWith('prod-sh-')) {
+    const tabMatch = notes.match(/Tab:\s*([^\s|;\]]+)/);
+    if (tabMatch && tabMatch[1] && labelMap[tabMatch[1]]) {
+      return labelMap[tabMatch[1]];
+    }
+    return 'Stakeholder Meetings';
+  }
+  if (id.startsWith('prod-breakdown-') || notes.startsWith('[From Product Breakdown]')) {
+    return 'Product Breakdown';
+  }
+  if (notes.startsWith('[From Requested Features]')) {
+    return 'Requested Features';
+  }
+  return 'Priority Requests';
+};
 
 // --- Date helper function ---
 const parseDate = (dateStr: unknown): Date | null => {
@@ -254,7 +327,7 @@ export default async function handler(req: any, res: any) {
             'settings', 'speakers', 'statuses', 'productGroups', 'organizations', 'categories', 'programs', 'cohorts',
             'formConfigs', 'products', 'feedbackSubmissions', 'comments', 'directoryContacts', 
             'repoTabs', 'repoDocs', 'challenges', 'stickyNotes',
-            'plans', 'projects', 'amaSessions', 'studentMeetings', 'adminCalls', 'tarunSirMeetings', 
+            'plans', 'projects', 'amaSessions', 'studentMeetings', 'adminCalls', 'tarunSirMeetings', 'stakeholderMeetings', 
             'contentItems', 'dailyIssues', 'featureAdoptions', 'releaseNotes'
           ];
           // These collections are independent. Loading them concurrently avoids multiplying
@@ -561,7 +634,7 @@ export default async function handler(req: any, res: any) {
         }
 
         if (action === 'deleted-items') {
-          const [products, plans, projects, amaSessions, studentMeetings, adminCalls, tarunSirMeetings, contentItems, dailyIssues, challenges] = await Promise.all([
+          const [products, plans, projects, amaSessions, studentMeetings, adminCalls, tarunSirMeetings, stakeholderMeetings, contentItems, dailyIssues, challenges, stakeholderSetting] = await Promise.all([
             ProductItemModel.find({ isDeleted: true }).lean(),
             PlanItemModel.find({ isDeleted: true }).lean(),
             StudentProjectModel.find({ isDeleted: true }).lean(),
@@ -569,10 +642,13 @@ export default async function handler(req: any, res: any) {
             StudentMeetingModel.find({ isDeleted: true }).lean(),
             AdminCallModel.find({ isDeleted: true }).lean(),
             TarunSirMeetingModel.find({ isDeleted: true }).lean(),
+            StakeholderMeetingModel.find({ isDeleted: true }).lean(),
             ContentItemModel.find({ isDeleted: true }).lean(),
             DailyIssueModel.find({ isDeleted: true }).lean(),
-            ChallengeModel.find({ isDeleted: true }).lean()
+            ChallengeModel.find({ isDeleted: true }).lean(),
+            GlobalSettingsModel.findOne({ key: 'stakeholderTabs' }).lean()
           ]);
+          const { labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(stakeholderSetting);
 
           const mapRow = (collectionType: string, source: string, title: string, item: any) => ({
             id: item.id || String(item._id),
@@ -589,20 +665,16 @@ export default async function handler(req: any, res: any) {
 
           const list = [
             ...products.map((i: any) => {
-              const id = i.id || String(i._id);
-              const src = id.startsWith('prod-tarun-') ? 'Tarun Sir Meetings'
-                : id.startsWith('prod-ama-') ? 'Student Meetings'
-                  : id.startsWith('prod-call-') ? 'Admin Meetings'
-                    : id.startsWith('prod-breakdown-') ? 'Product Breakdown'
-                      : 'Priority Requests';
+              const src = getProductSourceLabel(i, stakeholderLabels);
               return mapRow('products', src, i.feature, i);
             }),
             ...plans.map((i: any) => mapRow('plans', 'Sprint Planning', i.task, i)),
             ...projects.map((i: any) => mapRow('projects', 'Student Projects', i.title, i)),
-            ...amaSessions.map((i: any) => mapRow('amaSessions', 'Student Meetings (Session)', i.topic || i.cohort, i)),
-            ...studentMeetings.map((i: any) => mapRow('studentMeetings', 'Student Meetings', i.summary || i.cohort, i)),
-            ...adminCalls.map((i: any) => mapRow('adminCalls', 'Admin Meetings (Call)', i.cohortTopic, i)),
-            ...tarunSirMeetings.map((i: any) => mapRow('tarunSirMeetings', 'Tarun Sir Meetings', i.cohortTopic, i)),
+            ...amaSessions.map((i: any) => mapRow('amaSessions', `${stakeholderLabels['meetings'] || 'Stakeholder 3'} (Session)`, i.topic || i.cohort, i)),
+            ...studentMeetings.map((i: any) => mapRow('studentMeetings', stakeholderLabels['meetings'] || 'Stakeholder 3', i.summary || i.cohort, i)),
+            ...adminCalls.map((i: any) => mapRow('adminCalls', `${stakeholderLabels['admin'] || 'Stakeholder 2'} (Call)`, i.cohortTopic, i)),
+            ...tarunSirMeetings.map((i: any) => mapRow('tarunSirMeetings', stakeholderLabels['tarun-meetings'] || 'Stakeholder 1', i.cohortTopic, i)),
+            ...stakeholderMeetings.map((i: any) => mapRow('stakeholderMeetings', stakeholderLabels[i.tabId] || 'Stakeholder Meetings', i.topic, i)),
             ...contentItems.map((i: any) => mapRow('contentItems', 'Content Pipeline', i.module, i)),
             ...dailyIssues.map((i: any) => {
               const isReq = ['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript'].includes(i.type);
@@ -616,7 +688,7 @@ export default async function handler(req: any, res: any) {
         }
 
         if (action === 'analytics-data' || action === 'analytics-list') {
-          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, rawSettings, campaignsRaw, cuStatusHistoryRaw] = await Promise.all([
+          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw, rawSettings, campaignsRaw, cuStatusHistoryRaw] = await Promise.all([
             ProductItemModel.find(NOT_DELETED_FILTER, 'id feature product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc notes').lean(),
             StudentProjectModel.find(NOT_DELETED_FILTER, 'id title product poc clickupAssignee status clickupStatus priority raisedByTarunSir blocker blockers createdAt productDeadline productDeadlineCompleted uiux uiuxCompleted review reviewCompleted deadline deadlineCompleted finalRelease finalReleaseCompleted finalReleaseCancelled committedDate productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc').lean(),
             Promise.resolve([]),
@@ -625,7 +697,8 @@ export default async function handler(req: any, res: any) {
             AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
             AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            GlobalSettingsModel.find({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay'] } }).lean(),
+            StakeholderMeetingModel.find(NOT_DELETED_FILTER, 'id tabId').lean(),
+            GlobalSettingsModel.find({ key: { $in: ['workingDays', 'holidays', 'workingHoursPerDay', 'stakeholderTabs'] } }).lean(),
             CampaignModel.find({}, 'id name channel ownerName sentTo recipientProgress sentDate trackingDays viewsCount viewsUpdatedAt').lean(),
             ChangeHistoryModel.aggregate([
               { $match: { fieldName: 'clickupStatus' } },
@@ -633,6 +706,7 @@ export default async function handler(req: any, res: any) {
               { $group: { _id: '$itemId', statusChangedAt: { $first: '$createdAt' } } }
             ])
           ]);
+          const { tabs: orderedStakeholderTabs, labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(rawSettings);
           const statusChangedMap = new Map<string, string>();
           (cuStatusHistoryRaw as any[]).forEach(h => {
             if (h?._id && h?.statusChangedAt) {
@@ -648,6 +722,7 @@ export default async function handler(req: any, res: any) {
           const amaIdSet = new Set(amaSessionsRaw.map((a: any) => a.id || String(a._id)));
           const callIdSet = new Set(adminCallsRaw.map((c: any) => c.id || String(c._id)));
           const tarunIdSet = new Set(tarunSirMeetingsRaw.map((t: any) => t.id || String(t._id)));
+          const stakeholderIdSet = new Set(stakeholderMeetingsRaw.map((s: any) => s.id || String(s._id)));
 
           let workingDaysList: number[] = [1, 2, 3, 4, 5];
           let holidayDatesSet = new Set<string>();
@@ -758,15 +833,14 @@ export default async function handler(req: any, res: any) {
                   const m = p.notes && String(p.notes).match(/Tarun Sir Meeting ID:\s*([^\s,;\]]+)/);
                   if (!m || !m[1] || !tarunIdSet.has(m[1])) return false;
                 }
+                if (id.startsWith('prod-sh-')) {
+                  const m = p.notes && String(p.notes).match(/Stakeholder Meeting ID:\s*([^\s,;\]]+)/);
+                  if (!m || !m[1] || !stakeholderIdSet.has(m[1])) return false;
+                }
                 return true;
               })
               .map((p: any) => {
-                const id = String(p.id || p._id);
-                const src = id.startsWith('prod-tarun-') ? 'Tarun Sir Meetings'
-                  : id.startsWith('prod-ama-') ? 'Student Meetings'
-                    : id.startsWith('prod-call-') ? 'Admin Meetings'
-                      : id.startsWith('prod-breakdown-') ? 'Product Breakdown'
-                        : 'Priority Requests';
+                const src = getProductSourceLabel(p, stakeholderLabels);
                 return mapAnalyticsItem(src, p.feature, p);
               }),
             ...projectsRaw.map((p: any) => mapAnalyticsItem('Student Projects', p.title, p)),
@@ -777,7 +851,7 @@ export default async function handler(req: any, res: any) {
                 : (i.type === 'Improvement' ? 'Daily Needs (Improvements)' : 'Daily Needs (Bugs)');
               return mapAnalyticsItem(src, i.module || i.issues, i);
             }),
-            ...meetingsRaw.map((m: any) => mapAnalyticsItem('Student Meetings', m.summary || m.cohort, m))
+            ...meetingsRaw.map((m: any) => mapAnalyticsItem(stakeholderLabels['meetings'] || 'Stakeholder 3', m.summary || m.cohort, m))
           ];
 
           const SOURCE_SIDEBAR_ORDER = [
@@ -787,9 +861,7 @@ export default async function handler(req: any, res: any) {
             'Requested Features (Bugs)',
             'Daily Needs (Bugs)',
             'Daily Needs (Improvements)',
-            'Tarun Sir Meetings',
-            'Admin Meetings',
-            'Student Meetings',
+            ...orderedStakeholderTabs.map((t: any) => t.label),
             'Student Projects'
           ];
           const compareBySidebarOrder = (aName: string, bName: string) => {
@@ -1717,10 +1789,12 @@ export default async function handler(req: any, res: any) {
           const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
           const pageSize = Math.min(100, Math.max(1, parseInt(url.searchParams.get('pageSize') || '20', 10) || 20));
 
-          const [speakerDoc, orderSetting]: [any, any] = await Promise.all([
+          const [speakerDoc, orderSetting, stakeholderSetting]: [any, any, any] = await Promise.all([
             userId ? ConfigSpeakerModel.findOne({ id: userId }).lean() : Promise.resolve(null),
-            GlobalSettingsModel.findOne({ key: 'clickupStatusOrder' }).lean()
+            GlobalSettingsModel.findOne({ key: 'clickupStatusOrder' }).lean(),
+            GlobalSettingsModel.findOne({ key: 'stakeholderTabs' }).lean()
           ]);
+          const { labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(stakeholderSetting);
 
           const allowedStatuses: string[] = Array.isArray(speakerDoc?.allowedClickupStatuses)
             ? speakerDoc.allowedClickupStatuses.map((s: any) => String(s || '').trim()).filter(Boolean)
@@ -1738,14 +1812,16 @@ export default async function handler(req: any, res: any) {
           const hasNoClickupAllowed = allowedStatuses.some(s => s.toLowerCase() === 'no clickup status');
           const clickupLabelStatuses = allowedStatuses.filter(s => s.toLowerCase() !== 'no clickup status');
 
-          const [amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw] = await Promise.all([
+          const [amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw] = await Promise.all([
             AMASessionModel.find(NOT_DELETED_FILTER, 'id').lean(),
             AdminCallModel.find(NOT_DELETED_FILTER, 'id').lean(),
-            TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean()
+            TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id').lean(),
+            StakeholderMeetingModel.find(NOT_DELETED_FILTER, 'id').lean()
           ]);
           const amaIdSet = new Set((amaSessionsRaw as any[]).map(a => a.id || String(a._id)));
           const callIdSet = new Set((adminCallsRaw as any[]).map(c => c.id || String(c._id)));
           const tarunIdSet = new Set((tarunSirMeetingsRaw as any[]).map(t => t.id || String(t._id)));
+          const stakeholderIdSet = new Set((stakeholderMeetingsRaw as any[]).map(s => s.id || String(s._id)));
 
           const isValidMainProduct = (item: any) => {
             const id = String(item?.id || '');
@@ -1761,6 +1837,10 @@ export default async function handler(req: any, res: any) {
             if (id.startsWith('prod-tarun-')) {
               const match = item.notes && String(item.notes).match(/Tarun Sir Meeting ID:\s*([^\s,;\]]+)/);
               return Boolean(match && match[1] && tarunIdSet.has(match[1]));
+            }
+            if (id.startsWith('prod-sh-')) {
+              const match = item.notes && String(item.notes).match(/Stakeholder Meeting ID:\s*([^\s,;\]]+)/);
+              return Boolean(match && match[1] && stakeholderIdSet.has(match[1]));
             }
             return true;
           };
@@ -1824,13 +1904,7 @@ export default async function handler(req: any, res: any) {
           ): MyTaskRow[] => {
             const out: MyTaskRow[] = [];
             pList.filter(isValidMainProduct).forEach(p => {
-              const note = String(p.notes || '');
-              let src = 'Priority Requests';
-              if (note.startsWith('[From Requested Features]')) src = 'Requested Features';
-              else if (note.startsWith('[From Product Breakdown]')) src = 'Product Breakdown';
-              else if (note.startsWith('[From Student Meetings]') || amaIdSet.has(p.id)) src = 'Student Meetings';
-              else if (note.startsWith('[From Admin Meetings]') || callIdSet.has(p.id)) src = 'Admin Meetings';
-              else if (note.startsWith('[From Tarun Sir Meetings]') || tarunIdSet.has(p.id)) src = 'Tarun Sir Meetings';
+              const src = getProductSourceLabel(p, stakeholderLabels);
               out.push({
                 id: p.id,
                 title: cleanText(p.feature) || 'Untitled Task',
@@ -1876,7 +1950,7 @@ export default async function handler(req: any, res: any) {
               out.push({
                 id: sm.id,
                 title: cleanText(sm.summary || sm.topic) || 'Untitled Task',
-                source: 'Student Meetings',
+                source: stakeholderLabels['meetings'] || 'Stakeholder 3',
                 product: sm.product || '—',
                 clickupStatus: String(sm.clickupStatus || '').trim() || fallbackStatus,
                 poc: sm.poc || '—',
@@ -2021,7 +2095,7 @@ export default async function handler(req: any, res: any) {
           const customEndDate = url.searchParams.get('endDate') || '';
           const statusType = url.searchParams.get('statusType') || 'my';
 
-          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, speakers, productGroups, configStatuses, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, formConfigs, feedbackSubmissions] = await Promise.all([
+          const [productsRaw, projectsRaw, contentRaw, issuesRaw, meetingsRaw, speakers, productGroups, configStatuses, amaSessionsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw, formConfigs, feedbackSubmissions, stakeholderSetting] = await Promise.all([
             ProductItemModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline finalRelease notes finalReleaseCompleted createdAt updatedAt').lean(),
             StudentProjectModel.find(NOT_DELETED_FILTER, 'id poc product status clickupStatus taskLink deadline productDeadline completeInfoDate title thingsWeBuild finalRelease finalReleaseCompleted createdAt updatedAt').lean(),
             Promise.resolve([]),
@@ -2033,9 +2107,12 @@ export default async function handler(req: any, res: any) {
             AMASessionModel.find(NOT_DELETED_FILTER, 'id date cohort topic speaker link status pinned discussion').lean(),
             AdminCallModel.find(NOT_DELETED_FILTER, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
             TarunSirMeetingModel.find(NOT_DELETED_FILTER, 'id date cohortTopic adminPoc status discussion actions pinned').lean(),
+            StakeholderMeetingModel.find(NOT_DELETED_FILTER, 'id tabId date topic poc status discussion actions').lean(),
             FeedbackFormConfigModel.find({}).lean(),
-            FeedbackSubmissionModel.find({}).lean()
+            FeedbackSubmissionModel.find({}).lean(),
+            GlobalSettingsModel.findOne({ key: 'stakeholderTabs' }).lean()
           ]);
+          const { tabs: orderedStakeholderTabs, labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(stakeholderSetting);
 
           const products = productsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
           const projects = projectsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
@@ -2437,38 +2514,70 @@ export default async function handler(req: any, res: any) {
             return { statusCounts, noStatus };
           };
 
-          const meetingRows = [
-            {
-              category: 'AMA Sessions',
-              formCategory: 'ama-meetings',
-              featuresCount: allAmaFeatures.length,
-              clickupCount: allAmaFeatures.filter(item => item.taskLink && item.taskLink.trim() !== '').length,
-              releasedCount: allAmaFeatures.filter(item => !!item.finalReleaseCompleted).length,
-              callCount: filteredAmaSessions.length,
-              rating: getCategoryRating('ama-meetings'),
-              ...getMeetingCategoryStats(allAmaFeatures)
-            },
-            {
-              category: 'Admin Meetings',
-              formCategory: 'admin-calls',
-              featuresCount: allAdminFeatures.length,
-              clickupCount: allAdminFeatures.filter(item => item.taskLink && item.taskLink.trim() !== '').length,
-              releasedCount: allAdminFeatures.filter(item => !!item.finalReleaseCompleted).length,
-              callCount: filteredAdminCalls.length,
-              rating: getCategoryRating('admin-calls'),
-              ...getMeetingCategoryStats(allAdminFeatures)
-            },
-            {
-              category: 'Tarun Sir Meetings',
-              formCategory: null,
-              featuresCount: allTarunFeatures.length,
-              clickupCount: allTarunFeatures.filter(item => item.taskLink && item.taskLink.trim() !== '').length,
-              releasedCount: allTarunFeatures.filter(item => !!item.finalReleaseCompleted).length,
-              callCount: filteredTarunSirMeetings.length,
-              rating: null,
-              ...getMeetingCategoryStats(allTarunFeatures)
+          const meetingRows = orderedStakeholderTabs.map((tab: any) => {
+            if (tab.id === 'meetings') {
+              return {
+                category: tab.label,
+                tabId: tab.id,
+                formCategory: 'ama-meetings',
+                featuresCount: allAmaFeatures.length,
+                clickupCount: allAmaFeatures.filter(item => item.taskLink && item.taskLink.trim() !== '').length,
+                releasedCount: allAmaFeatures.filter(item => !!item.finalReleaseCompleted).length,
+                callCount: filteredAmaSessions.length,
+                rating: getCategoryRating('ama-meetings'),
+                ...getMeetingCategoryStats(allAmaFeatures)
+              };
             }
-          ];
+            if (tab.id === 'admin') {
+              return {
+                category: tab.label,
+                tabId: tab.id,
+                formCategory: 'admin-calls',
+                featuresCount: allAdminFeatures.length,
+                clickupCount: allAdminFeatures.filter(item => item.taskLink && item.taskLink.trim() !== '').length,
+                releasedCount: allAdminFeatures.filter(item => !!item.finalReleaseCompleted).length,
+                callCount: filteredAdminCalls.length,
+                rating: getCategoryRating('admin-calls'),
+                ...getMeetingCategoryStats(allAdminFeatures)
+              };
+            }
+            if (tab.id === 'tarun-meetings') {
+              return {
+                category: tab.label,
+                tabId: tab.id,
+                formCategory: null,
+                featuresCount: allTarunFeatures.length,
+                clickupCount: allTarunFeatures.filter(item => item.taskLink && item.taskLink.trim() !== '').length,
+                releasedCount: allTarunFeatures.filter(item => !!item.finalReleaseCompleted).length,
+                callCount: filteredTarunSirMeetings.length,
+                rating: null,
+                ...getMeetingCategoryStats(allTarunFeatures)
+              };
+            }
+            const customMeetings = (stakeholderMeetingsRaw as any[]).filter(
+              (m: any) => m.tabId === tab.id && isWithinDateRange(m.date, filterStart, filterEnd)
+            );
+            const customFeatures: any[] = [];
+            customMeetings.forEach((m: any) => {
+              const mid = m.id || String(m._id);
+              validItems.forEach((item: any) => {
+                if (item.notes && item.notes.includes(`Stakeholder Meeting ID: ${mid}`) && !customFeatures.some(x => x.id === item.id)) {
+                  customFeatures.push(item);
+                }
+              });
+            });
+            return {
+              category: tab.label,
+              tabId: tab.id,
+              formCategory: null,
+              featuresCount: customFeatures.length,
+              clickupCount: customFeatures.filter(item => item.taskLink && item.taskLink.trim() !== '').length,
+              releasedCount: customFeatures.filter(item => !!item.finalReleaseCompleted).length,
+              callCount: customMeetings.length,
+              rating: null,
+              ...getMeetingCategoryStats(customFeatures)
+            };
+          });
 
           // Overall Totals
           const overallTotal = validItems.length;
@@ -3297,6 +3406,7 @@ export default async function handler(req: any, res: any) {
 
           // Load settings
           const rawSettings = await modelsMap['settings'].find({}).lean();
+          const { labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(rawSettings);
           const calSourcesSetting = rawSettings.find((s: any) => s.key === 'sharableCalendarSources');
           const allowedSources = calSourcesSetting ? calSourcesSetting.value.split(',') : [
             'product', 'projects', 'meetings', 'admin', 'tarun-meetings', 'content', 'issues'
@@ -3517,12 +3627,14 @@ export default async function handler(req: any, res: any) {
 
           meetings.forEach((item: any) => {
             const isOverallCompleted = isCompletedStatus(item.status);
-            addEvent(item.id, 'Student Meetings', item.cohort, 'Dev', item.deadline, !!item.deadlineCompleted || isOverallCompleted, item.poc || '', item.priority, item.taskLink, item, 'meetings');
-            addEvent(item.id, 'Student Meetings', item.cohort, 'Final Release', item.finalRelease, !!item.finalReleaseCompleted || isOverallCompleted, item.poc || '', item.priority, item.taskLink, item, 'meetings');
-            addEvent(item.id, 'Student Meetings', item.cohort, 'Commited', item.committedDate, !!item.finalReleaseCompleted || isOverallCompleted, item.poc || '', item.priority, item.taskLink, item, 'meetings');
+            const studentMeetingsLabel = stakeholderLabels['meetings'] || 'Stakeholder 3';
+            addEvent(item.id, studentMeetingsLabel, item.cohort, 'Dev', item.deadline, !!item.deadlineCompleted || isOverallCompleted, item.poc || '', item.priority, item.taskLink, item, 'meetings');
+            addEvent(item.id, studentMeetingsLabel, item.cohort, 'Final Release', item.finalRelease, !!item.finalReleaseCompleted || isOverallCompleted, item.poc || '', item.priority, item.taskLink, item, 'meetings');
+            addEvent(item.id, studentMeetingsLabel, item.cohort, 'Commited', item.committedDate, !!item.finalReleaseCompleted || isOverallCompleted, item.poc || '', item.priority, item.taskLink, item, 'meetings');
           });
 
           adminCalls.forEach((item: any) => {
+            const adminLabel = stakeholderLabels['admin'] || 'Stakeholder 2';
             const linked = products.filter(p => 
               !p.id.startsWith('prod-temp-') && 
               p.notes && 
@@ -3530,16 +3642,17 @@ export default async function handler(req: any, res: any) {
             );
             linked.forEach((task: any) => {
               const isOverallCompleted = isCompletedStatus(task.status);
-              addEvent(task.id, 'Admin Calls', task.feature, 'Specs', task.productDeadline, !!task.productDeadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
-              addEvent(task.id, 'Admin Calls', task.feature, 'UI/UX', task.uiux, !!task.uiuxCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
-              addEvent(task.id, 'Admin Calls', task.feature, 'Review', task.review, !!task.reviewCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
-              addEvent(task.id, 'Admin Calls', task.feature, 'Dev', task.deadline, !!task.deadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
-              addEvent(task.id, 'Admin Calls', task.feature, 'Final Release', task.finalRelease, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
-              addEvent(task.id, 'Admin Calls', task.feature, 'Commited', task.committedDate, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
+              addEvent(task.id, adminLabel, task.feature, 'Specs', task.productDeadline, !!task.productDeadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
+              addEvent(task.id, adminLabel, task.feature, 'UI/UX', task.uiux, !!task.uiuxCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
+              addEvent(task.id, adminLabel, task.feature, 'Review', task.review, !!task.reviewCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
+              addEvent(task.id, adminLabel, task.feature, 'Dev', task.deadline, !!task.deadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
+              addEvent(task.id, adminLabel, task.feature, 'Final Release', task.finalRelease, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
+              addEvent(task.id, adminLabel, task.feature, 'Commited', task.committedDate, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'admin');
             });
           });
 
           tarunSirMeetings.forEach((item: any) => {
+            const tarunLabel = stakeholderLabels['tarun-meetings'] || 'Stakeholder 1';
             const linked = products.filter(p => 
               !p.id.startsWith('prod-temp-') && 
               p.notes && 
@@ -3547,12 +3660,12 @@ export default async function handler(req: any, res: any) {
             );
             linked.forEach((task: any) => {
               const isOverallCompleted = isCompletedStatus(task.status);
-              addEvent(task.id, 'Tarun Sir Meetings', task.feature, 'Specs', task.productDeadline, !!task.productDeadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
-              addEvent(task.id, 'Tarun Sir Meetings', task.feature, 'UI/UX', task.uiux, !!task.uiuxCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
-              addEvent(task.id, 'Tarun Sir Meetings', task.feature, 'Review', task.review, !!task.reviewCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
-              addEvent(task.id, 'Tarun Sir Meetings', task.feature, 'Dev', task.deadline, !!task.deadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
-              addEvent(task.id, 'Tarun Sir Meetings', task.feature, 'Final Release', task.finalRelease, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
-              addEvent(task.id, 'Tarun Sir Meetings', task.feature, 'Commited', task.committedDate, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
+              addEvent(task.id, tarunLabel, task.feature, 'Specs', task.productDeadline, !!task.productDeadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
+              addEvent(task.id, tarunLabel, task.feature, 'UI/UX', task.uiux, !!task.uiuxCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
+              addEvent(task.id, tarunLabel, task.feature, 'Review', task.review, !!task.reviewCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
+              addEvent(task.id, tarunLabel, task.feature, 'Dev', task.deadline, !!task.deadlineCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
+              addEvent(task.id, tarunLabel, task.feature, 'Final Release', task.finalRelease, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
+              addEvent(task.id, tarunLabel, task.feature, 'Commited', task.committedDate, !!task.finalReleaseCompleted || isOverallCompleted, task.poc, task.priority, task.taskLink, task, 'tarun-meetings');
             });
           });
 
@@ -4940,7 +5053,8 @@ export default async function handler(req: any, res: any) {
         }
 
         if (action === 'paginated-meetings-data') {
-          const type = url.searchParams.get('type') || ''; // 'amaSessions' | 'adminCalls' | 'tarunSirMeetings' | 'amaFeedback' | 'adminFeedback' | 'tarunFeedback'
+          const type = url.searchParams.get('type') || ''; // 'amaSessions' | 'adminCalls' | 'tarunSirMeetings' | 'stakeholderMeetings' | 'amaFeedback' | 'adminFeedback' | 'tarunFeedback' | 'stakeholderFeedback'
+          const tabId = (url.searchParams.get('tabId') || '').trim();
           const page = parseInt(url.searchParams.get('page') || '1', 10);
           const limit = parseInt(url.searchParams.get('limit') || '20', 10);
           const search = (url.searchParams.get('search') || '').trim().toLowerCase();
@@ -4955,7 +5069,7 @@ export default async function handler(req: any, res: any) {
 
           console.log(`[API LOG] paginated-meetings-data: type=${type}, page=${page}, limit=${limit}, search="${search}", statuses="${statusesParam}", categories="${categoriesParam}", programs="${programsParam}", cohorts="${cohortsParam}", pocs="${pocsParam}"`);
 
-          if (!type || !['amaSessions', 'adminCalls', 'tarunSirMeetings', 'amaFeedback', 'adminFeedback', 'tarunFeedback', 'dailyIssues', 'featureRequests', 'challenges'].includes(type)) {
+          if (!type || !['amaSessions', 'adminCalls', 'tarunSirMeetings', 'stakeholderMeetings', 'amaFeedback', 'adminFeedback', 'tarunFeedback', 'stakeholderFeedback', 'dailyIssues', 'featureRequests', 'challenges'].includes(type)) {
             console.log(`[API LOG] Invalid type requested: ${type}`);
             return res.status(400).json({ success: false, error: 'Invalid meeting type' });
           }
@@ -5304,16 +5418,18 @@ export default async function handler(req: any, res: any) {
             });
           }
 
-          if (['amaFeedback', 'adminFeedback', 'tarunFeedback'].includes(type)) {
-            const productsRaw = await modelsMap['products'].find({}).lean();
+          if (['amaFeedback', 'adminFeedback', 'tarunFeedback', 'stakeholderFeedback'].includes(type)) {
+            const productsRaw = await modelsMap['products'].find(NOT_DELETED_FILTER).lean();
             const products = productsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
             let parentMeetingsRaw: any[] = [];
             if (type === 'amaFeedback') {
-              parentMeetingsRaw = await modelsMap['amaSessions'].find({}).lean();
+              parentMeetingsRaw = await modelsMap['amaSessions'].find(NOT_DELETED_FILTER).lean();
             } else if (type === 'adminFeedback') {
-              parentMeetingsRaw = await modelsMap['adminCalls'].find({}).lean();
+              parentMeetingsRaw = await modelsMap['adminCalls'].find(NOT_DELETED_FILTER).lean();
             } else if (type === 'tarunFeedback') {
-              parentMeetingsRaw = await modelsMap['tarunSirMeetings'].find({}).lean();
+              parentMeetingsRaw = await modelsMap['tarunSirMeetings'].find(NOT_DELETED_FILTER).lean();
+            } else if (type === 'stakeholderFeedback') {
+              parentMeetingsRaw = await modelsMap['stakeholderMeetings'].find(tabId ? { ...NOT_DELETED_FILTER, tabId } : NOT_DELETED_FILTER).lean();
             }
             const parentMeetings = parentMeetingsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
 
@@ -5334,6 +5450,11 @@ export default async function handler(req: any, res: any) {
                   const match = notes.match(/Tarun Sir Meeting ID:\s*([^\s,;\]]+)/);
                   if (match && match[1]) return parentMeetings.find((p: any) => p.id === match[1]);
                 }
+              } else if (type === 'stakeholderFeedback') {
+                if (notes.includes('Stakeholder Meeting ID:')) {
+                  const match = notes.match(/Stakeholder Meeting ID:\s*([^\s,;\]]+)/);
+                  if (match && match[1]) return parentMeetings.find((p: any) => p.id === match[1]);
+                }
               }
               return undefined;
             };
@@ -5346,6 +5467,13 @@ export default async function handler(req: any, res: any) {
 
             const filtered = products.filter((item: any) => {
               if (item.id.startsWith('prod-temp-')) return false;
+              if (type === 'stakeholderFeedback') {
+                if (!item.id.startsWith('prod-sh-')) return false;
+                const parent = getParent(item);
+                if (!parent) return false;
+                if (filterCategories.length > 0 && !matchesCategoryFilter(parent, filterCategories)) return false;
+                if (filterPrograms.length > 0 && !matchesProgramFilter(parent, filterPrograms)) return false;
+              }
 
               if (type === 'amaFeedback') {
                 if (item.id.startsWith('prod-call-') || item.id.startsWith('prod-tarun-')) return false;
@@ -5492,16 +5620,18 @@ export default async function handler(req: any, res: any) {
           // 1. Fetch the raw items for this model
           let itemsRaw: any[] = [];
           if (type === 'amaSessions') {
-            itemsRaw = await modelsMap['amaSessions'].find({}).lean();
+            itemsRaw = await modelsMap['amaSessions'].find(NOT_DELETED_FILTER).lean();
           } else if (type === 'adminCalls') {
-            itemsRaw = await modelsMap['adminCalls'].find({}).lean();
+            itemsRaw = await modelsMap['adminCalls'].find(NOT_DELETED_FILTER).lean();
           } else if (type === 'tarunSirMeetings') {
-            itemsRaw = await modelsMap['tarunSirMeetings'].find({}).lean();
+            itemsRaw = await modelsMap['tarunSirMeetings'].find(NOT_DELETED_FILTER).lean();
+          } else if (type === 'stakeholderMeetings') {
+            itemsRaw = await modelsMap['stakeholderMeetings'].find(tabId ? { ...NOT_DELETED_FILTER, tabId } : NOT_DELETED_FILTER).lean();
           }
           const items = itemsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
 
           // 2. Fetch all products (to check related items for POC / Super Priority filters)
-          const productsRaw = await modelsMap['products'].find({}, 'id notes poc raisedByTarunSir').lean();
+          const productsRaw = await modelsMap['products'].find(NOT_DELETED_FILTER, 'id notes poc raisedByTarunSir').lean();
           const products = productsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
 
           // Helper to get related features
@@ -5510,6 +5640,8 @@ export default async function handler(req: any, res: any) {
               ? `AMA Session ID: ${meetingId}`
               : type === 'adminCalls'
               ? `Admin Call ID: ${meetingId}`
+              : type === 'stakeholderMeetings'
+              ? `Stakeholder Meeting ID: ${meetingId}`
               : `Tarun Sir Meeting ID: ${meetingId}`;
 
             const matchesId = products.filter((item: any) =>
@@ -5644,10 +5776,11 @@ export default async function handler(req: any, res: any) {
         }
 
         if (action === 'single-task') {
-          const id = url.searchParams.get('id');
-          if (!id) {
+          const rawId = url.searchParams.get('id');
+          if (!rawId) {
             return res.status(400).json({ success: false, error: 'id parameter is required' });
           }
+          const id = resolveLegacyTaskId(rawId);
           let query: any = { id };
           if (id.startsWith('prod-db-')) {
             query = { _id: id.replace('prod-db-', '') };
@@ -5668,10 +5801,11 @@ export default async function handler(req: any, res: any) {
         }
 
         if (action === 'get-public-doc') {
-          const id = url.searchParams.get('id');
-          if (!id) {
+          const rawId = url.searchParams.get('id');
+          if (!rawId) {
             return res.status(400).json({ success: false, error: 'id parameter is required' });
           }
+          const id = resolveLegacyTaskId(rawId);
           let query: any = { id };
           if (id.startsWith('prod-db-')) {
             query = { _id: id.replace('prod-db-', '') };
@@ -5921,6 +6055,10 @@ export default async function handler(req: any, res: any) {
             });
           });
 
+          // Load stakeholder labels for search results
+          const stakeholderSettingSearch = await GlobalSettingsModel.findOne({ key: 'stakeholderTabs' }).lean();
+          const { labelMap: stakeholderLabelsSearch } = getStakeholderTabsFromSettings(stakeholderSettingSearch);
+
           // 5b. Student Meetings
           studentMeetings.forEach((item: any) => {
             const itemId = item.id || String(item._id);
@@ -5928,7 +6066,7 @@ export default async function handler(req: any, res: any) {
               id: `meeting-${itemId}`,
               title: `Meeting: ${item.cohort}`,
               subtitle: `Date: ${item.date} • Summary: ${item.summary ? item.summary.substring(0, 60) : ''}`,
-              category: 'Student Meetings',
+              category: stakeholderLabelsSearch['meetings'] || 'Stakeholder 3',
               tab: 'meetings',
               rawItem: { ...item, id: itemId }
             });
@@ -5941,7 +6079,7 @@ export default async function handler(req: any, res: any) {
               id: `admin-${itemId}`,
               title: item.cohortTopic,
               subtitle: `Date: ${item.date} • POC: ${item.adminPoc} • Actions: ${item.actions ? item.actions.substring(0, 60) : ''}`,
-              category: 'Admin Calls',
+              category: stakeholderLabelsSearch['admin'] || 'Stakeholder 2',
               tab: 'admin',
               rawItem: { ...item, id: itemId }
             });
@@ -5952,9 +6090,9 @@ export default async function handler(req: any, res: any) {
             const itemId = item.id || String(item._id);
             resultsList.push({
               id: `tarun-${itemId}`,
-              title: `Tarun Sir Meeting: ${item.cohortTopic}`,
+              title: `${stakeholderLabelsSearch['tarun-meetings'] || 'Stakeholder 1'}: ${item.cohortTopic}`,
               subtitle: `Date: ${item.date} • POC: ${item.adminPoc} • Actions: ${item.actions ? item.actions.substring(0, 60) : ''}`,
-              category: 'Tarun Sir Meetings',
+              category: stakeholderLabelsSearch['tarun-meetings'] || 'Stakeholder 1',
               tab: 'tarun-meetings',
               rawItem: { ...item, id: itemId }
             });
@@ -6419,10 +6557,11 @@ export default async function handler(req: any, res: any) {
 
     if (action === 'record-public-doc-view') {
       try {
-        const { id: documentId, viewerToken } = data || {};
-        if (!documentId || typeof documentId !== 'string') {
+        const { id: rawDocumentId, viewerToken } = data || {};
+        if (!rawDocumentId || typeof rawDocumentId !== 'string') {
           return res.status(400).json({ success: false, error: 'Document ID is required.' });
         }
+        const documentId = resolveLegacyTaskId(rawDocumentId);
         if (!viewerToken || typeof viewerToken !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(viewerToken)) {
           return res.status(400).json({ success: false, error: 'A valid viewer token is required.' });
         }

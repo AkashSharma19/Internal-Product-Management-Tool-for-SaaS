@@ -159,7 +159,8 @@ export const StudentMeetingsTable: React.FC = () => {
     meetingSearchQuery, setMeetingSearchQuery,
     highlightedCallId, setHighlightedCallId,
     feedbackSubmissions, formConfigs,
-    dailyIssues
+    dailyIssues,
+    getStakeholderTabLabel
   } = useDashboard();
 
   // If a feature row has been linked to another task (see ProductDetailView's
@@ -814,7 +815,7 @@ export const StudentMeetingsTable: React.FC = () => {
   return (
     <>
       <TabContainer
-        title="Student Meetings"
+        title={getStakeholderTabLabel('meetings')}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         onAddClick={subTab === 'schedule' ? handleAddNew : undefined}

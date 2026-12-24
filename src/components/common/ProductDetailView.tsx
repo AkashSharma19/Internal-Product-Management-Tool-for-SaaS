@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useDashboard } from '../../context/DashboardContext';
+import { toDisplayTaskId } from '../../constants/tabs';
 import { RichTextEditor } from '../RichTextEditor';
 import {
   Trash2,
@@ -96,7 +97,7 @@ const linkifyText = (text: string) => {
 };
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBack, onUpdate }) => {
-  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm, workingDays, holidays, workingHoursPerDay, teamClickupMembers, clickupMemberRoles } = useDashboard();
+  const { studentProjects, speakers: configSpeakers, productGroups, categories: configCategories, statuses: configStatuses, clickupApiKey, syncClickupTask, activeTab, canUserEdit, canUserDelete, currentUser, productItems, contentItems, dailyIssues, studentMeetings, setActiveSubtasksTaskLink, setPreviewProductId, deleteProductItem, deleteDailyIssue, deleteStudentProject, deleteContentItem, deleteStudentMeeting, updateDailyIssue, comments, addComment, deleteComment, confirm, workingDays, holidays, workingHoursPerDay, teamClickupMembers, clickupMemberRoles, getStakeholderTabLabel } = useDashboard();
   const isDailyNeed = activeTab === 'issues' || dailyIssues.some(d => d.id === item.id);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -962,13 +963,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
               challenges: 'Challenges Tracker',
               campaigns: 'Campaign Builder',
               repository: 'Repository',
-              'tarun-meetings': 'Tarun Sir Meetings',
-              admin: 'Admin Meetings',
-              meetings: 'Student Meetings',
+              'tarun-meetings': getStakeholderTabLabel('tarun-meetings'),
+              admin: getStakeholderTabLabel('admin'),
+              meetings: getStakeholderTabLabel('meetings'),
               projects: 'Student Projects',
               content: 'Content Pipeline',
               deleted: 'Deleted',
-            } as Record<string, string>)[activeTab] || 'Priority Requests'}
+            } as Record<string, string>)[activeTab] || (activeTab.startsWith('stakeholder-') ? getStakeholderTabLabel(activeTab) : 'Priority Requests')}
           </span>
           <span>/</span>
           <span style={{ color: !item.product ? '#f97316' : 'var(--text-primary)', fontWeight: 600 }}>
@@ -1031,7 +1032,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
             alignItems: 'center',
             gap: '4px'
           }}>
-            Task <span style={{ color: 'var(--text-primary)' }}>#{item.id}</span>
+            Task <span style={{ color: 'var(--text-primary)' }}>#{toDisplayTaskId(item.id)}</span>
           </span>
         </div>
       </div>
@@ -2381,16 +2382,16 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                   </div>
                 </div>
 
-                {/* Tarun Sir Verified */}
+                {/* Stakeholder Verified */}
                 <div className="property-row-flat">
                   <span className="premium-property-label">
-                    <CheckSquare size={13} /> Tarun Sir verified
+                    <CheckSquare size={13} /> Stakeholder verified
                   </span>
                   <div className="premium-property-value">
                     <label
                       className="premium-toggle-wrapper"
                       style={{ opacity: isCurrentUserAdmin ? 1 : 0.6, cursor: isCurrentUserAdmin ? 'pointer' : 'not-allowed' }}
-                      title={isCurrentUserAdmin ? 'Toggle verification status' : 'Only admins can toggle Tarun Sir verification'}
+                      title={isCurrentUserAdmin ? 'Toggle verification status' : 'Only admins can toggle verification status'}
                     >
                       <input
                         type="checkbox"
@@ -2404,10 +2405,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ item, onBa
                   </div>
                 </div>
 
-                {/* Raised by Tarun Sir */}
+                {/* Super Priority */}
                 <div className="property-row-flat">
                   <span className="premium-property-label">
-                    <Star size={13} /> raised by Tarun Sir
+                    <Star size={13} /> Super Priority
                   </span>
                   <div className="premium-property-value">
                     <label className="premium-toggle-wrapper">

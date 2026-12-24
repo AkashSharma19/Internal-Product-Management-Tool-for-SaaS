@@ -284,7 +284,8 @@ export const DashboardOverview: React.FC = () => {
     isLoadingCounts,
     fetchDashboardCounts,
     fetchDashboardList,
-    isLoading
+    isLoading,
+    getStakeholderTabLabel
   } = useDashboard();
 
   const [showWeeklyReportModal, setShowWeeklyReportModal] = useState(false);
@@ -575,6 +576,9 @@ export const DashboardOverview: React.FC = () => {
   };
 
   const getSourceClass = (source: string) => {
+    const tarunLabel = getStakeholderTabLabel('tarun-meetings');
+    const adminLabel = getStakeholderTabLabel('admin');
+    const meetingsLabel = getStakeholderTabLabel('meetings');
     const map: Record<string, string> = {
       'Priority Requests': 'priority-requests',
       'Student Projects': 'student-projects',
@@ -582,7 +586,12 @@ export const DashboardOverview: React.FC = () => {
       'AMA & Meetings': 'ama-meetings',
       'Product Breakdown': 'product-breakdown',
       'Admin Calls': 'admin-calls',
+      'Admin Meetings': 'admin-calls',
       'Tarun Sir Meetings': 'tarun-meetings',
+      'Student Meetings': 'ama-meetings',
+      [tarunLabel]: 'tarun-meetings',
+      [adminLabel]: 'admin-calls',
+      [meetingsLabel]: 'ama-meetings',
       'Daily Issues Log': 'daily-issues',
       'Daily Needs': 'daily-issues',
       'Requested Features': 'priority-requests',
@@ -610,9 +619,9 @@ export const DashboardOverview: React.FC = () => {
 
   const consolidatedMeetingRows = (dashboardCounts?.meetingRows || []).map((row: any) => {
     let icon = <Video size={14} style={{ color: 'var(--primary)' }} />;
-    if (row.category === 'Admin Meetings') {
+    if (row.tabId === 'admin' || row.category === 'Admin Meetings') {
       icon = <PhoneCall size={14} style={{ color: 'var(--info)' }} />;
-    } else if (row.category === 'Tarun Sir Meetings') {
+    } else if (row.tabId === 'tarun-meetings' || row.category === 'Tarun Sir Meetings') {
       icon = <Crown size={14} style={{ color: 'var(--success)' }} />;
     }
     return {

@@ -147,7 +147,14 @@ const Badge: React.FC<{ color: string; label: string }> = ({ color, label }) => 
 // SPEAKERS SECTION
 // ═══════════════════════════════════════════════════════════════════════════════
 const SpeakersSection: React.FC = () => {
-  const { speakers, addSpeaker, updateSpeaker, deleteSpeaker, canUserEdit, currentUser } = useDashboard();
+  const { speakers, addSpeaker, updateSpeaker, deleteSpeaker, canUserEdit, currentUser, stakeholderTabs } = useDashboard();
+  const dynamicTabGroups = APP_TAB_GROUPS.map(group => {
+    if (group.title !== 'Meetings & People') return group;
+    const stakeholderItems = stakeholderTabs.map(t => ({ id: t.id, label: t.label }));
+    const nonStakeholderItems = group.items.filter(i => !['tarun-meetings', 'admin', 'meetings'].includes(i.id));
+    return { ...group, items: [...stakeholderItems, ...nonStakeholderItems] };
+  });
+  const dynamicAllTabIds = dynamicTabGroups.flatMap(g => g.items.map(i => i.id));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
@@ -160,7 +167,7 @@ const SpeakersSection: React.FC = () => {
   const openTabAccessModal = (s: ConfigSpeaker) => {
     setTabAccessSpeaker(s);
     setDraftAllowedTabs(
-      Array.isArray(s.allowedTabs) ? [...s.allowedTabs] : [...ALL_APP_TAB_IDS]
+      Array.isArray(s.allowedTabs) ? [...s.allowedTabs] : [...dynamicAllTabIds]
     );
   };
 
@@ -830,7 +837,7 @@ const SpeakersSection: React.FC = () => {
               gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
               gap: '0.85rem'
             }}>
-              {APP_TAB_GROUPS.map(group => {
+              {dynamicTabGroups.map(group => {
                 const groupIds = group.items.map(i => i.id);
                 const allGroupSelected = groupIds.every(id => draftAllowedTabs.includes(id));
                 return (
@@ -5240,12 +5247,13 @@ const CalendarConfigSection: React.FC = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const { getStakeholderTabLabel } = useDashboard();
   const CALENDAR_SOURCES = [
     { id: 'product',        label: 'Priority Requests',      description: 'Milestones like Specs, UI/UX, Dev, and Final Release deadlines' },
     { id: 'projects',       label: 'Student Projects',       description: 'Milestones and specs deadlines for student projects' },
-    { id: 'meetings',       label: 'Student Meetings',         description: 'Scheduled AMA Sessions and Student Meetings deadlines' },
-    { id: 'admin',          label: 'Admin Meetings',            description: 'Scheduled call dates and follow-up deadlines' },
-    { id: 'tarun-meetings', label: 'Tarun Sir Meetings',     description: 'Scheduled meeting dates' },
+    { id: 'meetings',       label: getStakeholderTabLabel('meetings'), description: 'Scheduled AMA Sessions and Student Meetings deadlines' },
+    { id: 'admin',          label: getStakeholderTabLabel('admin'),    description: 'Scheduled call dates and follow-up deadlines' },
+    { id: 'tarun-meetings', label: getStakeholderTabLabel('tarun-meetings'), description: 'Scheduled meeting dates' },
     { id: 'issues',         label: 'Daily Needs',            description: 'Reported bugs and UX needs resolution deadlines' },
   ];
 
@@ -6518,12 +6526,180 @@ const WorkingScheduleSection: React.FC = () => {
   );
 };
 
-type ConfigTab = 'speakers' | 'groups' | 'statuses' | 'programs' | 'integrations' | 'forms' | 'calendar' | 'schedule';
+const StakeholderTabsSection: React.FC = () => {
+  const { stakeholderTabs, updateStakeholderTabs, canUserEdit, confirm, alert } = useDashboard();
+  const [newTabName, setNewTabName] = useState('');
+  const [newTabColor, setNewTabColor] = useState('#7b61ff');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+
+  const sortedTabs = [...stakeholderTabs].sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  const handleAddTab = async () => {
+    const label = newTabName.trim();
+    if (!label) return;
+    if (sortedTabs.some(t => t.label.trim().toLowerCase() === label.toLowerCase())) {
+      await alert(`A tab named "${label}" already exists.`, 'Duplicate Tab', 'OK', 'warning');
+      return;
+    }
+    const next = [
+      ...sortedTabs,
+      {
+        id: `stakeholder-${Date.now()}`,
+        label,
+        color: newTabColor,
+        order: sortedTabs.length
+      }
+    ];
+    updateStakeholderTabs(next);
+    setNewTabName('');
+  };
+
+  const handleSaveRename = async (id: string) => {
+    const label = editingName.trim();
+    if (!label) return;
+    if (sortedTabs.some(t => t.id !== id && t.label.trim().toLowerCase() === label.toLowerCase())) {
+      await alert(`A tab named "${label}" already exists.`, 'Duplicate Tab', 'OK', 'warning');
+      return;
+    }
+    updateStakeholderTabs(sortedTabs.map(t => t.id === id ? { ...t, label } : t));
+    setEditingId(null);
+  };
+
+  const handleMove = (idx: number, dir: -1 | 1) => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= sortedTabs.length) return;
+    const copy = [...sortedTabs];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(targetIdx, 0, moved);
+    updateStakeholderTabs(copy.map((t, i) => ({ ...t, order: i })));
+  };
+
+  return (
+    <SectionCard
+      icon={<Users size={16} />}
+      title="Stakeholder Meeting Tabs"
+      subtitle="Customize the stakeholder meeting tabs in the left sidebar or add new stakeholder streams without affecting existing data"
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '720px' }}>
+        {canUserEdit && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              className="config-input"
+              placeholder="New stakeholder tab name (e.g. Stakeholder 4, Faculty, Partners)..."
+              value={newTabName}
+              onChange={(e) => setNewTabName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void handleAddTab(); }}
+              style={{ flex: 1, minWidth: '240px', padding: '7px 10px' }}
+            />
+            <input
+              type="color"
+              value={newTabColor}
+              onChange={(e) => setNewTabColor(e.target.value)}
+              title="Badge color"
+              style={{ width: '36px', height: '34px', padding: '2px', border: '1px solid var(--border)', borderRadius: '6px', background: 'var(--background)', cursor: 'pointer' }}
+            />
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleAddTab()}>
+              <Plus size={14} /> Add Stakeholder Tab
+            </button>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {sortedTabs.map((tab, idx) => {
+            const isLegacy = Boolean(tab.legacyKey);
+            return (
+              <div
+                key={tab.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  padding: '0.65rem 0.9rem',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border)',
+                  background: 'var(--panel-bg)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
+                  <input
+                    type="color"
+                    disabled={!canUserEdit}
+                    value={tab.color || '#7b61ff'}
+                    onChange={(e) => updateStakeholderTabs(sortedTabs.map(t => t.id === tab.id ? { ...t, color: e.target.value } : t))}
+                    title="Tab badge color"
+                    style={{ width: '26px', height: '26px', padding: '1px', border: '1px solid var(--border)', borderRadius: '6px', background: 'transparent', cursor: canUserEdit ? 'pointer' : 'default' }}
+                  />
+                  {editingId === tab.id ? (
+                    <input
+                      autoFocus
+                      type="text"
+                      className="config-input"
+                      value={editingName}
+                      onChange={(e) => setEditingName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleSaveRename(tab.id);
+                        if (e.key === 'Escape') setEditingId(null);
+                      }}
+                      style={{ flex: 1, padding: '4px 8px' }}
+                    />
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                      <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>{tab.label}</strong>
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', padding: '1px 6px', borderRadius: '999px', border: '1px solid var(--border)' }}>
+                        {isLegacy ? `Built-in (${tab.id})` : 'Custom'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {canUserEdit && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {editingId === tab.id ? (
+                      <>
+                        <IconBtn onClick={() => void handleSaveRename(tab.id)} success title="Save"><Check size={13} /></IconBtn>
+                        <IconBtn onClick={() => setEditingId(null)} title="Cancel"><X size={13} /></IconBtn>
+                      </>
+                    ) : (
+                      <>
+                        <IconBtn onClick={() => handleMove(idx, -1)} title="Move up"><ChevronUp size={13} /></IconBtn>
+                        <IconBtn onClick={() => handleMove(idx, 1)} title="Move down"><ChevronDown size={13} /></IconBtn>
+                        <IconBtn onClick={() => { setEditingId(tab.id); setEditingName(tab.label); }} title="Rename"><Pencil size={13} /></IconBtn>
+                        {!isLegacy && (
+                          <IconBtn
+                            danger
+                            title="Delete custom tab"
+                            onClick={async () => {
+                              if (await confirm(`Remove "${tab.label}" from sidebar? Existing meetings in the database are not deleted.`, 'Remove Tab')) {
+                                updateStakeholderTabs(sortedTabs.filter(t => t.id !== tab.id));
+                              }
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </IconBtn>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </SectionCard>
+  );
+};
+
+type ConfigTab = 'speakers' | 'groups' | 'statuses' | 'programs' | 'stakeholders' | 'integrations' | 'forms' | 'calendar' | 'schedule';
 
 const CONFIG_TABS: { id: ConfigTab; label: string; icon: React.ReactNode }[] = [
   { id: 'speakers', label: 'POC Owners / Speakers', icon: <Users size={15} /> },
   { id: 'groups',   label: 'Groups & Statuses',      icon: <Layers size={15} /> },
   { id: 'programs', label: 'Categories & Programs',  icon: <Layers size={15} /> },
+  { id: 'stakeholders', label: 'Stakeholder Tabs',   icon: <Users size={15} /> },
   { id: 'integrations', label: 'Integrations',       icon: <Link size={15} /> },
   { id: 'forms',    label: 'Form Builder',           icon: <ClipboardList size={15} /> },
   { id: 'calendar', label: 'Sharable Calendar',      icon: <Calendar size={15} /> },
@@ -7069,6 +7245,7 @@ export const ConfigSection: React.FC = () => {
           {activeTab === 'speakers' && <SpeakersAndTeamSection />}
           {activeTab === 'groups' && <GroupsAndStatusesSection />}
           {activeTab === 'programs' && <ProgramsSection />}
+          {activeTab === 'stakeholders' && <StakeholderTabsSection />}
           {activeTab === 'integrations' && (
             isCurrentUserAdmin ? <IntegrationsSection /> : <LockedIntegrationsView />
           )}

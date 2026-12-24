@@ -150,7 +150,7 @@ export const ProductWiseSheet: React.FC = () => {
           openPreview = () => openPreviewRef.current(item.feature, item);
         } else if (item.sourceLabel === 'Content Pipeline') {
           openPreview = () => setPreviewProductIdRef.current(item.sourceId);
-        } else if (item.sourceLabel === 'Student Meetings') {
+        } else if (item.sourceLabel === 'Student Meetings' || item.id?.startsWith('breakdown-meeting-')) {
           openPreview = () => openPreviewRef.current(item.module || item.feature, item);
         } else if (item.sourceLabel === 'Daily Issues') {
           openPreview = () => setPreviewProductIdRef.current(item.sourceId);

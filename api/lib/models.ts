@@ -217,6 +217,23 @@ const TarunSirMeetingSchema = new Schema({
   feedbackFormId: { type: String, default: "" }
 }, { timestamps: true });
 
+// 6c. StakeholderMeeting (dynamic custom stakeholder tabs)
+const StakeholderMeetingSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  tabId: { type: String, required: true, index: true },
+  date: { type: String, default: "" },
+  adminPoc: { type: String, default: "" },
+  cohortTopic: { type: String, default: "" },
+  discussion: { type: String, default: "" },
+  actions: { type: String, default: "" },
+  status: { type: String, default: "Scheduled" },
+  categoryId: { type: String, default: "" },
+  programId: { type: String, default: "" },
+  program: { type: String, default: "" },
+  pinned: { type: Boolean, default: false },
+  feedbackFormId: { type: String, default: "" }
+}, { timestamps: true });
+
 // 7. ContentItem
 const ContentItemSchema = new Schema({
   id: { type: String, required: true, unique: true },
@@ -472,6 +489,7 @@ const softDeleteFields = {
   StudentMeetingSchema,
   AdminCallSchema,
   TarunSirMeetingSchema,
+  StakeholderMeetingSchema,
   ContentItemSchema,
   DailyIssueSchema
 ].forEach(s => s.add(softDeleteFields));
@@ -481,6 +499,7 @@ export const AMASessionModel = mongoose.models.AMASession || mongoose.model('AMA
 export const StudentMeetingModel = mongoose.models.StudentMeeting || mongoose.model('StudentMeeting', StudentMeetingSchema);
 export const AdminCallModel = mongoose.models.AdminCall || mongoose.model('AdminCall', AdminCallSchema);
 export const TarunSirMeetingModel = mongoose.models.TarunSirMeeting || mongoose.model('TarunSirMeeting', TarunSirMeetingSchema);
+export const StakeholderMeetingModel = mongoose.models.StakeholderMeeting || mongoose.model('StakeholderMeeting', StakeholderMeetingSchema);
 export const ContentItemModel = mongoose.models.ContentItem || mongoose.model('ContentItem', ContentItemSchema);
 export const DailyIssueModel = mongoose.models.DailyIssue || mongoose.model('DailyIssue', DailyIssueSchema);
 export const FeatureAdoptionModel = mongoose.models.FeatureAdoption || mongoose.model('FeatureAdoption', FeatureAdoptionSchema);

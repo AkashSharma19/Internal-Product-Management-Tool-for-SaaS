@@ -45,6 +45,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
     productItems, addProductItem, updateProductItem, deleteProductItem, setPreviewProductId,
     speakers: configSpeakers, statuses, currentUser, canUserDelete, confirm,
     categories, programs, fetchPaginatedMeetingsData,
+    getStakeholderTabLabel,
     meetingSearchQuery, setMeetingSearchQuery,
     highlightedCallId, setHighlightedCallId,
     feedbackSubmissions, formConfigs,
@@ -431,7 +432,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
   return (
     <>
       <TabContainer
-        title="Tarun Sir Meetings"
+        title={getStakeholderTabLabel('tarun-meetings')}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         onAddClick={subTab === 'schedule' ? handleAddNew : undefined}

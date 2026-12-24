@@ -33,9 +33,9 @@ export const APP_TAB_GROUPS: AppTabGroup[] = [
   {
     title: 'Meetings & People',
     items: [
-      { id: 'tarun-meetings', label: 'Tarun Sir Meetings' },
-      { id: 'admin', label: 'Admin Meetings' },
-      { id: 'meetings', label: 'Student Meetings' },
+      { id: 'tarun-meetings', label: 'Stakeholder 1' },
+      { id: 'admin', label: 'Stakeholder 2' },
+      { id: 'meetings', label: 'Stakeholder 3' },
       { id: 'projects', label: 'Student Projects' },
       { id: 'team', label: 'Team' },
       { id: 'contacts', label: 'Contacts Directory' }
@@ -51,6 +51,22 @@ export const APP_TAB_GROUPS: AppTabGroup[] = [
 ];
 
 export const ALL_APP_TAB_IDS: string[] = APP_TAB_GROUPS.flatMap(g => g.items.map(i => i.id));
+
+export const toDisplayTaskId = (id: string): string => {
+  if (!id) return id;
+  if (id.startsWith('prod-tarun-')) return `prod-sh1-${id.slice('prod-tarun-'.length)}`;
+  if (id.startsWith('prod-call-')) return `prod-sh2-${id.slice('prod-call-'.length)}`;
+  if (id.startsWith('prod-ama-')) return `prod-sh3-${id.slice('prod-ama-'.length)}`;
+  return id;
+};
+
+export const resolveTaskIdParam = (id: string | null): string | null => {
+  if (!id) return null;
+  if (id.startsWith('prod-sh1-')) return `prod-tarun-${id.slice('prod-sh1-'.length)}`;
+  if (id.startsWith('prod-sh2-')) return `prod-call-${id.slice('prod-sh2-'.length)}`;
+  if (id.startsWith('prod-sh3-')) return `prod-ama-${id.slice('prod-sh3-'.length)}`;
+  return id;
+};
 
 export const canUserAccessTab = (
   user: { isAdmin?: boolean; allowedTabs?: string[] | null } | null | undefined,

@@ -171,7 +171,9 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
       if (id.startsWith('issue-') || id.startsWith('productship:')) return 'issues';
       if (id.startsWith('proj-')) return 'projects';
       if (id.startsWith('cont-')) return 'content';
-      if (id.startsWith('meet-')) return 'meetings';
+      if (id.startsWith('meet-') || id.startsWith('prod-ama-')) return 'meetings';
+      if (id.startsWith('prod-tarun-')) return 'tarun-meetings';
+      if (id.startsWith('prod-call-')) return 'admin';
       return 'product';
     };
 
