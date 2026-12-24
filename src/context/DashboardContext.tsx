@@ -1616,7 +1616,8 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       try {
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
-          'x-workspace-id': localStorage.getItem('active-workspace-id') || 'ws-default'
+          'x-workspace-id': localStorage.getItem('active-workspace-id') || 'ws-default',
+          'x-active-tab': localStorage.getItem('active-tab') || ''
         };
         const savedUserId = localStorage.getItem('logged-in-user-id');
         if (savedUserId) {

@@ -6915,6 +6915,47 @@ const PlatformStatsSection: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedWsMembers, setSelectedWsMembers] = useState<{ workspaceName: string; members: any[] } | null>(null);
+  const [selectedUserJourney, setSelectedUserJourney] = useState<{
+    loading: boolean;
+    user?: {
+      id: string;
+      name: string;
+      email: string;
+      createdAt: string | null;
+      lastLoginAt: string | null;
+      lastActiveAt: string | null;
+      loginCount: number;
+      lastWorkspaceName: string;
+      lastTabLabel: string;
+    };
+    tabsUsed: Array<{ workspaceId: string; workspaceName: string; tabId: string; tabLabel: string; visitCount: number; editCount: number; lastActivityAt: string | null }>;
+    recentEvents: Array<{ eventType: string; workspaceName: string; tabLabel: string; detail: string; createdAt: string | null }>;
+  } | null>(null);
+
+  const openUserJourneyModal = async (userId: string) => {
+    setSelectedUserJourney({ loading: true, tabsUsed: [], recentEvents: [] });
+    try {
+      const headers: Record<string, string> = {};
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+      const res = await fetch(`/api/data?action=platform-user-journey&userId=${encodeURIComponent(userId)}`, { headers });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSelectedUserJourney({
+          loading: false,
+          user: data.user,
+          tabsUsed: Array.isArray(data.tabsUsed) ? data.tabsUsed : [],
+          recentEvents: Array.isArray(data.recentEvents) ? data.recentEvents : []
+        });
+      } else {
+        setSelectedUserJourney(null);
+      }
+    } catch {
+      setSelectedUserJourney(null);
+    }
+  };
   const [selectedWsTabs, setSelectedWsTabs] = useState<{
     loading: boolean;
     workspaceName: string;
@@ -7299,43 +7340,167 @@ const PlatformStatsSection: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{ width: '760px', maxWidth: '95vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column', background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '14px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', overflow: 'hidden' }}
+            style={{ width: '940px', maxWidth: '95vw', maxHeight: '82vh', display: 'flex', flexDirection: 'column', background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '14px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', overflow: 'hidden' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.25rem', borderBottom: '1px solid var(--border)' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>{selectedWsMembers.workspaceName} — Members ({selectedWsMembers.members.length})</h3>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>Click any member to see if they logged in, where they left off, and what tabs they use</div>
               </div>
               <button type="button" onClick={() => setSelectedWsMembers(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
                 <X size={18} />
               </button>
             </div>
-            <div style={{ overflowY: 'auto', flex: 1 }}>
-              <table className="grid-table" style={{ width: '100%' }}>
+            <div style={{ overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
+              <table className="grid-table" style={{ width: '100%', tableLayout: 'auto' }}>
                 <thead>
                   <tr>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Role</th>
-                    <th>Owned</th>
-                    <th>Joined</th>
-                    <th>Signed Up</th>
+                    <th style={{ padding: '0.65rem 0.9rem' }}>Member</th>
+                    <th style={{ padding: '0.65rem 0.75rem' }}>Role</th>
+                    <th style={{ padding: '0.65rem 0.75rem' }}>Last Login</th>
+                    <th style={{ padding: '0.65rem 0.75rem' }}>Last Active</th>
+                    <th style={{ padding: '0.65rem 0.9rem' }}>Left Off At</th>
                   </tr>
                 </thead>
                 <tbody>
                   {selectedWsMembers.members.map((m: any) => (
-                    <tr key={`${m.id}-${m.email}`}>
-                      <td style={{ fontWeight: 600 }}>{m.name}</td>
-                      <td style={{ color: 'var(--text-secondary)' }}>{m.email}</td>
-                      <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{m.role}</td>
-                      <td>{m.workspacesOwned} / 2</td>
-                      <td>{m.workspacesJoined}</td>
-                      <td style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
-                        {m.signedUpAt ? new Date(m.signedUpAt).toLocaleDateString() : '—'}
+                    <tr
+                      key={`${m.id}-${m.email}`}
+                      onClick={() => void openUserJourneyModal(m.id)}
+                      style={{ cursor: 'pointer' }}
+                      title="Click to inspect this user's full journey"
+                    >
+                      <td style={{ padding: '0.65rem 0.9rem' }}>
+                        <div style={{ fontWeight: 700, color: 'var(--primary)', lineHeight: 1.25 }}>{m.name}</div>
+                        <div style={{ color: 'var(--text-secondary)', fontSize: '0.74rem', marginTop: '1px', wordBreak: 'break-word' }}>{m.email}</div>
+                      </td>
+                      <td style={{ padding: '0.65rem 0.75rem', textTransform: 'capitalize', fontWeight: 600, whiteSpace: 'nowrap' }}>{m.role}</td>
+                      <td style={{ padding: '0.65rem 0.75rem', color: 'var(--text-muted)', fontSize: '0.76rem', whiteSpace: 'nowrap' }}>
+                        {m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never'}
+                      </td>
+                      <td style={{ padding: '0.65rem 0.75rem', color: 'var(--text-muted)', fontSize: '0.76rem', whiteSpace: 'nowrap' }}>
+                        {m.lastActiveAt ? new Date(m.lastActiveAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}
+                      </td>
+                      <td style={{ padding: '0.65rem 0.9rem', fontWeight: 600, fontSize: '0.78rem' }}>
+                        {m.lastTabLabel || '—'}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedUserJourney && (
+        <div
+          onClick={() => setSelectedUserJourney(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '1.5rem' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '900px', maxWidth: '96vw', maxHeight: '86vh', display: 'flex', flexDirection: 'column', background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '14px', boxShadow: '0 24px 60px rgba(0,0,0,0.35)', overflow: 'hidden' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.25rem', borderBottom: '1px solid var(--border)' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800 }}>
+                  {selectedUserJourney.user ? `${selectedUserJourney.user.name} (${selectedUserJourney.user.email})` : 'User Journey'}
+                </h3>
+                {selectedUserJourney.user && (
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    {selectedUserJourney.user.loginCount} logins • Last login: {selectedUserJourney.user.lastLoginAt ? new Date(selectedUserJourney.user.lastLoginAt).toLocaleString() : 'Never logged in yet'}
+                  </div>
+                )}
+              </div>
+              <button type="button" onClick={() => setSelectedUserJourney(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ overflowY: 'auto', flex: 1, padding: '1.15rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {selectedUserJourney.loading ? (
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>Loading user journey...</div>
+              ) : selectedUserJourney.user && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem' }}>
+                    {[
+                      { label: 'LOGGED IN?', val: selectedUserJourney.user.lastLoginAt ? 'Yes' : 'Not yet', sub: selectedUserJourney.user.lastLoginAt ? new Date(selectedUserJourney.user.lastLoginAt).toLocaleDateString() : 'Pending first login', color: selectedUserJourney.user.lastLoginAt ? '#10b981' : '#64748b' },
+                      { label: 'LEFT OFF AT (TAB)', val: selectedUserJourney.user.lastTabLabel || '—', sub: selectedUserJourney.user.lastWorkspaceName, color: 'var(--primary)' },
+                      { label: 'LAST ACTIVE', val: selectedUserJourney.user.lastActiveAt ? new Date(selectedUserJourney.user.lastActiveAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—', sub: selectedUserJourney.user.lastActiveAt ? new Date(selectedUserJourney.user.lastActiveAt).toLocaleDateString() : 'No activity', color: '#2563eb' },
+                      { label: 'TABS USED', val: selectedUserJourney.tabsUsed.length, sub: `${selectedUserJourney.recentEvents.length} recent events`, color: '#d97706' }
+                    ].map(c => (
+                      <div key={c.label} style={{ padding: '0.8rem 0.9rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--background)' }}>
+                        <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--text-muted)' }}>{c.label}</div>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 800, color: c.color, marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.val}</div>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>{c.sub}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.45rem' }}>
+                      What They Use ({selectedUserJourney.tabsUsed.length} tabs)
+                    </div>
+                    <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden' }}>
+                      <table className="grid-table" style={{ width: '100%' }}>
+                        <thead>
+                          <tr>
+                            <th>Tab</th>
+                            <th>Workspace</th>
+                            <th>Visits</th>
+                            <th>Edits / Creates</th>
+                            <th>Last Used</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedUserJourney.tabsUsed.length === 0 ? (
+                            <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>No tab activity recorded yet.</td></tr>
+                          ) : selectedUserJourney.tabsUsed.map(t => (
+                            <tr key={`${t.workspaceId}-${t.tabId}`}>
+                              <td style={{ fontWeight: 700 }}>{t.tabLabel}</td>
+                              <td style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{t.workspaceName}</td>
+                              <td>{t.visitCount}</td>
+                              <td>{t.editCount}</td>
+                              <td style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>{t.lastActivityAt ? new Date(t.lastActivityAt).toLocaleString() : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.45rem' }}>
+                      Recent Activity Timeline
+                    </div>
+                    <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden' }}>
+                      <table className="grid-table" style={{ width: '100%' }}>
+                        <thead>
+                          <tr>
+                            <th>Action</th>
+                            <th>Tab</th>
+                            <th>Workspace</th>
+                            <th>When</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedUserJourney.recentEvents.length === 0 ? (
+                            <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1rem' }}>No recent events recorded yet.</td></tr>
+                          ) : selectedUserJourney.recentEvents.map((ev, i) => (
+                            <tr key={i}>
+                              <td style={{ fontWeight: 600 }}>{ev.detail || ev.eventType}</td>
+                              <td>{ev.tabLabel || '—'}</td>
+                              <td style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{ev.workspaceName || '—'}</td>
+                              <td style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>{ev.createdAt ? new Date(ev.createdAt).toLocaleString() : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

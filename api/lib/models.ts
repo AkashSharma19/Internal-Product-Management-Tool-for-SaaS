@@ -848,7 +848,12 @@ const UserSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   name: { type: String, required: true },
   avatarUrl: { type: String, default: '' },
-  lastActiveWorkspaceId: { type: String, default: '' }
+  lastActiveWorkspaceId: { type: String, default: '' },
+  lastWorkspaceId: { type: String, default: '' },
+  lastTabId: { type: String, default: '' },
+  lastLoginAt: { type: Date, default: null },
+  lastActiveAt: { type: Date, default: null },
+  loginCount: { type: Number, default: 0 }
 }, { timestamps: true });
 
 const WorkspaceSchema = new Schema({
@@ -897,8 +902,30 @@ const TabVisitStatSchema = new Schema({
 }, { versionKey: false });
 TabVisitStatSchema.index({ workspaceId: 1, tabId: 1 }, { unique: true });
 
+const UserTabStatSchema = new Schema({
+  userId: { type: String, required: true, index: true },
+  workspaceId: { type: String, required: true, index: true },
+  tabId: { type: String, required: true },
+  visitCount: { type: Number, default: 0 },
+  actionCount: { type: Number, default: 0 },
+  lastVisitedAt: { type: Date, default: Date.now },
+  lastAction: { type: String, default: '' }
+}, { versionKey: false });
+UserTabStatSchema.index({ userId: 1, workspaceId: 1, tabId: 1 }, { unique: true });
+
+const UserActivityLogSchema = new Schema({
+  userId: { type: String, required: true, index: true },
+  workspaceId: { type: String, default: '', index: true },
+  tabId: { type: String, default: '' },
+  actionType: { type: String, required: true },
+  detail: { type: String, default: '' },
+  createdAt: { type: Date, default: Date.now, index: true }
+}, { versionKey: false });
+
 export const UserModel = mongoose.models.User || mongoose.model('User', UserSchema);
 export const WorkspaceModel = mongoose.models.Workspace || mongoose.model('Workspace', WorkspaceSchema);
 export const WorkspaceMemberModel = mongoose.models.WorkspaceMember || mongoose.model('WorkspaceMember', WorkspaceMemberSchema);
 export const WorkspaceInviteModel = mongoose.models.WorkspaceInvite || mongoose.model('WorkspaceInvite', WorkspaceInviteSchema);
 export const TabVisitStatModel = mongoose.models.TabVisitStat || mongoose.model('TabVisitStat', TabVisitStatSchema);
+export const UserTabStatModel = mongoose.models.UserTabStat || mongoose.model('UserTabStat', UserTabStatSchema);
+export const UserActivityLogModel = mongoose.models.UserActivityLog || mongoose.model('UserActivityLog', UserActivityLogSchema);

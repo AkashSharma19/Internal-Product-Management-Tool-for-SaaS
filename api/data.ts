@@ -46,7 +46,9 @@ import {
   WorkspaceModel,
   WorkspaceMemberModel,
   WorkspaceInviteModel,
-  TabVisitStatModel
+  TabVisitStatModel,
+  UserTabStatModel,
+  UserActivityLogModel
 } from './lib/models.js';
 import {
   DEFAULT_WORKSPACE_ID,
@@ -101,6 +103,89 @@ const SOFT_DELETE_TYPES = new Set([
   'adminCalls', 'tarunSirMeetings', 'stakeholderMeetings', 'contentItems', 'dailyIssues', 'challenges'
 ]);
 const NOT_DELETED_FILTER = { isDeleted: { $ne: true } };
+
+const STATIC_TAB_LABELS: Record<string, string> = {
+  dashboard: 'Dashboard',
+  'my-tasks': 'My Tasks',
+  plan: 'Sprint Planning',
+  calendar: 'Calendar View',
+  analytics: 'Analytics',
+  'product-wise': 'Product Breakdown',
+  'feature-requests': 'Requested Features',
+  issues: 'Daily Needs',
+  challenges: 'Challenges Tracker',
+  campaigns: 'Campaign Builder',
+  repository: 'Repository',
+  'tarun-meetings': 'Stakeholder 1 Meeting',
+  admin: 'Stakeholder 2 Meeting',
+  meetings: 'Stakeholder 3 Meeting',
+  projects: 'Student Projects',
+  team: 'Team',
+  contacts: 'Contacts Directory',
+  deleted: 'Deleted',
+  config: 'Configuration'
+};
+
+const recordUserActivity = async (
+  userId: string,
+  opts: {
+    workspaceId?: string;
+    tabId?: string;
+    eventType: 'login' | 'tab-visit' | 'create' | 'update' | 'delete' | 'switch-workspace' | 'create-workspace';
+    detail?: string;
+  }
+) => {
+  try {
+    if (!userId) return;
+    const now = new Date();
+    const userSet: Record<string, any> = { lastActiveAt: now };
+    if (opts.workspaceId) userSet.lastWorkspaceId = opts.workspaceId;
+    if (opts.tabId) userSet.lastTabId = opts.tabId;
+    if (opts.eventType === 'login') userSet.lastLoginAt = now;
+
+    const userUpdate: Record<string, any> = { $set: userSet };
+    if (opts.eventType === 'login') userUpdate.$inc = { loginCount: 1 };
+
+    const ops: Promise<any>[] = [
+      UserModel.updateOne({ id: userId }, userUpdate)
+    ];
+
+    if (opts.tabId && opts.workspaceId) {
+      const incFields: Record<string, number> = {};
+      if (opts.eventType === 'tab-visit') incFields.visitCount = 1;
+      else if (opts.eventType === 'create' || opts.eventType === 'update' || opts.eventType === 'delete') {
+        incFields.editCount = 1;
+      }
+      if (Object.keys(incFields).length > 0) {
+        ops.push(
+          UserTabStatModel.updateOne(
+            { userId, workspaceId: opts.workspaceId, tabId: opts.tabId },
+            {
+              $inc: incFields,
+              $set: { lastActivityAt: now }
+            },
+            { upsert: true }
+          )
+        );
+      }
+    }
+
+    ops.push(
+      UserActivityLogModel.create({
+        userId,
+        workspaceId: opts.workspaceId || '',
+        tabId: opts.tabId || '',
+        eventType: opts.eventType,
+        detail: (opts.detail || '').slice(0, 140),
+        createdAt: now
+      })
+    );
+
+    await Promise.all(ops);
+  } catch {
+    // Fire-and-forget tracking must never break core API responses
+  }
+};
 
 const DEFAULT_STAKEHOLDER_TABS = [
   { id: 'tarun-meetings', label: 'Stakeholder 1', legacyKey: 'tarun', order: 0 },
@@ -328,7 +413,7 @@ export default async function handler(req: any, res: any) {
           amaCount,
           stakeholderMeetCount
         ] = await Promise.all([
-          UserModel.find({}, 'id name email avatarUrl createdAt').sort({ createdAt: -1 }).lean(),
+          UserModel.find({}, 'id name email avatarUrl createdAt lastWorkspaceId lastTabId lastLoginAt lastActiveAt loginCount').sort({ createdAt: -1 }).lean(),
           WorkspaceModel.find({}, 'id name slug ownerUserId createdAt updatedAt').sort({ createdAt: -1 }).lean(),
           WorkspaceMemberModel.find({}, 'workspaceId userId email name role joinedAt createdAt').lean(),
           WorkspaceInviteModel.countDocuments({ status: 'pending' }),
@@ -441,6 +526,7 @@ export default async function handler(req: any, res: any) {
         (allMembers as any[]).forEach(m => {
           const u = userById.get(m.userId);
           const list = membersByWs.get(m.workspaceId) || [];
+          const lastTabId = u?.lastTabId || '';
           list.push({
             id: m.userId,
             name: m.name || u?.name || m.email,
@@ -448,7 +534,12 @@ export default async function handler(req: any, res: any) {
             role: m.role || 'member',
             workspacesOwned: (allWorkspaces as any[]).filter(w => w.ownerUserId === m.userId).length,
             workspacesJoined: userJoinedCount.get(m.userId) || 1,
-            signedUpAt: u?.createdAt || m.joinedAt || m.createdAt || null
+            signedUpAt: u?.createdAt || m.joinedAt || m.createdAt || null,
+            lastLoginAt: u?.lastLoginAt || null,
+            lastActiveAt: u?.lastActiveAt || null,
+            lastTabId,
+            lastTabLabel: lastTabId ? (STATIC_TAB_LABELS[lastTabId] || lastTabId) : '',
+            loginCount: Number(u?.loginCount || 0)
           });
           membersByWs.set(m.workspaceId, list);
         });
@@ -635,6 +726,93 @@ export default async function handler(req: any, res: any) {
           workspace: { id: targetWs.id, name: targetWs.name },
           mostVisitedTab,
           tabs: allTabRows
+        });
+      }
+
+      if (action === 'platform-user-journey') {
+        const authUser = await resolveAuthenticatedUser(req);
+        if (!authUser) {
+          return res.status(401).json({ success: false, error: 'Unauthorized' });
+        }
+        const platformOwnerEmail = String(process.env.PLATFORM_OWNER_EMAIL || 'sharmaakash4299@gmail.com').trim().toLowerCase();
+        const defaultWs: any = await WorkspaceModel.findOne({ id: DEFAULT_WORKSPACE_ID }).lean();
+        const isPlatformOwner = authUser.email.toLowerCase() === platformOwnerEmail ||
+          (defaultWs && defaultWs.ownerUserId === authUser.id);
+        if (!isPlatformOwner) {
+          return res.status(403).json({ success: false, error: 'Restricted to platform owner.' });
+        }
+
+        const targetUserId = String(url.searchParams.get('userId') || '').trim();
+        if (!targetUserId) return res.status(400).json({ success: false, error: 'userId is required' });
+
+        const [targetUser, tabStats, recentLogs, allWs] = await Promise.all([
+          UserModel.findOne({ id: targetUserId }).lean() as Promise<any>,
+          UserTabStatModel.find({ userId: targetUserId }).sort({ lastActivityAt: -1 }).lean() as Promise<any[]>,
+          UserActivityLogModel.find({ userId: targetUserId }).sort({ createdAt: -1 }).limit(25).lean() as Promise<any[]>,
+          WorkspaceModel.find({}, 'id name').lean() as Promise<any[]>
+        ]);
+
+        if (!targetUser) {
+          return res.status(404).json({ success: false, error: 'User not found' });
+        }
+
+        const wsNameMap = new Map<string, string>();
+        allWs.forEach(w => wsNameMap.set(w.id, w.name));
+
+        const wsIds = Array.from(new Set(tabStats.map(t => t.workspaceId).filter(Boolean)));
+        const shSettings = wsIds.length
+          ? await GlobalSettingsModel.find({ workspaceId: { $in: wsIds }, key: 'stakeholderTabs' }).lean() as any[]
+          : [];
+        const wsTabLabels = new Map<string, Record<string, string>>();
+        shSettings.forEach(s => {
+          const { tabs } = getStakeholderTabsFromSettings(s);
+          const map: Record<string, string> = {};
+          tabs.forEach((t: any) => { map[t.id] = t.label; });
+          wsTabLabels.set(s.workspaceId, map);
+        });
+
+        const resolveTabLabel = (wsId: string, tabId: string) => {
+          if (!tabId) return '';
+          return wsTabLabels.get(wsId)?.[tabId] || STATIC_TAB_LABELS[tabId] || tabId;
+        };
+
+        const lastWsId = targetUser.lastWorkspaceId || targetUser.lastActiveWorkspaceId || '';
+        const lastTabId = targetUser.lastTabId || '';
+
+        return res.status(200).json({
+          success: true,
+          user: {
+            id: targetUser.id,
+            name: targetUser.name,
+            email: targetUser.email,
+            avatarUrl: targetUser.avatarUrl || '',
+            signedUpAt: targetUser.createdAt || null,
+            lastLoginAt: targetUser.lastLoginAt || null,
+            lastActiveAt: targetUser.lastActiveAt || null,
+            loginCount: Number(targetUser.loginCount || 0),
+            lastWorkspaceId: lastWsId,
+            lastWorkspaceName: wsNameMap.get(lastWsId) || '',
+            lastTabId,
+            lastTabLabel: resolveTabLabel(lastWsId, lastTabId)
+          },
+          tabsUsed: tabStats.map(t => ({
+            workspaceId: t.workspaceId,
+            workspaceName: wsNameMap.get(t.workspaceId) || t.workspaceId,
+            tabId: t.tabId,
+            tabLabel: resolveTabLabel(t.workspaceId, t.tabId),
+            visitCount: Number(t.visitCount || 0),
+            editCount: Number(t.editCount || 0),
+            lastActivityAt: t.lastActivityAt ? new Date(t.lastActivityAt).toISOString() : null
+          })),
+          recentEvents: recentLogs.map(ev => ({
+            eventType: ev.eventType,
+            workspaceId: ev.workspaceId || '',
+            workspaceName: wsNameMap.get(ev.workspaceId) || '',
+            tabId: ev.tabId || '',
+            tabLabel: resolveTabLabel(ev.workspaceId, ev.tabId),
+            detail: ev.detail || '',
+            createdAt: ev.createdAt ? new Date(ev.createdAt).toISOString() : null
+          }))
         });
       }
 
@@ -7218,6 +7396,12 @@ export default async function handler(req: any, res: any) {
           ? await modelsMap['speakers'].findOne({ workspaceId: preferredWs.id, email: { $regex: `^${targetEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }).lean()
           : null;
 
+        void recordUserActivity(userDoc.id, {
+          workspaceId: preferredWs?.id || '',
+          eventType: 'login',
+          detail: preferredWs ? `Signed in to ${preferredWs.name}` : 'Signed in'
+        });
+
         return res.status(200).json({
           success: true,
           token,
@@ -7294,6 +7478,11 @@ export default async function handler(req: any, res: any) {
           email: authUser.email
         });
         await UserModel.updateOne({ id: authUser.id }, { $set: { lastActiveWorkspaceId: wsId } });
+        void recordUserActivity(authUser.id, {
+          workspaceId: wsId,
+          eventType: 'create-workspace',
+          detail: `Created workspace "${name}"`
+        });
 
         return res.status(201).json({
           success: true,
@@ -7321,12 +7510,18 @@ export default async function handler(req: any, res: any) {
       const mem = await WorkspaceMemberModel.findOne({ workspaceId: targetWsId, userId: authUser.id }).lean();
       if (!mem) return res.status(403).json({ success: false, error: 'Not a member of this workspace.' });
       await UserModel.updateOne({ id: authUser.id }, { $set: { lastActiveWorkspaceId: targetWsId } });
+      void recordUserActivity(authUser.id, {
+        workspaceId: targetWsId,
+        eventType: 'switch-workspace',
+        detail: 'Switched workspace'
+      });
       return res.status(200).json({ success: true });
     }
 
     if (action === 'track-tab-visit') {
       const tabId = String(data?.tabId || '').trim();
       if (!tabId) return res.status(400).json({ success: false, error: 'tabId is required' });
+      const authUser = await resolveAuthenticatedUser(req).catch(() => null);
       await TabVisitStatModel.updateOne(
         { workspaceId: activeWorkspaceId, tabId },
         {
@@ -7335,6 +7530,13 @@ export default async function handler(req: any, res: any) {
         },
         { upsert: true }
       );
+      if (authUser) {
+        void recordUserActivity(authUser.id, {
+          workspaceId: activeWorkspaceId,
+          tabId,
+          eventType: 'tab-visit'
+        });
+      }
       return res.status(200).json({ success: true });
     }
 
@@ -9712,6 +9914,17 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
             throw syncError;
           }
         }
+        const activeTabHeader = String(req.headers['x-active-tab'] || '').trim();
+        void resolveAuthenticatedUser(req).then(u => {
+          if (u) {
+            void recordUserActivity(u.id, {
+              workspaceId: activeWorkspaceId,
+              tabId: activeTabHeader,
+              eventType: 'create',
+              detail: `Created ${type}${newItem?.title || newItem?.name ? `: ${newItem.title || newItem.name}` : ''}`
+            });
+          }
+        }).catch(() => null);
         return res.status(201).json({ success: true, item: newItem });
       }
 
@@ -10040,6 +10253,18 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
             throw syncError;
           }
         }
+
+        const activeTabHeader = String(req.headers['x-active-tab'] || '').trim();
+        void resolveAuthenticatedUser(req).then(u => {
+          if (u) {
+            void recordUserActivity(u.id, {
+              workspaceId: activeWorkspaceId,
+              tabId: activeTabHeader,
+              eventType: 'update',
+              detail: `Updated ${type}${updatedItem?.title || updatedItem?.name ? `: ${updatedItem.title || updatedItem.name}` : ''}`
+            });
+          }
+        }).catch(() => null);
 
         return res.status(200).json({ success: true, item: updatedItem });
       }
