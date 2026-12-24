@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useDashboard } from '../context/DashboardContext';
 import type { ConfigSpeaker, ConfigProductGroup, ConfigStatus, ConfigOrganization, ConfigCategory, ConfigProgram, ConfigCohort, FeedbackFormField, FeedbackFormConfig } from '../types';
 import { APP_TAB_GROUPS, ALL_APP_TAB_IDS } from '../constants/tabs';
-import { Plus, Trash2, Check, X, Pencil, Users, Layers, Tag, Key, Eye, EyeOff, RefreshCw, AlertCircle, ClipboardList, ChevronUp, ChevronDown, Shield, Calendar, Copy, Link, Zap, Mail, Sparkles, Lock, GripVertical, CheckCircle, Info, Search } from 'lucide-react';
+import { Plus, Trash2, Check, X, Pencil, Users, Layers, Tag, Key, Eye, EyeOff, RefreshCw, AlertCircle, ClipboardList, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Shield, Calendar, Copy, Link, Zap, Mail, Sparkles, Lock, GripVertical, CheckCircle, Info, Search } from 'lucide-react';
 
 // ─── Colour palette ────────────────────────────────────────────────────────────
 const PALETTE = [
@@ -147,7 +147,38 @@ const Badge: React.FC<{ color: string; label: string }> = ({ color, label }) => 
 // SPEAKERS SECTION
 // ═══════════════════════════════════════════════════════════════════════════════
 const SpeakersSection: React.FC = () => {
-  const { speakers, addSpeaker, updateSpeaker, deleteSpeaker, canUserEdit, currentUser, stakeholderTabs } = useDashboard();
+  const { speakers, addSpeaker, updateSpeaker, deleteSpeaker, canUserEdit, currentUser, stakeholderTabs, activeWorkspace } = useDashboard();
+  const [memberRoleByEmail, setMemberRoleByEmail] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadRoles = async () => {
+      try {
+        const headers: Record<string, string> = {
+          'x-workspace-id': activeWorkspace?.id || localStorage.getItem('active-workspace-id') || 'ws-default'
+        };
+        const authToken = localStorage.getItem('auth-token');
+        const savedUserId = localStorage.getItem('logged-in-user-id');
+        if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+        if (savedUserId) headers['x-user-id'] = savedUserId;
+        const res = await fetch('/api/data?action=workspace-members', { headers });
+        if (!res.ok) return;
+        const d = await res.json();
+        if (!cancelled && d.success && Array.isArray(d.members)) {
+          const map: Record<string, string> = {};
+          d.members.forEach((m: any) => {
+            const em = String(m.email || '').trim().toLowerCase();
+            if (em) map[em] = String(m.role || 'member').toLowerCase();
+          });
+          setMemberRoleByEmail(map);
+        }
+      } catch {
+        // ignore role fetch errors
+      }
+    };
+    void loadRoles();
+    return () => { cancelled = true; };
+  }, [activeWorkspace?.id]);
   const dynamicTabGroups = APP_TAB_GROUPS.map(group => {
     if (group.title !== 'Meetings & People') return group;
     const stakeholderItems = stakeholderTabs.map(t => ({ id: t.id, label: t.label }));
@@ -407,7 +438,32 @@ const SpeakersSection: React.FC = () => {
                       }}
                     />
                   ) : (
-                    <span style={{ fontWeight: 500 }}>{s.name}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 500 }}>{s.name}</span>
+                      {(() => {
+                        const emails = String(s.email || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
+                        const wsRole = emails.map(e => memberRoleByEmail[e]).find(Boolean);
+                        if (!wsRole) return null;
+                        const isOwner = wsRole === 'owner';
+                        return (
+                          <span
+                            title={isOwner ? 'Workspace Owner' : `Workspace ${wsRole}`}
+                            style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              padding: '1px 8px',
+                              borderRadius: '999px',
+                              background: isOwner ? 'var(--primary-glow)' : 'var(--background-alt)',
+                              color: isOwner ? 'var(--primary)' : 'var(--text-secondary)',
+                              border: isOwner ? '1px solid var(--primary)' : '1px solid var(--border)',
+                              lineHeight: 1.5
+                            }}
+                          >
+                            {isOwner ? 'Owner' : 'Member'}
+                          </span>
+                        );
+                      })()}
+                    </div>
                   )}
                 </td>
                 <td>
@@ -6532,7 +6588,7 @@ const WorkingScheduleSection: React.FC = () => {
 };
 
 const StakeholderTabsSection: React.FC = () => {
-  const { stakeholderTabs, updateStakeholderTabs, workspaceName, workspaceLogoUrl, updateWorkspaceBranding, activeWorkspace, canUserEdit, confirm, alert } = useDashboard();
+  const { stakeholderTabs, updateStakeholderTabs, workspaceName, workspaceLogoUrl, updateWorkspaceBranding, canUserEdit, confirm, alert } = useDashboard();
   const [newTabName, setNewTabName] = useState('');
   const [newTabColor, setNewTabColor] = useState('#7b61ff');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -6540,69 +6596,6 @@ const StakeholderTabsSection: React.FC = () => {
   const [brandName, setBrandName] = useState(workspaceName);
   const [brandLogo, setBrandLogo] = useState(workspaceLogoUrl);
   const [brandSaved, setBrandSaved] = useState(false);
-
-  const [wsMembers, setWsMembers] = useState<any[]>([]);
-  const [wsInvites, setWsInvites] = useState<any[]>([]);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'viewer'>('member');
-  const [inviteStatusMsg, setInviteStatusMsg] = useState<string | null>(null);
-
-  const loadWorkspaceMembers = async () => {
-    try {
-      const headers: Record<string, string> = {
-        'x-workspace-id': activeWorkspace?.id || localStorage.getItem('active-workspace-id') || 'ws-default'
-      };
-      const authToken = localStorage.getItem('auth-token');
-      const savedUserId = localStorage.getItem('logged-in-user-id');
-      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-      if (savedUserId) headers['x-user-id'] = savedUserId;
-      const res = await fetch('/api/data?action=workspace-members', { headers });
-      if (res.ok) {
-        const d = await res.json();
-        if (d.success) {
-          setWsMembers(d.members || []);
-          setWsInvites(d.invites || []);
-        }
-      }
-    } catch {}
-  };
-
-  useEffect(() => {
-    void loadWorkspaceMembers();
-  }, [activeWorkspace?.id]);
-
-  const handleInviteMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteEmail.trim() || !canUserEdit) return;
-    setInviteStatusMsg(null);
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'x-workspace-id': activeWorkspace?.id || localStorage.getItem('active-workspace-id') || 'ws-default'
-    };
-    const authToken = localStorage.getItem('auth-token');
-    const savedUserId = localStorage.getItem('logged-in-user-id');
-    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-    if (savedUserId) headers['x-user-id'] = savedUserId;
-
-    const res = await fetch('/api/data', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        action: 'invite-member',
-        type: 'workspaces',
-        id: null,
-        data: { email: inviteEmail.trim(), role: inviteRole }
-      })
-    });
-    const d = await res.json();
-    if (!res.ok || !d.success) {
-      setInviteStatusMsg(d.error || 'Failed to invite member.');
-      return;
-    }
-    setInviteEmail('');
-    setInviteStatusMsg(`Invited ${d.invite?.email}. Invite link: ${window.location.origin}/?invite=${d.invite?.token}`);
-    void loadWorkspaceMembers();
-  };
 
   useEffect(() => {
     setBrandName(workspaceName);
@@ -6813,85 +6806,6 @@ const StakeholderTabsSection: React.FC = () => {
         </div>
       </div>
       </SectionCard>
-
-      <SectionCard
-        icon={<Users size={16} />}
-        title="Workspace Members & Invites"
-        subtitle="Invite teammates by Google email to collaborate in this workspace"
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '720px' }}>
-          {canUserEdit && (
-            <form onSubmit={handleInviteMember} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <input
-                type="email"
-                required
-                className="config-input"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="teammate@company.com"
-                style={{ flex: 1, minWidth: '220px' }}
-              />
-              <select
-                className="config-input"
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as any)}
-                style={{ width: '130px' }}
-              >
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-                <option value="viewer">Viewer</option>
-              </select>
-              <button type="submit" className="btn btn-primary" style={{ height: '38px', padding: '0 16px' }}>
-                <Plus size={14} /> Send Invite
-              </button>
-            </form>
-          )}
-          {inviteStatusMsg && (
-            <div style={{ fontSize: '0.78rem', padding: '8px 10px', borderRadius: '8px', background: 'var(--background-alt)', border: '1px solid var(--border)', wordBreak: 'break-all' }}>
-              {inviteStatusMsg}
-            </div>
-          )}
-
-          {wsInvites.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Pending Invites ({wsInvites.length})</div>
-              {wsInvites.map(inv => (
-                <div key={inv.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--panel-bg)' }}>
-                  <div>
-                    <strong style={{ fontSize: '0.84rem' }}>{inv.email}</strong>
-                    <span style={{ marginLeft: '8px', fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>({inv.role})</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                      onClick={() => navigator.clipboard.writeText(`${window.location.origin}/?invite=${inv.token}`)}
-                    >
-                      Copy Link
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Members ({wsMembers.length})</div>
-            {wsMembers.map(m => (
-              <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--panel-bg)' }}>
-                <div>
-                  <strong style={{ fontSize: '0.84rem' }}>{m.name || m.email}</strong>
-                  <span style={{ marginLeft: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>{m.email}</span>
-                </div>
-                <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', border: '1px solid var(--border)', textTransform: 'capitalize' }}>
-                  {m.role}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </SectionCard>
     </div>
   );
 };
@@ -6899,15 +6813,15 @@ const StakeholderTabsSection: React.FC = () => {
 type ConfigTab = 'speakers' | 'groups' | 'statuses' | 'programs' | 'stakeholders' | 'integrations' | 'forms' | 'calendar' | 'schedule' | 'platform';
 
 const CONFIG_TABS: { id: ConfigTab; label: string; icon: React.ReactNode }[] = [
-  { id: 'speakers', label: 'POC Owners / Speakers', icon: <Users size={15} /> },
-  { id: 'groups',   label: 'Groups & Statuses',      icon: <Layers size={15} /> },
-  { id: 'programs', label: 'Categories & Programs',  icon: <Layers size={15} /> },
-  { id: 'stakeholders', label: 'Stakeholder Tabs',   icon: <Users size={15} /> },
-  { id: 'integrations', label: 'Integrations',       icon: <Link size={15} /> },
-  { id: 'forms',    label: 'Form Builder',           icon: <ClipboardList size={15} /> },
-  { id: 'calendar', label: 'Sharable Calendar',      icon: <Calendar size={15} /> },
-  { id: 'schedule', label: 'Working Days & Holidays', icon: <Calendar size={15} /> },
-  { id: 'platform', label: 'Platform Stats',         icon: <Sparkles size={15} /> }
+  { id: 'speakers', label: 'Speakers & Owners', icon: <Users size={14} /> },
+  { id: 'groups',   label: 'Groups & Statuses',      icon: <Layers size={14} /> },
+  { id: 'programs', label: 'Categories & Programs',  icon: <Layers size={14} /> },
+  { id: 'stakeholders', label: 'Stakeholder Tabs',   icon: <Users size={14} /> },
+  { id: 'integrations', label: 'Integrations',       icon: <Link size={14} /> },
+  { id: 'forms',    label: 'Form Builder',           icon: <ClipboardList size={14} /> },
+  { id: 'calendar', label: 'Sharable Calendar',      icon: <Calendar size={14} /> },
+  { id: 'schedule', label: 'Working Days',           icon: <Calendar size={14} /> },
+  { id: 'platform', label: 'Platform Stats',         icon: <Sparkles size={14} /> }
 ];
 
 const PlatformStatsSection: React.FC = () => {
@@ -7989,6 +7903,37 @@ export const ConfigSection: React.FC = () => {
   const isPlatformOwner = workspaces.some(w => w.id === 'ws-default' && w.role === 'owner');
   const [activeTab, setActiveTab] = useState<ConfigTab>('speakers');
   const visibleTabs = CONFIG_TABS.filter(t => t.id !== 'platform' || isPlatformOwner);
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollButtons = useCallback(() => {
+    const el = tabBarRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollButtons();
+    const el = tabBarRef.current;
+    window.addEventListener('resize', updateScrollButtons);
+    let ro: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(updateScrollButtons);
+      ro.observe(el);
+    }
+    return () => {
+      window.removeEventListener('resize', updateScrollButtons);
+      if (ro) ro.disconnect();
+    };
+  }, [updateScrollButtons, visibleTabs.length]);
+
+  const scrollTabs = (dir: 'left' | 'right') => {
+    const el = tabBarRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir === 'left' ? -240 : 240, behavior: 'smooth' });
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -8000,33 +7945,78 @@ export const ConfigSection: React.FC = () => {
         zIndex: 50,
         background: 'var(--panel-bg)',
         borderBottom: '1px solid var(--border)',
-        padding: '1rem 2rem',
+        padding: '0.75rem 1.5rem 0 1.5rem',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '6px',
       }}>
+        {canScrollLeft && (
+          <button
+            type="button"
+            onClick={() => scrollTabs('left')}
+            title="Scroll tabs left"
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: '8px',
+              border: '1px solid var(--border)',
+              background: 'var(--background)',
+              color: 'var(--text-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+              marginBottom: '4px',
+              boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+            }}
+          >
+            <ChevronLeft size={16} />
+          </button>
+        )}
+
         {/* Tab bar */}
-        <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
+        <div
+          ref={tabBarRef}
+          onScroll={updateScrollButtons}
+          className="no-scrollbar"
+          style={{
+            display: 'flex',
+            gap: '0.2rem',
+            flexWrap: 'nowrap',
+            overflowX: 'auto',
+            scrollbarWidth: 'none',
+            msOverflowStyle: 'none',
+            flex: 1,
+            minWidth: 0,
+          }}
+        >
           {visibleTabs.map(tab => {
             const isActive = activeTab === tab.id;
             const isLocked = tab.id === 'integrations' && !isCurrentUserAdmin;
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={(e) => {
+                  setActiveTab(tab.id);
+                  e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '7px',
-                  padding: '8px 18px',
+                  gap: '6px',
+                  padding: '8px 13px',
                   border: 'none',
                   borderRadius: '10px 10px 0 0',
                   cursor: 'pointer',
-                  fontSize: '0.8rem',
+                  fontSize: '0.79rem',
                   fontWeight: isActive ? 700 : 500,
                   background: isActive ? 'var(--background)' : 'transparent',
                   color: isActive ? 'var(--primary)' : 'var(--text-muted)',
                   borderBottom: isActive ? '2px solid var(--primary)' : '2px solid transparent',
                   transition: 'all 0.18s',
-                  position: 'relative',
-                  bottom: -1,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
                 onMouseEnter={e => {
                   if (!isActive) e.currentTarget.style.color = 'var(--text-secondary)';
@@ -8041,6 +8031,31 @@ export const ConfigSection: React.FC = () => {
             );
           })}
         </div>
+
+        {canScrollRight && (
+          <button
+            type="button"
+            onClick={() => scrollTabs('right')}
+            title="Scroll tabs right"
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: '8px',
+              border: '1px solid var(--border)',
+              background: 'var(--background)',
+              color: 'var(--text-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+              marginBottom: '4px',
+              boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+            }}
+          >
+            <ChevronRight size={16} />
+          </button>
+        )}
       </div>
 
       {/* ── Tab content ───────────────────────────────────────────────── */}
