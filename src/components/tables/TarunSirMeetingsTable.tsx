@@ -767,7 +767,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                               <>
                                 <span>{meeting.cohortTopic || <span style={{ color: 'var(--text-muted)' }}>— (No topic)</span>}</span>
                                 {related.length > 0 && (() => {
-                                  const doneCount = related.filter(feat => feat.finalReleaseCompleted || isCompletedStatus(feat.status)).length;
+                                  const doneCount = related.filter(feat => feat.finalReleaseCompleted || feat.finalReleaseCancelled || isCompletedStatus(feat.status)).length;
                                   const clickupCount = related.filter(feat => !!feat.taskLink).length;
                                   const isAllDone = doneCount === related.length;
                                   const isAllClickup = clickupCount === related.length;
@@ -1026,7 +1026,7 @@ export const TarunSirMeetingsTable: React.FC = () => {
                                           <th style={{ width: '120px' }}>Specs Date</th>
                                           <th style={{ width: '120px' }}>UI/UX Date</th>
                                           <th style={{ width: '120px' }}>Dev Date</th>
-                                          <th style={{ width: '120px' }}>Release Date ({related.filter(feat => !!feat.finalReleaseCompleted).length}/{related.length})</th>
+                                          <th style={{ width: '120px' }}>Release Date ({related.filter(feat => !!(feat.finalReleaseCompleted || feat.finalReleaseCancelled)).length}/{related.length})</th>
                                           <th style={{ width: '40px' }}></th>
                                         </tr>
                                       </thead>

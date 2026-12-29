@@ -51,9 +51,9 @@ export const IssuesTable: React.FC = () => {
   }, [dailyNeedsList]);
 
   const fallbackTotalBugs = bugsList.length;
-  const fallbackCompletedBugs = bugsList.filter(b => !!b.finalReleaseCompleted).length;
+  const fallbackCompletedBugs = bugsList.filter(b => !!(b.finalReleaseCompleted || b.finalReleaseCancelled)).length;
   const fallbackTotalImprovements = improvementsList.length;
-  const fallbackCompletedImprovements = improvementsList.filter(i => !!i.finalReleaseCompleted).length;
+  const fallbackCompletedImprovements = improvementsList.filter(i => !!(i.finalReleaseCompleted || i.finalReleaseCancelled)).length;
 
   const [serverCounts, setServerCounts] = useState<{
     totalBugs?: number;
@@ -150,7 +150,7 @@ export const IssuesTable: React.FC = () => {
         const activeP = Math.min(Math.max(1, currentPage), pages);
         const start = (activeP - 1) * pageSize;
         const pData = sorted.slice(start, start + pageSize);
-        const completed = sorted.filter(item => !!item.finalReleaseCompleted).length;
+        const completed = sorted.filter(item => !!(item.finalReleaseCompleted || item.finalReleaseCancelled)).length;
 
         setPaginatedIssues(pData);
         setTotalItems(total);

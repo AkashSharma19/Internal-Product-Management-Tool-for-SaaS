@@ -29,11 +29,11 @@ export const FeatureRequestsTable: React.FC = () => {
 
   const featuresList = dailyIssues.filter(item => ['Feature Gap', 'Enhancement', 'New Feature', 'Data Needed', 'Term Report/ Transcript'].includes(item.type || ''));
   const totalFeatures = featuresList.length;
-  const completedFeatures = featuresList.filter(f => !!f.finalReleaseCompleted).length;
+  const completedFeatures = featuresList.filter(f => !!(f.finalReleaseCompleted || f.finalReleaseCancelled)).length;
 
   const bugsList = dailyIssues.filter(item => item.type === 'BUG');
   const totalBugs = bugsList.length;
-  const completedBugs = bugsList.filter(b => !!b.finalReleaseCompleted).length;
+  const completedBugs = bugsList.filter(b => !!(b.finalReleaseCompleted || b.finalReleaseCancelled)).length;
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);

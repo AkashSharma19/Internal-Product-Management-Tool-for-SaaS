@@ -187,7 +187,7 @@ export const ContentTable: React.FC = () => {
                   Dev Date {sortField === 'deadline' ? (sortAsc ? '▲' : '▼') : ''}
                 </th>
                 <th onClick={() => handleSort('finalRelease')} style={{ width: '120px', cursor: 'pointer' }}>
-                  Release Date ({filtered.filter(item => !!item.finalReleaseCompleted).length}/{filtered.length}) {sortField === 'finalRelease' ? (sortAsc ? '▲' : '▼') : ''}
+                  Release Date ({filtered.filter(item => !!(item.finalReleaseCompleted || (item as any).finalReleaseCancelled)).length}/{filtered.length}) {sortField === 'finalRelease' ? (sortAsc ? '▲' : '▼') : ''}
                 </th>
                 <th style={{ width: '40px' }}></th>
               </tr>

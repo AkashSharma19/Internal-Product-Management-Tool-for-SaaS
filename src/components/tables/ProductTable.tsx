@@ -107,7 +107,7 @@ export const ProductTable: React.FC = () => {
   const totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage));
   const paginatedItems = filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
-  const completedFinalCount = filtered.filter(item => !!item.finalReleaseCompleted).length;
+  const completedFinalCount = filtered.filter(item => !!(item.finalReleaseCompleted || item.finalReleaseCancelled)).length;
   const totalFinalCount = filtered.length;
 
 

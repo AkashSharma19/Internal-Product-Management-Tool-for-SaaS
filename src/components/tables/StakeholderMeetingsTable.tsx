@@ -479,7 +479,7 @@ export const StakeholderMeetingsTable: React.FC<StakeholderMeetingsTableProps> =
                 paginatedFeedback.map(item => {
                   const linked = isTaskLinked(item.notes, item.id);
                   const isBlocked = hasActiveBlocker(item);
-                  const isDone = isCompletedStatus(item.status) || item.finalReleaseCompleted;
+                  const isDone = isCompletedStatus(item.status) || item.finalReleaseCompleted || item.finalReleaseCancelled;
                   return (
                     <tr
                       key={item.id}

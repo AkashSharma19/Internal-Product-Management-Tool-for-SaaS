@@ -5094,18 +5094,18 @@ export default async function handler(req: any, res: any) {
                 counts[name] = { total: 0, completed: 0 };
               }
               counts[name].total += 1;
-              const isCompleted = !!item.finalReleaseCompleted || isCompletedStatusLocal(item.status);
+              const isCompleted = !!item.finalReleaseCompleted || !!item.finalReleaseCancelled || isCompletedStatusLocal(item.status);
               if (isCompleted) {
                 counts[name].completed += 1;
               }
             };
 
             const [productsRaw, projectsRaw, contentRaw, meetingsRaw, issuesRaw] = await Promise.all([
-              modelsMap['products'].find(NOT_DELETED_FILTER, 'id product notes status finalReleaseCompleted').lean(),
-              modelsMap['projects'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted').lean(),
-              modelsMap['contentItems'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted').lean(),
-              modelsMap['studentMeetings'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted').lean(),
-              modelsMap['dailyIssues'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted').lean()
+              modelsMap['products'].find(NOT_DELETED_FILTER, 'id product notes status finalReleaseCompleted finalReleaseCancelled').lean(),
+              modelsMap['projects'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted finalReleaseCancelled').lean(),
+              modelsMap['contentItems'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted finalReleaseCancelled').lean(),
+              modelsMap['studentMeetings'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted finalReleaseCancelled').lean(),
+              modelsMap['dailyIssues'].find(NOT_DELETED_FILTER, 'product status finalReleaseCompleted finalReleaseCancelled').lean()
             ]);
 
             const products = productsRaw.map((item: any) => ({ ...item, id: item.id || String(item._id) }));
@@ -5168,7 +5168,7 @@ export default async function handler(req: any, res: any) {
           };
 
           const productCounts = exportAll ? {} : await getProductBreakdownCounts();
-          const completedItems = sortedFeatures.filter((item: any) => !!item.finalReleaseCompleted).length;
+          const completedItems = sortedFeatures.filter((item: any) => !!(item.finalReleaseCompleted || item.finalReleaseCancelled)).length;
 
           return res.status(200).json({
             success: true,
@@ -6031,7 +6031,7 @@ export default async function handler(req: any, res: any) {
             const activePage = Math.min(page, totalPages);
             const startIndex = (activePage - 1) * limit;
             const paginatedData = sorted.slice(startIndex, startIndex + limit);
-            const completedItems = sorted.filter((item: any) => !!item.finalReleaseCompleted).length;
+            const completedItems = sorted.filter((item: any) => !!(item.finalReleaseCompleted || item.finalReleaseCancelled)).length;
 
             return res.status(200).json({
               success: true,
@@ -6055,9 +6055,9 @@ export default async function handler(req: any, res: any) {
             // Query total counts for Bug and Improvement sub-tabs
             const [totalBugs, completedBugs, totalImprovements, completedImprovements] = await Promise.all([
               modelsMap['dailyIssues'].countDocuments({ type: bugTypeFilter, ...NOT_DELETED_FILTER }),
-              modelsMap['dailyIssues'].countDocuments({ type: bugTypeFilter, finalReleaseCompleted: true, ...NOT_DELETED_FILTER }),
+              modelsMap['dailyIssues'].countDocuments({ type: bugTypeFilter, $or: [{ finalReleaseCompleted: true }, { finalReleaseCancelled: true }], ...NOT_DELETED_FILTER }),
               modelsMap['dailyIssues'].countDocuments({ type: 'Improvement', ...NOT_DELETED_FILTER }),
-              modelsMap['dailyIssues'].countDocuments({ type: 'Improvement', finalReleaseCompleted: true, ...NOT_DELETED_FILTER })
+              modelsMap['dailyIssues'].countDocuments({ type: 'Improvement', $or: [{ finalReleaseCompleted: true }, { finalReleaseCancelled: true }], ...NOT_DELETED_FILTER })
             ]);
 
             // Construct filter query for the requested page
@@ -6100,7 +6100,12 @@ export default async function handler(req: any, res: any) {
 
             const [totalItems, completedItems] = await Promise.all([
               modelsMap['dailyIssues'].countDocuments(filterQuery),
-              modelsMap['dailyIssues'].countDocuments({ ...filterQuery, finalReleaseCompleted: true })
+              modelsMap['dailyIssues'].countDocuments({
+                $and: [
+                  filterQuery,
+                  { $or: [{ finalReleaseCompleted: true }, { finalReleaseCancelled: true }] }
+                ]
+              })
             ]);
 
             const totalPages = Math.ceil(totalItems / limit) || 1;
@@ -6321,7 +6326,7 @@ export default async function handler(req: any, res: any) {
             const activePage = Math.min(page, totalPages);
             const startIndex = (activePage - 1) * limit;
             const paginatedData = sorted.slice(startIndex, startIndex + limit);
-            const completedItems = sorted.filter((item: any) => !!item.finalReleaseCompleted).length;
+            const completedItems = sorted.filter((item: any) => !!(item.finalReleaseCompleted || item.finalReleaseCancelled)).length;
 
             console.log(`[API LOG] feedback: type=${type}, matched=${totalItems}, returned=${paginatedData.length}, activePage=${activePage}`);
 
