@@ -631,21 +631,25 @@ export const MyTasksView: React.FC = () => {
                               )}
                             </td>
                             <td>
-                              <span
-                                style={{
-                                  display: 'inline-block',
-                                  padding: '2px 8px',
-                                  fontSize: '0.68rem',
-                                  fontWeight: 700,
-                                  borderRadius: '6px',
-                                  border: `1px solid ${statusColor}`,
-                                  color: statusColor,
-                                  background: `${statusColor}12`,
-                                  textTransform: 'uppercase'
-                                }}
-                              >
-                                {task.clickupStatus}
-                              </span>
+                              {task.clickupStatus ? (
+                                <span
+                                  style={{
+                                    display: 'inline-block',
+                                    padding: '2px 8px',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 700,
+                                    borderRadius: '6px',
+                                    border: `1px solid ${statusColor}`,
+                                    color: statusColor,
+                                    background: `${statusColor}12`,
+                                    textTransform: 'uppercase'
+                                  }}
+                                >
+                                  {task.clickupStatus}
+                                </span>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>—</span>
+                              )}
                             </td>
                             <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                               {(() => {
