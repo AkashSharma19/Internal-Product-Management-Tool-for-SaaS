@@ -2457,16 +2457,58 @@ export default async function handler(req: any, res: any) {
           const statusParam = (url.searchParams.get('status') || 'ALL').trim();
           const productsParam = (url.searchParams.get('products') || '').trim();
           const searchParam = (url.searchParams.get('search') || '').trim().toLowerCase();
+          const scopeParam = (url.searchParams.get('scope') || 'mine').trim().toLowerCase();
+          const triageParam = (url.searchParams.get('triage') || 'all').trim().toLowerCase();
           const hideReleased = url.searchParams.get('hideReleased') === 'true';
           const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
           const pageSize = Math.min(100, Math.max(1, parseInt(url.searchParams.get('pageSize') || '20', 10) || 20));
 
-          const [speakerDoc, orderSetting, stakeholderSetting]: [any, any, any] = await Promise.all([
+          const [authUser, speakerDoc, orderSetting, stakeholderSetting, rolesSetting]: [any, any, any, any, any] = await Promise.all([
+            resolveAuthenticatedUser(req).catch(() => null),
             userId ? ConfigSpeakerModel.findOne(wsScope({ id: userId })).lean() : Promise.resolve(null),
             GlobalSettingsModel.findOne(wsScope({ key: 'clickupStatusOrder' })).lean(),
-            GlobalSettingsModel.findOne(wsScope({ key: 'stakeholderTabs' })).lean()
+            GlobalSettingsModel.findOne(wsScope({ key: 'stakeholderTabs' })).lean(),
+            GlobalSettingsModel.findOne(wsScope({ key: 'clickupMemberRoles' })).lean()
           ]);
           const { labelMap: stakeholderLabels } = getStakeholderTabsFromSettings(stakeholderSetting);
+
+          const currentUserName = String(speakerDoc?.name || authUser?.name || '').trim();
+          const currentUserEmail = String(speakerDoc?.email || authUser?.email || '').trim();
+
+          let clickupMemberRoles: Record<string, string[]> = {};
+          try {
+            const parsedRoles = JSON.parse(rolesSetting?.value || '{}');
+            if (parsedRoles && typeof parsedRoles === 'object') {
+              clickupMemberRoles = parsedRoles;
+            }
+          } catch {}
+
+          const normName = (v: string) => v.toLowerCase().replace(/\s+/g, ' ').trim();
+          const currentNameNorm = normName(currentUserName);
+          let userRoles: string[] = [];
+          if (currentNameNorm) {
+            if (Array.isArray(clickupMemberRoles[currentNameNorm])) {
+              userRoles = clickupMemberRoles[currentNameNorm];
+            } else {
+              const matchedKey = Object.keys(clickupMemberRoles).find(k =>
+                normName(k) === currentNameNorm || (currentNameNorm.length > 2 && normName(k).includes(currentNameNorm))
+              );
+              if (matchedKey && Array.isArray(clickupMemberRoles[matchedKey])) {
+                userRoles = clickupMemberRoles[matchedKey];
+              }
+            }
+          }
+
+          const rolePeerSet = new Set<string>();
+          if (currentNameNorm) rolePeerSet.add(currentNameNorm);
+          if (userRoles.length > 0) {
+            Object.entries(clickupMemberRoles).forEach(([memberKey, roles]) => {
+              if (Array.isArray(roles) && roles.some(r => userRoles.includes(r))) {
+                rolePeerSet.add(normName(memberKey));
+              }
+            });
+          }
+          const rolePeerNames = Array.from(rolePeerSet);
 
           const allowedStatuses: string[] = Array.isArray(speakerDoc?.allowedClickupStatuses)
             ? speakerDoc.allowedClickupStatuses.map((s: any) => String(s || '').trim()).filter(Boolean)
@@ -2524,10 +2566,16 @@ export default async function handler(req: any, res: any) {
           const noStatusCond = { $or: [{ clickupStatus: { $exists: false } }, { clickupStatus: null }, { clickupStatus: '' }, { clickupStatus: /^\s*$/ }] };
           const noStatusFilter: any = { ...baseFilter, ...noStatusCond };
 
+          const hasExplicitAllowedStatuses = allowedStatuses.length > 0;
           const statusRegexes = clickupLabelStatuses.map(s => new RegExp('^\\s*' + escapeReg(s).replace(/\s+/g, '\\s+') + '\\s*$', 'i'));
-          const statusFilter: any = statusRegexes.length > 0
+          // In 'mine' or 'role' scope, load all tasks for the user/role across all milestone stages; in 'all' scope, honor allowedClickupStatuses if configured
+          const statusFilter: any = (scopeParam === 'all' && statusRegexes.length > 0)
             ? { ...baseFilter, clickupStatus: { $in: statusRegexes } }
-            : null;
+            : baseFilter;
+
+          const shouldFetchNoStatus = scopeParam === 'all' && hasExplicitAllowedStatuses && hasNoClickupAllowed;
+
+          const projCommon = 'id product poc clickupAssignee clickupStatus productDeadline uiux review deadline finalRelease finalReleaseCompleted finalReleaseCancelled productDeadlineCompleted uiuxCompleted reviewCompleted deadlineCompleted blockers blocker taskLink';
 
           const [
             productsRaw,
@@ -2541,15 +2589,15 @@ export default async function handler(req: any, res: any) {
             noMeetingsRaw,
             noContentRaw
           ] = await Promise.all([
-            statusFilter ? ProductItemModel.find(wsScope(statusFilter), 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean() : Promise.resolve([]),
-            statusFilter ? DailyIssueModel.find(wsScope(statusFilter), 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
-            statusFilter ? StudentProjectModel.find(wsScope(statusFilter), 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
-            statusFilter ? StudentMeetingModel.find(wsScope(statusFilter), 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean() : Promise.resolve([]),
+            ProductItemModel.find(wsScope(statusFilter), `${projCommon} feature notes`).lean(),
+            DailyIssueModel.find(wsScope(statusFilter), `${projCommon} issues module type`).lean(),
+            StudentProjectModel.find(wsScope(statusFilter), `${projCommon} title`).lean(),
+            StudentMeetingModel.find(wsScope(statusFilter), `${projCommon} summary topic`).lean(),
             Promise.resolve([]),
-            ProductItemModel.find(wsScope(noStatusFilter), 'id feature product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink notes').lean(),
-            DailyIssueModel.find(wsScope(noStatusFilter), 'id issues module product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
-            StudentProjectModel.find(wsScope(noStatusFilter), 'id title product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
-            StudentMeetingModel.find(wsScope(noStatusFilter), 'id summary topic product poc clickupAssignee clickupStatus finalRelease finalReleaseCompleted deadline taskLink').lean(),
+            shouldFetchNoStatus ? ProductItemModel.find(wsScope(noStatusFilter), `${projCommon} feature notes`).lean() : Promise.resolve([]),
+            shouldFetchNoStatus ? DailyIssueModel.find(wsScope(noStatusFilter), `${projCommon} issues module type`).lean() : Promise.resolve([]),
+            shouldFetchNoStatus ? StudentProjectModel.find(wsScope(noStatusFilter), `${projCommon} title`).lean() : Promise.resolve([]),
+            shouldFetchNoStatus ? StudentMeetingModel.find(wsScope(noStatusFilter), `${projCommon} summary topic`).lean() : Promise.resolve([]),
             Promise.resolve([])
           ]);
 
@@ -2559,12 +2607,69 @@ export default async function handler(req: any, res: any) {
             source: string;
             product: string;
             clickupStatus: string;
+            milestoneStage: string;
+            milestoneDate: string;
             poc: string;
             clickupAssignee: string;
             releaseDate: string;
             finalReleaseCompleted: boolean;
+            finalReleaseCancelled: boolean;
+            isBlocked: boolean;
+            isOverdue: boolean;
+            isDueSoon: boolean;
             taskLink: string;
           };
+
+          const computeMilestoneInfo = (doc: any): { stage: string; date: string } => {
+            if (doc.finalReleaseCancelled) {
+              return { stage: 'Cancelled', date: String(doc.finalRelease || '').trim() };
+            }
+            if (doc.finalReleaseCompleted) {
+              return { stage: 'Released', date: String(doc.finalRelease || '').trim() };
+            }
+            const stages = [
+              { name: 'Specs', date: doc.productDeadline, done: !!doc.productDeadlineCompleted },
+              { name: 'UI/UX', date: doc.uiux, done: !!doc.uiuxCompleted },
+              { name: 'Review', date: doc.review, done: !!doc.reviewCompleted },
+              { name: 'Dev', date: doc.deadline, done: !!doc.deadlineCompleted },
+              { name: 'Release', date: doc.finalRelease, done: !!doc.finalReleaseCompleted }
+            ];
+            let lastDoneIdx = -1;
+            for (let i = stages.length - 1; i >= 0; i--) {
+              if (stages[i].done) {
+                lastDoneIdx = i;
+                break;
+              }
+            }
+            const remaining = stages.slice(lastDoneIdx + 1);
+            const nextWithDate = remaining.find(s => {
+              const d = String(s.date || '').trim();
+              return d !== '' && d !== '—';
+            });
+            const picked = nextWithDate || stages[Math.min(lastDoneIdx + 1, stages.length - 1)];
+            const pickedDate = String(picked.date || '').trim();
+            return {
+              stage: picked.name,
+              date: pickedDate === '—' ? '' : pickedDate
+            };
+          };
+
+          const todayStartMs = new Date().setHours(0, 0, 0, 0);
+          const soonEndMs = todayStartMs + 7 * 86_400_000;
+          const computeDateFlags = (dateStr: string, isDone: boolean) => {
+            if (isDone || !dateStr || dateStr === '—') return { isOverdue: false, isDueSoon: false };
+            const parsed = new Date(dateStr).getTime();
+            if (isNaN(parsed)) return { isOverdue: false, isDueSoon: false };
+            return {
+              isOverdue: parsed < todayStartMs,
+              isDueSoon: parsed >= todayStartMs && parsed <= soonEndMs
+            };
+          };
+          const computeBlocked = (doc: any) =>
+            Boolean(doc.blocker && String(doc.blocker).trim()) ||
+            (Array.isArray(doc.blockers) && doc.blockers.some((b: any) => !b?.resolved));
+
+          const requestedFeatureTypes = new Set(['Feature Gap', 'Enhancement', 'BUG', 'New Feature', 'Data Needed', 'Term Report/ Transcript']);
 
           const mapDocs = (
             pList: any[],
@@ -2577,123 +2682,199 @@ export default async function handler(req: any, res: any) {
             const out: MyTaskRow[] = [];
             pList.filter(isValidMainProduct).forEach(p => {
               const src = getProductSourceLabel(p, stakeholderLabels);
+              const rel = p.finalRelease || p.deadline || '—';
+              const ms = computeMilestoneInfo(p);
+              const isDone = Boolean(p.finalReleaseCompleted || p.finalReleaseCancelled);
+              const { isOverdue, isDueSoon } = computeDateFlags(ms.date || rel, isDone);
               out.push({
                 id: p.id,
                 title: cleanText(p.feature) || 'Untitled Task',
                 source: src,
                 product: p.product || '—',
                 clickupStatus: String(p.clickupStatus || '').trim() || fallbackStatus,
+                milestoneStage: ms.stage,
+                milestoneDate: ms.date,
                 poc: p.poc || '—',
                 clickupAssignee: p.clickupAssignee || '',
-                releaseDate: p.finalRelease || p.deadline || '—',
+                releaseDate: rel,
                 finalReleaseCompleted: Boolean(p.finalReleaseCompleted),
+                finalReleaseCancelled: Boolean(p.finalReleaseCancelled),
+                isBlocked: computeBlocked(p),
+                isOverdue,
+                isDueSoon,
                 taskLink: p.taskLink || ''
               });
             });
             iList.forEach(d => {
+              const rel = d.finalRelease || d.deadline || '—';
+              const ms = computeMilestoneInfo(d);
+              const isDone = Boolean(d.finalReleaseCompleted || d.finalReleaseCancelled);
+              const { isOverdue, isDueSoon } = computeDateFlags(ms.date || rel, isDone);
               out.push({
                 id: d.id,
                 title: cleanText(d.module || d.issues) || 'Untitled Task',
-                source: 'Daily Needs',
+                source: requestedFeatureTypes.has(d.type) ? 'Requested Features' : 'Daily Needs',
                 product: d.product || '—',
                 clickupStatus: String(d.clickupStatus || '').trim() || fallbackStatus,
+                milestoneStage: ms.stage,
+                milestoneDate: ms.date,
                 poc: d.poc || '—',
                 clickupAssignee: d.clickupAssignee || '',
-                releaseDate: d.finalRelease || d.deadline || '—',
+                releaseDate: rel,
                 finalReleaseCompleted: Boolean(d.finalReleaseCompleted),
+                finalReleaseCancelled: Boolean(d.finalReleaseCancelled),
+                isBlocked: computeBlocked(d),
+                isOverdue,
+                isDueSoon,
                 taskLink: d.taskLink || ''
               });
             });
             spList.forEach(sp => {
+              const rel = sp.finalRelease || sp.deadline || '—';
+              const ms = computeMilestoneInfo(sp);
+              const isDone = Boolean(sp.finalReleaseCompleted || sp.finalReleaseCancelled);
+              const { isOverdue, isDueSoon } = computeDateFlags(ms.date || rel, isDone);
               out.push({
                 id: sp.id,
                 title: cleanText(sp.title) || 'Untitled Task',
                 source: 'Student Projects',
                 product: sp.product || '—',
                 clickupStatus: String(sp.clickupStatus || '').trim() || fallbackStatus,
+                milestoneStage: ms.stage,
+                milestoneDate: ms.date,
                 poc: sp.poc || '—',
                 clickupAssignee: sp.clickupAssignee || '',
-                releaseDate: sp.finalRelease || sp.deadline || '—',
+                releaseDate: rel,
                 finalReleaseCompleted: Boolean(sp.finalReleaseCompleted),
+                finalReleaseCancelled: Boolean(sp.finalReleaseCancelled),
+                isBlocked: computeBlocked(sp),
+                isOverdue,
+                isDueSoon,
                 taskLink: sp.taskLink || ''
               });
             });
             smList.forEach(sm => {
+              const rel = sm.finalRelease || sm.deadline || '—';
+              const ms = computeMilestoneInfo(sm);
+              const isDone = Boolean(sm.finalReleaseCompleted || sm.finalReleaseCancelled);
+              const { isOverdue, isDueSoon } = computeDateFlags(ms.date || rel, isDone);
               out.push({
                 id: sm.id,
                 title: cleanText(sm.summary || sm.topic) || 'Untitled Task',
                 source: stakeholderLabels['meetings'] || 'Stakeholder 3',
                 product: sm.product || '—',
                 clickupStatus: String(sm.clickupStatus || '').trim() || fallbackStatus,
+                milestoneStage: ms.stage,
+                milestoneDate: ms.date,
                 poc: sm.poc || '—',
                 clickupAssignee: sm.clickupAssignee || '',
-                releaseDate: sm.finalRelease || sm.deadline || '—',
+                releaseDate: rel,
                 finalReleaseCompleted: Boolean(sm.finalReleaseCompleted),
+                finalReleaseCancelled: Boolean(sm.finalReleaseCancelled),
+                isBlocked: computeBlocked(sm),
+                isOverdue,
+                isDueSoon,
                 taskLink: sm.taskLink || ''
               });
             });
             cList.forEach(c => {
+              const rel = c.finalRelease || c.deadline || '—';
+              const ms = computeMilestoneInfo(c);
+              const isDone = Boolean(c.finalReleaseCompleted || c.finalReleaseCancelled);
+              const { isOverdue, isDueSoon } = computeDateFlags(ms.date || rel, isDone);
               out.push({
                 id: c.id,
                 title: cleanText(c.module || c.subject) || 'Untitled Task',
                 source: 'Content Pipeline',
                 product: c.product || '—',
                 clickupStatus: String(c.clickupStatus || '').trim() || fallbackStatus,
+                milestoneStage: ms.stage,
+                milestoneDate: ms.date,
                 poc: c.poc || '—',
                 clickupAssignee: c.clickupAssignee || '',
-                releaseDate: c.finalRelease || c.deadline || '—',
+                releaseDate: rel,
                 finalReleaseCompleted: Boolean(c.finalReleaseCompleted),
+                finalReleaseCancelled: Boolean(c.finalReleaseCancelled),
+                isBlocked: computeBlocked(c),
+                isOverdue,
+                isDueSoon,
                 taskLink: c.draftLink || ''
               });
             });
             return out;
           };
 
-          const statusMatched = mapDocs(
+          const matchesPersonList = (row: MyTaskRow, targetNames: string[], targetEmail = '') => {
+            const pocNorm = normName(row.poc === '—' ? '' : row.poc);
+            const cuNorm = normName(row.clickupAssignee);
+            // Prefer ClickUp Assignee when present; fall back to Overall POC only if ClickUp Assignee is empty
+            const effectiveField = cuNorm || pocNorm;
+            if (!effectiveField) return false;
+            const emailNorm = targetEmail.toLowerCase().trim();
+            if (emailNorm && effectiveField.includes(emailNorm)) return true;
+            return targetNames.some(name => {
+              if (!name || name.length < 2) return false;
+              const tokens = name.split(' ').filter(p => p.length > 2);
+              if (effectiveField.includes(name) || name.includes(effectiveField)) return true;
+              return tokens.length > 0 && tokens.every(tok => effectiveField.includes(tok));
+            });
+          };
+
+          const applyScope = (rows: MyTaskRow[]) => {
+            if (scopeParam === 'all') return rows;
+            if (scopeParam === 'role') {
+              if (rolePeerNames.length === 0) return [];
+              return rows.filter(r => matchesPersonList(r, rolePeerNames));
+            }
+            // default 'mine'
+            const selfNames = currentNameNorm ? [currentNameNorm] : [];
+            if (selfNames.length === 0 && !currentUserEmail) return [];
+            return rows.filter(r => matchesPersonList(r, selfNames, currentUserEmail));
+          };
+
+          const statusMatched = applyScope(mapDocs(
             productsRaw as any[],
             issuesRaw as any[],
             projectsRaw as any[],
             meetingsRaw as any[],
             contentRaw as any[]
-          );
-          const noStatusMatched = mapDocs(
+          ));
+          const noStatusMatched = shouldFetchNoStatus ? applyScope(mapDocs(
             noProductsRaw as any[],
             noIssuesRaw as any[],
             noProjectsRaw as any[],
             noMeetingsRaw as any[],
             noContentRaw as any[],
             'No ClickUp Status'
-          );
+          )) : [];
 
-          const allMatched = hasNoClickupAllowed ? [...statusMatched, ...noStatusMatched] : statusMatched;
+          const allMatched = shouldFetchNoStatus
+            ? [...statusMatched, ...noStatusMatched]
+            : statusMatched;
 
           const normStatusKey = (val: string) => val.replace(/\s+/g, ' ').trim().toLowerCase();
-          const statusCountMap = new Map<string, { label: string; count: number }>();
-          clickupLabelStatuses.forEach(st => {
-            const key = normStatusKey(st);
-            if (!statusCountMap.has(key)) {
-              statusCountMap.set(key, { label: st, count: 0 });
-            }
-          });
+          const milestoneOrder = hideReleased
+            ? ['Specs', 'UI/UX', 'Review', 'Dev', 'Release']
+            : ['Specs', 'UI/UX', 'Review', 'Dev', 'Release', 'Released', 'Cancelled'];
+          const milestoneCountMap = new Map<string, number>();
+          milestoneOrder.forEach(st => milestoneCountMap.set(st, 0));
+
           const productSet = new Set<string>();
-          statusMatched.forEach(t => {
-            const key = normStatusKey(t.clickupStatus);
-            const entry = statusCountMap.get(key);
-            if (entry) entry.count += 1;
-            productSet.add(t.product === '—' ? 'No Product' : t.product);
-          });
-          noStatusMatched.forEach(t => {
+          allMatched.forEach(t => {
+            milestoneCountMap.set(t.milestoneStage, (milestoneCountMap.get(t.milestoneStage) || 0) + 1);
             productSet.add(t.product === '—' ? 'No Product' : t.product);
           });
 
-          const statusCounts = Array.from(statusCountMap.values()).sort((a, b) => {
-            const idxA = orderMap.get(a.label.toLowerCase());
-            const idxB = orderMap.get(b.label.toLowerCase());
-            if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
-            if (idxA !== undefined) return -1;
-            if (idxB !== undefined) return 1;
-            return b.count - a.count || a.label.localeCompare(b.label);
-          });
+          const triageCounts = {
+            overdue: allMatched.filter(t => t.isOverdue).length,
+            dueSoon: allMatched.filter(t => t.isDueSoon).length,
+            blocked: allMatched.filter(t => t.isBlocked).length
+          };
+
+          const statusCounts = milestoneOrder.map(label => ({
+            label,
+            count: milestoneCountMap.get(label) || 0
+          }));
 
           const productOptions = Array.from(productSet).sort((a, b) => {
             if (a === 'No Product') return 1;
@@ -2705,13 +2886,14 @@ export default async function handler(req: any, res: any) {
             ? productsParam.split(',').map(s => s.trim()).filter(Boolean)
             : [];
 
-          const sourceList = normStatusKey(statusParam) === 'no clickup status'
-            ? noStatusMatched
-            : statusParam === 'ALL'
-              ? allMatched
-              : statusMatched.filter(t => normStatusKey(t.clickupStatus) === normStatusKey(statusParam));
+          const sourceList = statusParam === 'ALL'
+            ? allMatched
+            : allMatched.filter(t => normStatusKey(t.milestoneStage) === normStatusKey(statusParam));
 
           const filtered = sourceList.filter(t => {
+            if (triageParam === 'overdue' && !t.isOverdue) return false;
+            if (triageParam === 'duesoon' && !t.isDueSoon) return false;
+            if (triageParam === 'blocked' && !t.isBlocked) return false;
             if (filterProducts.length > 0) {
               const prodLabel = t.product === '—' ? 'No Product' : t.product;
               if (!filterProducts.includes(prodLabel)) return false;
@@ -2730,11 +2912,13 @@ export default async function handler(req: any, res: any) {
           });
 
           filtered.sort((a, b) => {
+            if (a.isBlocked !== b.isBlocked) return a.isBlocked ? -1 : 1;
+            if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
             const idxA = orderMap.get(a.clickupStatus.toLowerCase());
             const idxB = orderMap.get(b.clickupStatus.toLowerCase());
-            if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
-            if (idxA !== undefined) return -1;
-            if (idxB !== undefined) return 1;
+            if (idxA !== undefined && idxB !== undefined && idxA !== idxB) return idxA - idxB;
+            if (idxA !== undefined && idxB === undefined) return -1;
+            if (idxB !== undefined && idxA === undefined) return 1;
             return 0;
           });
 
@@ -2755,6 +2939,10 @@ export default async function handler(req: any, res: any) {
               page: activePage,
               pageSize,
               allowedStatuses,
+              hasExplicitAllowedStatuses,
+              userRoles,
+              rolePeerNames,
+              triageCounts,
               statusCounts,
               productOptions
             }

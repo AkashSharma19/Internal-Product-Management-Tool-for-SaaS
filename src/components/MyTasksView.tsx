@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useDashboard } from '../context/DashboardContext';
 import { MultiSelectDropdown } from './common/TableShared';
 import { formatDateToUserPattern, getDateSpanStyle } from './common/tableUtils';
-import { ExternalLink, Search, Tag, X } from 'lucide-react';
+import { AlertTriangle, Clock, ExternalLink, Search, Tag, Users, User, X } from 'lucide-react';
 
 interface UnifiedMyTaskRow {
   id: string;
@@ -10,17 +10,38 @@ interface UnifiedMyTaskRow {
   source: string;
   product: string;
   clickupStatus: string;
+  milestoneStage?: string;
+  milestoneDate?: string;
   poc: string;
   clickupAssignee: string;
   releaseDate: string;
   finalReleaseCompleted?: boolean;
+  finalReleaseCancelled?: boolean;
+  isBlocked?: boolean;
+  isOverdue?: boolean;
+  isDueSoon?: boolean;
   taskLink: string;
 }
+
+type MyTasksScope = 'mine' | 'role' | 'all';
+type MyTasksTriage = 'all' | 'overdue' | 'duesoon' | 'blocked';
 
 interface StatusCountItem {
   label: string;
   count: number;
 }
+
+const getMilestoneStageColor = (stage: string): string => {
+  const s = stage.toLowerCase().trim();
+  if (s === 'specs') return '#7c3aed';
+  if (s === 'ui/ux') return '#ec4899';
+  if (s === 'review') return '#8b5cf6';
+  if (s === 'dev') return '#0284c7';
+  if (s === 'release') return '#10b981';
+  if (s === 'released') return '#059669';
+  if (s === 'cancelled') return '#ef4444';
+  return '#6b7280';
+};
 
 const getClickupStatusColor = (status: string): string => {
   const s = status.toLowerCase().trim();
@@ -57,8 +78,10 @@ const pageBtnStyle = (disabled: boolean): React.CSSProperties => ({
 });
 
 export const MyTasksView: React.FC = () => {
-  const { currentUser, clickupStatusOrder, setPreviewProductId } = useDashboard();
+  const { currentUser, activeWorkspace, clickupStatusOrder, previewProductId, setPreviewProductId } = useDashboard();
 
+  const [scope, setScope] = useState<MyTasksScope>('mine');
+  const [triage, setTriage] = useState<MyTasksTriage>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [filterProducts, setFilterProducts] = useState<string[]>([]);
   const [hideReleased, setHideReleased] = useState(true);
@@ -66,16 +89,31 @@ export const MyTasksView: React.FC = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const prevPreviewRef = useRef<string | null>(previewProductId);
 
   const [items, setItems] = useState<UnifiedMyTaskRow[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [totalAllCount, setTotalAllCount] = useState(0);
-  const [noClickupStatusCount, setNoClickupStatusCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [allowedStatuses, setAllowedStatuses] = useState<string[]>([]);
+  const [hasExplicitAllowedStatuses, setHasExplicitAllowedStatuses] = useState(true);
+  const [userRoles, setUserRoles] = useState<string[]>([]);
+  const [triageCounts, setTriageCounts] = useState<{ overdue: number; dueSoon: number; blocked: number }>({
+    overdue: 0,
+    dueSoon: 0,
+    blocked: 0
+  });
   const [statusCounts, setStatusCounts] = useState<StatusCountItem[]>([]);
   const [productOptions, setProductOptions] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    if (prevPreviewRef.current && !previewProductId) {
+      setRefreshTick(t => t + 1);
+    }
+    prevPreviewRef.current = previewProductId;
+  }, [previewProductId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -90,8 +128,12 @@ export const MyTasksView: React.FC = () => {
       setIsLoading(true);
       try {
         const savedUserId = localStorage.getItem('logged-in-user-id') || currentUser?.id || '';
+        const authToken = localStorage.getItem('auth-token') || '';
+        const activeWsId = activeWorkspace?.id || localStorage.getItem('active-workspace-id') || 'ws-default';
         const params = new URLSearchParams({
           action: 'my-tasks',
+          scope,
+          triage,
           status: selectedStatus,
           hideReleased: String(hideReleased),
           page: String(currentPage),
@@ -104,18 +146,24 @@ export const MyTasksView: React.FC = () => {
           params.set('search', debouncedSearch);
         }
 
-        const res = await fetch(`/api/data?${params.toString()}`, {
-          headers: savedUserId ? { 'x-user-id': savedUserId } : {}
-        });
+        const headers: Record<string, string> = {
+          'x-workspace-id': activeWsId
+        };
+        if (savedUserId) headers['x-user-id'] = savedUserId;
+        if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+
+        const res = await fetch(`/api/data?${params.toString()}`, { headers });
         if (!res.ok) return;
         const json = await res.json();
         if (!cancelled && json.success && json.data) {
           setItems(json.data.items || []);
           setTotalItems(json.data.totalItems || 0);
           setTotalAllCount(json.data.totalAllCount || 0);
-          setNoClickupStatusCount(json.data.noClickupStatusCount || 0);
           setTotalPages(json.data.totalPages || 1);
           setAllowedStatuses(json.data.allowedStatuses || []);
+          setHasExplicitAllowedStatuses(json.data.hasExplicitAllowedStatuses !== false);
+          setUserRoles(Array.isArray(json.data.userRoles) ? json.data.userRoles : []);
+          setTriageCounts(json.data.triageCounts || { overdue: 0, dueSoon: 0, blocked: 0 });
           setStatusCounts(json.data.statusCounts || []);
           setProductOptions(json.data.productOptions || []);
         }
@@ -133,13 +181,17 @@ export const MyTasksView: React.FC = () => {
   }, [
     currentUser?.id,
     currentUser?.allowedClickupStatuses,
+    activeWorkspace?.id,
     clickupStatusOrder,
+    scope,
+    triage,
     selectedStatus,
     filterProducts,
     hideReleased,
     debouncedSearch,
     currentPage,
-    pageSize
+    pageSize,
+    refreshTick
   ]);
 
   const activePage = Math.min(currentPage, totalPages);
@@ -149,11 +201,92 @@ export const MyTasksView: React.FC = () => {
   return (
     <div className="full-canvas-workspace">
       {/* Header matching standard sheet pages */}
-      <div className="sheet-toolbar" style={{ borderBottom: allowedStatuses.length > 0 ? 'none' : '1px solid var(--border)' }}>
-        <div className="toolbar-left">
+      <div className="sheet-toolbar" style={{ borderBottom: (statusCounts.length > 0 || allowedStatuses.length > 0) ? 'none' : '1px solid var(--border)' }}>
+        <div className="toolbar-left" style={{ flexWrap: 'wrap' }}>
           <h2 style={{ fontSize: '1.1rem', marginRight: '0.25rem', whiteSpace: 'nowrap', flexShrink: 0 }}>
             My Tasks
           </h2>
+
+          {/* Ownership Scope Switcher */}
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              background: 'var(--background-alt)',
+              border: '1px solid var(--border)',
+              borderRadius: '8px',
+              padding: '2px',
+              gap: '2px'
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => { setScope('mine'); setSelectedStatus('ALL'); setCurrentPage(1); }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                background: scope === 'mine' ? 'var(--panel-bg)' : 'transparent',
+                color: scope === 'mine' ? 'var(--primary)' : 'var(--text-muted)',
+                boxShadow: scope === 'mine' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
+              }}
+            >
+              <User size={12} /> Assigned to Me
+            </button>
+            {userRoles.length > 0 && (
+              <button
+                type="button"
+                onClick={() => { setScope('role'); setSelectedStatus('ALL'); setCurrentPage(1); }}
+                title={`View tasks assigned to anyone in your role (${userRoles.join(', ')})`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  background: scope === 'role' ? 'var(--panel-bg)' : 'transparent',
+                  color: scope === 'role' ? 'var(--primary)' : 'var(--text-muted)',
+                  boxShadow: scope === 'role' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
+                }}
+              >
+                <Users size={12} /> All {userRoles.join(' / ')}
+              </button>
+            )}
+            {hasExplicitAllowedStatuses && (
+              <button
+                type="button"
+                onClick={() => { setScope('all'); setSelectedStatus('ALL'); setCurrentPage(1); }}
+                title="View all tasks matching your allowed ClickUp statuses"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  background: scope === 'all' ? 'var(--panel-bg)' : 'transparent',
+                  color: scope === 'all' ? 'var(--primary)' : 'var(--text-muted)',
+                  boxShadow: scope === 'all' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
+                }}
+              >
+                All Statuses
+              </button>
+            )}
+          </div>
+
           <div className="search-input-wrapper" style={{ position: 'relative' }}>
             <Search size={16} />
             <input
@@ -254,11 +387,48 @@ export const MyTasksView: React.FC = () => {
             <span>Hide Released Tasks</span>
           </div>
         </div>
-        <div className="toolbar-right" />
+        <div className="toolbar-right" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+          {[
+            { id: 'overdue' as const, label: 'Overdue', count: triageCounts.overdue, color: '#ef4444', icon: <Clock size={12} /> },
+            { id: 'duesoon' as const, label: 'Due 7d', count: triageCounts.dueSoon, color: '#f59e0b', icon: <Clock size={12} /> },
+            { id: 'blocked' as const, label: 'Blocked', count: triageCounts.blocked, color: '#dc2626', icon: <AlertTriangle size={12} /> }
+          ].map(pill => {
+            const active = triage === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => {
+                  setTriage(active ? 'all' : pill.id);
+                  setCurrentPage(1);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  height: '30px',
+                  padding: '0 10px',
+                  borderRadius: '999px',
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  border: active ? `1px solid ${pill.color}` : '1px solid var(--border)',
+                  background: active ? `${pill.color}16` : 'var(--background)',
+                  color: active ? pill.color : 'var(--text-secondary)',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {pill.icon}
+                <span>{pill.label}</span>
+                <span style={{ fontWeight: 700 }}>{pill.count}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Sub-tabs strip matching Product Breakdown */}
-      {allowedStatuses.length > 0 && (
+      {(statusCounts.length > 0 || allowedStatuses.length > 0) && (
         <div
           style={{
             display: 'flex',
@@ -310,7 +480,7 @@ export const MyTasksView: React.FC = () => {
 
           {statusCounts.map(sc => {
             const isActive = selectedStatus.toLowerCase() === sc.label.toLowerCase();
-            const color = getClickupStatusColor(sc.label);
+            const color = getMilestoneStageColor(sc.label);
             return (
               <button
                 key={sc.label.toLowerCase()}
@@ -352,51 +522,12 @@ export const MyTasksView: React.FC = () => {
               </button>
             );
           })}
-
-          {/* No ClickUp Status Tab (always last) */}
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedStatus(selectedStatus === 'No ClickUp Status' ? 'ALL' : 'No ClickUp Status');
-              setCurrentPage(1);
-            }}
-            style={{
-              padding: '0.65rem 0.25rem',
-              border: 'none',
-              background: 'none',
-              borderBottom: selectedStatus === 'No ClickUp Status' ? '2px solid var(--primary)' : '2px solid transparent',
-              color: selectedStatus === 'No ClickUp Status' ? 'var(--text-primary)' : 'var(--text-muted)',
-              fontWeight: 600,
-              fontSize: '0.82rem',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#9ca3af' }} />
-            <span>No ClickUp Status</span>
-            <span
-              style={{
-                fontSize: '0.68rem',
-                padding: '1px 6px',
-                borderRadius: '8px',
-                backgroundColor: selectedStatus === 'No ClickUp Status' ? 'rgba(124, 58, 237, 0.12)' : 'var(--bg-hover)',
-                color: selectedStatus === 'No ClickUp Status' ? 'var(--primary)' : 'var(--text-secondary)',
-                border: selectedStatus === 'No ClickUp Status' ? '1px solid rgba(124, 58, 237, 0.2)' : '1px solid var(--border)',
-                fontWeight: 600
-              }}
-            >
-              {noClickupStatusCount}
-            </span>
-          </button>
         </div>
       )}
 
       {/* Full Canvas Table */}
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%' }}>
-        {!isLoading && allowedStatuses.length === 0 ? (
+        {!isLoading && scope === 'all' && allowedStatuses.length === 0 ? (
           <div style={{ padding: '3rem 1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
             <Tag size={28} style={{ opacity: 0.4, marginBottom: '8px' }} />
             <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
@@ -411,17 +542,17 @@ export const MyTasksView: React.FC = () => {
             <div className="table-responsive" style={{ flex: 1, width: '100%', border: 'none', borderRadius: 0 }}>
               {!isLoading && items.length === 0 ? (
                 <div style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  No tasks match your tagged ClickUp statuses{debouncedSearch || filterProducts.length > 0 ? ' and active filters' : ''}.
+                  No tasks match {scope === 'mine' ? 'your assigned POC / ClickUp Assignee' : scope === 'role' ? `your ${userRoles.join(' / ')} team` : 'your tagged ClickUp statuses'}{debouncedSearch || filterProducts.length > 0 || triage !== 'all' ? ' and active filters' : ''}.
                 </div>
               ) : (
                 <table className="grid-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '40%', minWidth: '280px' }}>Feature</th>
-                      <th style={{ width: '14%' }}>Product</th>
+                      <th style={{ width: '36%', minWidth: '260px' }}>Feature</th>
+                      <th style={{ width: '13%' }}>Product</th>
                       <th style={{ width: '14%' }}>POC Owner</th>
-                      <th style={{ width: '14%' }}>Clickup</th>
-                      <th style={{ width: '12%' }}>Release Date</th>
+                      <th style={{ width: '13%' }}>Clickup</th>
+                      <th style={{ width: '18%' }}>Deadline</th>
                       <th style={{ width: '6%' }}></th>
                     </tr>
                   </thead>
@@ -451,9 +582,33 @@ export const MyTasksView: React.FC = () => {
                           >
                             <td style={{ fontWeight: 600, whiteSpace: 'normal' }}>
                               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.2rem' }}>
-                                <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                                  {task.source}
-                                </span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                    {task.source}
+                                  </span>
+                                  {task.milestoneStage && (
+                                    <span style={{
+                                      fontSize: '0.62rem',
+                                      fontWeight: 700,
+                                      padding: '1px 6px',
+                                      borderRadius: '999px',
+                                      background: `${getMilestoneStageColor(task.milestoneStage)}16`,
+                                      color: getMilestoneStageColor(task.milestoneStage)
+                                    }}>
+                                      {task.milestoneStage}
+                                    </span>
+                                  )}
+                                  {task.isBlocked && (
+                                    <span style={{ fontSize: '0.62rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: 'rgba(239,68,68,0.12)', color: '#dc2626' }}>
+                                      Blocked
+                                    </span>
+                                  )}
+                                  {task.finalReleaseCancelled && (
+                                    <span style={{ fontSize: '0.62rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: 'rgba(239,68,68,0.1)', color: '#dc2626' }}>
+                                      Cancelled
+                                    </span>
+                                  )}
+                                </div>
                                 <span
                                   title={task.title}
                                   style={{
@@ -493,13 +648,34 @@ export const MyTasksView: React.FC = () => {
                               </span>
                             </td>
                             <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                              {task.releaseDate && task.releaseDate !== '—' ? (
-                                <span style={getDateSpanStyle(task.releaseDate, task.finalReleaseCompleted)}>
-                                  {formatDateToUserPattern(task.releaseDate) || task.releaseDate}
-                                </span>
-                              ) : (
-                                '—'
-                              )}
+                              {(() => {
+                                const stageDate = task.milestoneDate && task.milestoneDate !== '—' ? task.milestoneDate : '';
+                                const formatted = stageDate ? (formatDateToUserPattern(stageDate) || stageDate) : '';
+                                const isAllView = selectedStatus === 'ALL';
+                                if (isAllView) {
+                                  return (
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                      {task.milestoneStage && (
+                                        <span style={{ fontWeight: 700, fontSize: '0.74rem', color: getMilestoneStageColor(task.milestoneStage) }}>
+                                          {task.milestoneStage}:
+                                        </span>
+                                      )}
+                                      {formatted ? (
+                                        <span style={getDateSpanStyle(stageDate, task.finalReleaseCompleted)}>
+                                          {formatted}
+                                        </span>
+                                      ) : (
+                                        <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>—</span>
+                                      )}
+                                    </div>
+                                  );
+                                }
+                                return formatted ? (
+                                  <span style={getDateSpanStyle(stageDate, task.finalReleaseCompleted)}>
+                                    {formatted}
+                                  </span>
+                                ) : '—';
+                              })()}
                             </td>
                             <td style={{ textAlign: 'center' }}>
                               {task.taskLink && (
