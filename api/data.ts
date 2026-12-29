@@ -1696,7 +1696,7 @@ export default async function handler(req: any, res: any) {
               }
               if (bucket === 'aging' && ageRange) {
                 const ageStart = rowClickupStatus ? (statusChangedMap.get(item.id) || item.createdAt) : item.createdAt;
-                if (isReleased(item) || !ageStart) return false;
+                if (isReleased(item) || isCancelled(item) || !ageStart) return false;
                 const d = getWorkingDaysDiffServer(ageStart, todayIso);
                 if (d === null || d < 0) return false;
                 if (ageRange === '0-7d') return d <= 7;
@@ -1718,7 +1718,7 @@ export default async function handler(req: any, res: any) {
                   if (!pocList.includes(rowMilestonePoc.trim().toLowerCase())) return false;
                   if (milestoneFilter === 'completed') return Boolean(st.done);
                   if (milestoneFilter === 'overdue') {
-                    if (st.done) return false;
+                    if (st.done || isCancelled(item)) return false;
                     const iso = toIsoStringDate(st.date);
                     return Boolean(iso && iso < todayIso);
                   }
@@ -1853,7 +1853,7 @@ export default async function handler(req: any, res: any) {
                 entry.assigned++;
                 if (st.done) {
                   entry.completed++;
-                } else {
+                } else if (!isCancelled(item)) {
                   const iso = toIsoStringDate(st.date);
                   if (iso && iso < todayIso) entry.overdue++;
                 }

@@ -207,84 +207,52 @@ export const MyTasksView: React.FC = () => {
             My Tasks
           </h2>
 
-          {/* Ownership Scope Switcher */}
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              background: 'var(--background-alt)',
-              border: '1px solid var(--border)',
-              borderRadius: '8px',
-              padding: '2px',
-              gap: '2px'
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => { setScope('mine'); setSelectedStatus('ALL'); setCurrentPage(1); }}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '4px 10px',
-                borderRadius: '6px',
-                border: 'none',
-                cursor: 'pointer',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                background: scope === 'mine' ? 'var(--panel-bg)' : 'transparent',
-                color: scope === 'mine' ? 'var(--primary)' : 'var(--text-muted)',
-                boxShadow: scope === 'mine' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
-              }}
-            >
-              <User size={12} /> Assigned to Me
-            </button>
-            {userRoles.length > 0 && (
-              <button
-                type="button"
-                onClick={() => { setScope('role'); setSelectedStatus('ALL'); setCurrentPage(1); }}
-                title={`View tasks assigned to anyone in your role (${userRoles.join(', ')})`}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  background: scope === 'role' ? 'var(--panel-bg)' : 'transparent',
-                  color: scope === 'role' ? 'var(--primary)' : 'var(--text-muted)',
-                  boxShadow: scope === 'role' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
-                }}
-              >
-                <Users size={12} /> All {userRoles.join(' / ')}
-              </button>
-            )}
-            {hasExplicitAllowedStatuses && (
-              <button
-                type="button"
-                onClick={() => { setScope('all'); setSelectedStatus('ALL'); setCurrentPage(1); }}
-                title="View all tasks matching your allowed ClickUp statuses"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  background: scope === 'all' ? 'var(--panel-bg)' : 'transparent',
-                  color: scope === 'all' ? 'var(--primary)' : 'var(--text-muted)',
-                  boxShadow: scope === 'all' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
-                }}
-              >
-                All Statuses
-              </button>
-            )}
+          {/* Ownership Scope Pills */}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+            {([
+              { id: 'mine' as const, label: 'Assigned to Me', icon: <User size={12} />, title: 'Tasks assigned to you' },
+              ...(userRoles.length > 0 ? [{
+                id: 'role' as const,
+                label: `All ${userRoles.map(r => r.toLowerCase() === 'ui/ux' ? 'UI/UX' : r.charAt(0).toUpperCase() + r.slice(1)).join(' / ')}`,
+                icon: <Users size={12} />,
+                title: `View tasks assigned to anyone in your role (${userRoles.join(', ')})`
+              }] : []),
+              ...(hasExplicitAllowedStatuses ? [{
+                id: 'all' as const,
+                label: 'All Tasks',
+                icon: null,
+                title: 'View all workspace tasks'
+              }] : [])
+            ]).map(opt => {
+              const active = scope === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  title={opt.title}
+                  onClick={() => { setScope(opt.id); setSelectedStatus('ALL'); setCurrentPage(1); }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    height: '30px',
+                    padding: '0 11px',
+                    borderRadius: '999px',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: active ? '1px solid var(--primary)' : '1px solid var(--border)',
+                    background: active ? 'rgba(124, 58, 237, 0.1)' : 'var(--background)',
+                    color: active ? 'var(--primary)' : 'var(--text-secondary)',
+                    whiteSpace: 'nowrap',
+                    transition: 'all 0.15s'
+                  }}
+                >
+                  {opt.icon}
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="search-input-wrapper" style={{ position: 'relative' }}>
