@@ -1334,6 +1334,7 @@ export default async function handler(req: any, res: any) {
 
           let workingDaysList: number[] = [1, 2, 3, 4, 5];
           let holidayDatesSet = new Set<string>();
+          const holidayRecurringMMDDSet = new Set<string>();
           let workingHoursPerDayVal = 8;
           (rawSettings as any[]).forEach(s => {
             if (s.key === 'workingDays') {
@@ -1346,7 +1347,13 @@ export default async function handler(req: any, res: any) {
                 const parsed = JSON.parse(s.value || '[]');
                 if (Array.isArray(parsed)) {
                   parsed.forEach((h: any) => {
-                    if (h?.date) holidayDatesSet.add(String(h.date).slice(0, 10));
+                    if (h?.date) {
+                      const iso = String(h.date).slice(0, 10);
+                      holidayDatesSet.add(iso);
+                      if (h?.recurring && iso.length >= 10) {
+                        holidayRecurringMMDDSet.add(iso.slice(5, 10));
+                      }
+                    }
                   });
                 }
               } catch {}
@@ -1382,7 +1389,8 @@ export default async function handler(req: any, res: any) {
             cursor.setDate(cursor.getDate() + 1);
             let guard = 0;
             while (cursor <= end && guard < 3650) {
-              if (workingDaysSet.has(cursor.getDay()) && !holidayDatesSet.has(toIsoYMD(cursor))) {
+              const iso = toIsoYMD(cursor);
+              if (workingDaysSet.has(cursor.getDay()) && !holidayDatesSet.has(iso) && !holidayRecurringMMDDSet.has(iso.slice(5))) {
                 count++;
               }
               cursor.setDate(cursor.getDate() + 1);

@@ -6194,6 +6194,7 @@ const WorkingScheduleSection: React.FC = () => {
   const isAdmin = currentUser ? (currentUser.isAdmin !== false) : true;
   const [newDate, setNewDate] = useState('');
   const [newName, setNewName] = useState('');
+  const [newRecurring, setNewRecurring] = useState(false);
 
   const toggleDay = (day: number) => {
     if (!isAdmin) return;
@@ -6207,9 +6208,15 @@ const WorkingScheduleSection: React.FC = () => {
   const handleAddHoliday = () => {
     if (!isAdmin || !newDate) return;
     const filtered = holidays.filter(h => h.date !== newDate);
-    updateHolidays([...filtered, { date: newDate, name: newName.trim() || 'Holiday' }]);
+    updateHolidays([...filtered, { date: newDate, name: newName.trim() || 'Holiday', recurring: newRecurring }]);
     setNewDate('');
     setNewName('');
+    setNewRecurring(false);
+  };
+
+  const handleToggleRecurring = (dateStr: string) => {
+    if (!isAdmin) return;
+    updateHolidays(holidays.map(h => h.date === dateStr ? { ...h, recurring: !h.recurring } : h));
   };
 
   const handleRemoveHoliday = (dateStr: string) => {
@@ -6389,6 +6396,15 @@ const WorkingScheduleSection: React.FC = () => {
               >
                 <Plus size={14} /> Add
               </button>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                <input
+                  type="checkbox"
+                  checked={newRecurring}
+                  onChange={(e) => setNewRecurring(e.target.checked)}
+                  style={{ width: '14px', height: '14px', cursor: 'pointer', accentColor: 'var(--primary)' }}
+                />
+                Repeat every year
+              </label>
             </div>
           )}
 
@@ -6410,14 +6426,42 @@ const WorkingScheduleSection: React.FC = () => {
                   <tr>
                     <th>Date</th>
                     <th>Holiday Name</th>
+                    <th style={{ width: 105 }}>Repeat</th>
                     {isAdmin && <th style={{ width: 52, textAlign: 'right' }}></th>}
                   </tr>
                 </thead>
                 <tbody>
                   {holidays.map(h => (
                     <tr key={h.date}>
-                      <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{formatHolidayDate(h.date)}</td>
+                      <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {h.recurring ? (
+                          <span title={`Added on ${formatHolidayDate(h.date)} — repeats every year`}>
+                            Every {new Date(`${h.date}T12:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
+                          </span>
+                        ) : formatHolidayDate(h.date)}
+                      </td>
                       <td style={{ color: 'var(--text-secondary)' }}>{h.name || 'Holiday'}</td>
+                      <td>
+                        <button
+                          type="button"
+                          disabled={!isAdmin}
+                          onClick={() => handleToggleRecurring(h.date)}
+                          title={isAdmin ? 'Click to toggle yearly repeat' : undefined}
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            cursor: isAdmin ? 'pointer' : 'default',
+                            border: h.recurring ? '1px solid var(--primary)' : '1px solid var(--border)',
+                            background: h.recurring ? 'rgba(123, 97, 255, 0.12)' : 'var(--background-alt)',
+                            color: h.recurring ? 'var(--primary)' : 'var(--text-muted)',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          {h.recurring ? 'Yearly' : 'One-time'}
+                        </button>
+                      </td>
                       {isAdmin && (
                         <td style={{ textAlign: 'right' }}>
                           <IconBtn onClick={() => handleRemoveHoliday(h.date)} danger title="Remove holiday">

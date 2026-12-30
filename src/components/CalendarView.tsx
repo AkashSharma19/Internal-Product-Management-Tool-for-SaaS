@@ -410,14 +410,23 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
     } catch { }
   }, [gridMode]);
 
-  const holidayByDate = useMemo(() => {
-    const map = new Map<string, string>();
+  const { holidayByDate, holidayByRecurringMMDD } = useMemo(() => {
+    const exact = new Map<string, string>();
+    const recurring = new Map<string, string>();
     (holidays || []).forEach(h => {
       const d = String(h?.date || '').trim().slice(0, 10);
-      if (d) map.set(d, h.name || 'Holiday');
+      if (!d) return;
+      const label = h.name || 'Holiday';
+      exact.set(d, label);
+      if (h?.recurring && d.length >= 10) {
+        recurring.set(d.slice(5, 10), label);
+      }
     });
-    return map;
+    return { holidayByDate: exact, holidayByRecurringMMDD: recurring };
   }, [holidays]);
+
+  const getHolidayName = (dateStr: string) =>
+    holidayByDate.get(dateStr) || holidayByRecurringMMDD.get(dateStr.slice(5, 10));
 
   const getDisplaySource = (src: string) => {
     if (src === 'Admin Calls' || src === 'Admin Meetings') return getStakeholderTabLabel('admin') || 'Stakeholder 2';
@@ -1707,7 +1716,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
                 {weekCells.map(cell => {
                   const dayEvents = eventsByDate[cell.dateStr] || [];
                   const isSelected = cell.dateStr === selectedDateStr;
-                  const holidayName = holidayByDate.get(cell.dateStr);
+                  const holidayName = getHolidayName(cell.dateStr);
                   const isOffDay = Array.isArray(workingDays) && workingDays.length > 0 && !workingDays.includes(cell.date.getDay());
                   const dayBg = dragOverDateStr === cell.dateStr
                     ? 'rgba(99, 102, 241, 0.15)'
@@ -1895,7 +1904,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
                         {week.map(cell => {
                           const dayEvents = eventsByDate[cell.dateStr] || [];
                           const isSelected = cell.dateStr === selectedDateStr;
-                          const holidayName = holidayByDate.get(cell.dateStr);
+                          const holidayName = getHolidayName(cell.dateStr);
                           const isOffDay = Array.isArray(workingDays) && workingDays.length > 0 && !workingDays.includes(cell.date.getDay());
                           const cellBg = dragOverDateStr === cell.dateStr
                             ? 'rgba(99, 102, 241, 0.15)'

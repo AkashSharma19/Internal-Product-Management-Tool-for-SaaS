@@ -752,10 +752,12 @@ export const formatToDatetimeLocalValue = (dateStr: string): string => {
 export interface HolidayEntry {
   date: string; // YYYY-MM-DD
   name?: string;
+  recurring?: boolean;
 }
 
 let configuredWorkingDaysSet: Set<number> = new Set([1, 2, 3, 4, 5]);
 let configuredHolidaysSet: Set<string> = new Set();
+let configuredRecurringHolidaysMMDDSet: Set<string> = new Set();
 let configuredWorkingHoursPerDay: number = 8;
 
 export const setWorkingScheduleConfig = (
@@ -764,15 +766,26 @@ export const setWorkingScheduleConfig = (
   workingHoursPerDay: number = 8
 ) => {
   configuredWorkingDaysSet = new Set(Array.isArray(workingDays) ? workingDays : [1, 2, 3, 4, 5]);
+  const list = Array.isArray(holidays) ? holidays : [];
   configuredHolidaysSet = new Set(
-    (Array.isArray(holidays) ? holidays : [])
+    list
       .map(h => parseDateToYYYYMMDD(h?.date))
       .filter(Boolean)
+  );
+  configuredRecurringHolidaysMMDDSet = new Set(
+    list
+      .filter(h => Boolean(h?.recurring))
+      .map(h => parseDateToYYYYMMDD(h?.date))
+      .filter(Boolean)
+      .map(iso => iso.slice(5))
   );
   configuredWorkingHoursPerDay = Number.isFinite(workingHoursPerDay) && workingHoursPerDay > 0
     ? workingHoursPerDay
     : 8;
 };
+
+const isConfiguredHoliday = (isoYMD: string): boolean =>
+  configuredHolidaysSet.has(isoYMD) || configuredRecurringHolidaysMMDDSet.has(isoYMD.slice(5));
 
 const toIsoYMD = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -783,7 +796,7 @@ const countWorkingDays = (start: Date, end: Date): number => {
   cursor.setDate(cursor.getDate() + 1);
   let guard = 0;
   while (cursor <= end && guard < 3650) {
-    if (configuredWorkingDaysSet.has(cursor.getDay()) && !configuredHolidaysSet.has(toIsoYMD(cursor))) {
+    if (configuredWorkingDaysSet.has(cursor.getDay()) && !isConfiguredHoliday(toIsoYMD(cursor))) {
       count++;
     }
     cursor.setDate(cursor.getDate() + 1);
@@ -842,7 +855,7 @@ export const addWorkingDays = (dateStr: string | undefined, workingDaysToAdd: nu
   let guard = 0;
   while (remaining > 0 && guard < 3650) {
     cursor.setDate(cursor.getDate() + 1);
-    if (configuredWorkingDaysSet.has(cursor.getDay()) && !configuredHolidaysSet.has(toIsoYMD(cursor))) {
+    if (configuredWorkingDaysSet.has(cursor.getDay()) && !isConfiguredHoliday(toIsoYMD(cursor))) {
       remaining--;
     }
     guard++;
