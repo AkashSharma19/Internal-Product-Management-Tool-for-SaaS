@@ -477,6 +477,7 @@ export interface Campaign {
   trackingDays?: number;
   viewsCount?: number;
   viewsUpdatedAt?: string;
+  viewsNotTrackable?: boolean;
   status: CampaignStatus;
   features: CampaignFeature[];
   activities: CampaignActivity[];

@@ -1,9 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useDashboard } from '../context/DashboardContext';
-import { 
-  ChevronLeft, 
-  ChevronRight, 
-  Clock, 
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   Calendar,
   Search,
   X,
@@ -32,7 +32,7 @@ const parseDateToYYYYMMDD = (dateStr: string | undefined): string => {
   if (!dateStr) return '';
   const cleaned = dateStr.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return cleaned;
-  
+
   if (/^\d{2}-\d{2}-\d{4}$/.test(cleaned)) {
     const [d, m, y] = cleaned.split('-');
     return `${y}-${m}-${d}`;
@@ -43,7 +43,7 @@ const parseDateToYYYYMMDD = (dateStr: string | undefined): string => {
     const day = parts[0].padStart(2, '0');
     const monthStr = parts[1].toLowerCase();
     const year = parts[2];
-    
+
     const months: Record<string, string> = {
       jan: '01', january: '01',
       feb: '02', february: '02',
@@ -58,7 +58,7 @@ const parseDateToYYYYMMDD = (dateStr: string | undefined): string => {
       nov: '11', november: '11',
       dec: '12', december: '12'
     };
-    
+
     const month = months[monthStr.slice(0, 3)] || '01';
     if (/^\d{2}$/.test(day) && /^\d{4}$/.test(year)) {
       return `${year}-${month}-${day}`;
@@ -71,7 +71,7 @@ const parseDateToYYYYMMDD = (dateStr: string | undefined): string => {
       // Use local date parts to avoid UTC timezone shift
       return toLocalDateStr(d);
     }
-  } catch (e) {}
+  } catch (e) { }
 
   return '';
 };
@@ -278,35 +278,35 @@ const formatCommentDate = (dateStr: string) => {
 
 const cleanDescriptionText = (desc: string): string => {
   if (!desc) return '';
-  
+
   let cleaned = desc;
-  
+
   // Replace Admin Call ID pattern
   cleaned = cleaned.replace(/Admin Call ID:\s*[^\r\n|]+\s*\|\s*Admin Call:\s*([^\r\n]+)/gi, 'Linked to Admin Call: $1');
-  
+
   // Replace AMA Session ID pattern
   cleaned = cleaned.replace(/AMA Session ID:\s*[^\r\n|]+\s*\|\s*(AMA Topic|AMA Session):\s*([^\r\n]+)/gi, 'Linked to AMA Session: $2');
-  
+
   // Replace Tarun Sir Meeting ID pattern
   cleaned = cleaned.replace(/Tarun Sir Meeting ID:\s*[^\r\n|]+\s*\|\s*Tarun Sir Meeting:\s*([^\r\n]+)/gi, 'Linked to Tarun Sir Meeting: $1');
-  
+
   // Strip any raw leftover ID lines if they didn't match the full pattern above
   cleaned = cleaned.replace(/(Admin Call ID|AMA Session ID|Tarun Sir Meeting ID):\s*[^\r\n]+/gi, '');
-  
+
   return cleaned.trim();
 };
 
 const getEventDetails = (evt: CalendarEvent) => {
   const item = evt.rawItem || {};
   const name = evt.title || item.feature || item.module || item.title || item.cohortTopic || 'Unnamed Task';
-  
+
   const rawDescription = item.description || item.issues || item.notes || item.topic || item.cohortTopic || item.discussion || '';
   const description = cleanDescriptionText(rawDescription);
-  
+
   // Format release/target date
   const rawDate = item.finalRelease || item.date || item.publishDate || item.deadline || evt.dateStr;
   const releaseDate = formatReleaseDate(rawDate);
-  
+
   const manualStatus = evt.status || item.status || 'Active';
   const clickupStatus = item.clickupStatus || '';
   const pocOwner = evt.poc || item.poc || item.speaker || item.adminPoc || 'Unassigned';
@@ -377,14 +377,16 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
     updateAdminCall,
     updateAMASession,
     updateTarunSirMeeting,
-    
+
     // Scalable additions
     calendarEvents,
     isLoadingCalendar,
     loadCalendarMonth,
     calendarMonth,
     setCalendarMonth,
-    getStakeholderTabLabel
+    getStakeholderTabLabel,
+    workingDays,
+    holidays
   } = useDashboard();
 
   // Persist calendar month selection globally across routes/drawers
@@ -394,6 +396,35 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
   const [selectedDateStr, setSelectedDateStr] = useState<string>(() => {
     return toLocalDateStr(new Date());
   });
+  const [gridMode, setGridMode] = useState<'month' | 'week'>(() => {
+    try {
+      return localStorage.getItem('calendar-grid-mode') === 'week' ? 'week' : 'month';
+    } catch {
+      return 'month';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('calendar-grid-mode', gridMode);
+    } catch { }
+  }, [gridMode]);
+
+  const holidayByDate = useMemo(() => {
+    const map = new Map<string, string>();
+    (holidays || []).forEach(h => {
+      const d = String(h?.date || '').trim().slice(0, 10);
+      if (d) map.set(d, h.name || 'Holiday');
+    });
+    return map;
+  }, [holidays]);
+
+  const getDisplaySource = (src: string) => {
+    if (src === 'Admin Calls' || src === 'Admin Meetings') return getStakeholderTabLabel('admin') || 'Stakeholder 2';
+    if (src === 'Tarun Sir Meetings') return getStakeholderTabLabel('tarun-meetings') || 'Stakeholder 1';
+    if (src === 'Student Meetings') return getStakeholderTabLabel('meetings') || 'Stakeholder 3';
+    return src;
+  };
 
   // Persistent milestone date filters: all ON by default, persisted across browser refreshes
   const [selectedMilestones, setSelectedMilestones] = useState<MilestoneCategoryKey[]>(() => {
@@ -623,9 +654,9 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
 
     if (allowed.includes('meetings')) {
       amaSessions.forEach(item => {
-        const linked = productItems.filter(p => 
-          !p.id.startsWith('prod-temp-') && 
-          p.notes && 
+        const linked = productItems.filter(p =>
+          !p.id.startsWith('prod-temp-') &&
+          p.notes &&
           p.notes.includes(`AMA Session ID: ${item.id}`)
         );
         linked.forEach(task => {
@@ -667,9 +698,9 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
 
     if (allowed.includes('admin')) {
       adminCalls.forEach(item => {
-        const linked = productItems.filter(p => 
-          !p.id.startsWith('prod-temp-') && 
-          p.notes && 
+        const linked = productItems.filter(p =>
+          !p.id.startsWith('prod-temp-') &&
+          p.notes &&
           p.notes.includes(`Admin Call ID: ${item.id}`)
         );
         linked.forEach(task => {
@@ -694,9 +725,9 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
 
     if (allowed.includes('tarun-meetings')) {
       tarunSirMeetings.forEach(item => {
-        const linked = productItems.filter(p => 
-          !p.id.startsWith('prod-temp-') && 
-          p.notes && 
+        const linked = productItems.filter(p =>
+          !p.id.startsWith('prod-temp-') &&
+          p.notes &&
           p.notes.includes(`Tarun Sir Meeting ID: ${item.id}`)
         );
         linked.forEach(task => {
@@ -864,9 +895,11 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
       // Search query check
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase().trim();
-        const matchesQuery = 
+        const cuAssignee = String(evt.rawItem?.clickupAssignee || '').toLowerCase();
+        const matchesQuery =
           evt.title.toLowerCase().includes(query) ||
           evt.poc.toLowerCase().includes(query) ||
+          cuAssignee.includes(query) ||
           evt.source.toLowerCase().includes(query) ||
           (evt.priority && evt.priority.toLowerCase().includes(query)) ||
           (evt.status && evt.status.toLowerCase().includes(query)) ||
@@ -965,18 +998,61 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
     return rows;
   }, [monthData]);
 
+  // 7-day Week view cells containing selectedDateStr
+  const weekCells = useMemo(() => {
+    const parts = selectedDateStr.split('-').map(Number);
+    const anchor = parts.length === 3 && !isNaN(parts[0])
+      ? new Date(parts[0], parts[1] - 1, parts[2])
+      : new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1);
+    const startOfWeek = new Date(anchor);
+    startOfWeek.setDate(anchor.getDate() - anchor.getDay());
+    const todayStr = toLocalDateStr(new Date());
+    const cells = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(startOfWeek);
+      d.setDate(startOfWeek.getDate() + i);
+      const dateStr = toLocalDateStr(d);
+      cells.push({
+        date: d,
+        dateStr,
+        isCurrentMonth: d.getMonth() === currentMonth.getMonth(),
+        isToday: dateStr === todayStr
+      });
+    }
+    return cells;
+  }, [selectedDateStr, currentMonth]);
+
   // Navigation handlers
-  const handlePrevMonth = () => {
+  const handlePrevPeriod = () => {
+    if (gridMode === 'week') {
+      const parts = selectedDateStr.split('-').map(Number);
+      const d = new Date(parts[0], parts[1] - 1, parts[2] - 7);
+      setSelectedDateStr(toLocalDateStr(d));
+      if (d.getMonth() !== currentMonth.getMonth() || d.getFullYear() !== currentMonth.getFullYear()) {
+        setCurrentMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+      }
+      return;
+    }
     setCurrentMonth(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
   };
 
-  const handleNextMonth = () => {
+  const handleNextPeriod = () => {
+    if (gridMode === 'week') {
+      const parts = selectedDateStr.split('-').map(Number);
+      const d = new Date(parts[0], parts[1] - 1, parts[2] + 7);
+      setSelectedDateStr(toLocalDateStr(d));
+      if (d.getMonth() !== currentMonth.getMonth() || d.getFullYear() !== currentMonth.getFullYear()) {
+        setCurrentMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+      }
+      return;
+    }
     setCurrentMonth(prev => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
   };
 
   const handleToday = () => {
-    setCurrentMonth(new Date());
-    setSelectedDateStr(toLocalDateStr(new Date()));
+    const now = new Date();
+    setCurrentMonth(now);
+    setSelectedDateStr(toLocalDateStr(now));
   };
 
   const handlePostComment = async (itemId: string) => {
@@ -1021,18 +1097,18 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
       } else if (evt.source === 'Student Projects') {
         openPreviewForFeature(evt.title, evt.rawItem as unknown as Partial<ProductItem>);
       } else if (evt.source === 'AMA Sessions') {
-        openPreviewForFeature(evt.title, { 
-          notes: evt.rawItem.cohort, 
-          taskLink: evt.rawItem.link, 
-          status: evt.rawItem.status as any 
+        openPreviewForFeature(evt.title, {
+          notes: evt.rawItem.cohort,
+          taskLink: evt.rawItem.link,
+          status: evt.rawItem.status as any
         });
       } else if (evt.source === 'Student Meetings' || evt.source === getStakeholderTabLabel('meetings')) {
         openPreviewForFeature(evt.title, evt.rawItem as unknown as Partial<ProductItem>);
       } else if (evt.source === 'Admin Calls' || evt.source === 'Admin Meetings' || evt.source === getStakeholderTabLabel('admin')) {
-        openPreviewForFeature(evt.title, { 
-          notes: evt.rawItem.discussion, 
-          description: evt.rawItem.actions, 
-          status: evt.rawItem.status as any 
+        openPreviewForFeature(evt.title, {
+          notes: evt.rawItem.discussion,
+          description: evt.rawItem.actions,
+          status: evt.rawItem.status as any
         });
       } else if (evt.source === 'Tarun Sir Meetings' || evt.source === getStakeholderTabLabel('tarun-meetings')) {
         openPreviewForFeature(evt.title, evt.rawItem as unknown as Partial<ProductItem>);
@@ -1046,16 +1122,16 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
 
   // Stage-based color palette — makes each milestone type visually distinct
   const STAGE_COLORS: Record<string, { bg: string; label: string; css: string }> = {
-    'Specs':         { bg: '#6366f1', label: 'Specs',    css: 'bg-stage-specs' },
-    'UI/UX':        { bg: '#ec4899', label: 'UI/UX',    css: 'bg-stage-uiux' },
-    'Review':       { bg: '#14b8a6', label: 'Review',   css: 'bg-stage-review' },
-    'Dev':          { bg: '#3b82f6', label: 'Dev',      css: 'bg-stage-dev' },
-    'Final Release':{ bg: '#8b5cf6', label: 'Release',  css: 'bg-stage-release' },
-    'Publish Date': { bg: '#8b5cf6', label: 'Release',  css: 'bg-stage-release' },
-    'AMA Date':     { bg: '#f97316', label: 'AMA',      css: 'bg-stage-meeting' },
-    'Call Date':    { bg: '#f97316', label: 'Call',     css: 'bg-stage-meeting' },
-    'Deadline':     { bg: '#8b5cf6', label: 'Release',  css: 'bg-stage-release' },
-    'Commited':         { bg: '#10b981', label: 'Commited', css: 'bg-stage-committed' },
+    'Specs': { bg: '#6366f1', label: 'Specs', css: 'bg-stage-specs' },
+    'UI/UX': { bg: '#ec4899', label: 'UI/UX', css: 'bg-stage-uiux' },
+    'Review': { bg: '#14b8a6', label: 'Review', css: 'bg-stage-review' },
+    'Dev': { bg: '#3b82f6', label: 'Dev', css: 'bg-stage-dev' },
+    'Final Release': { bg: '#8b5cf6', label: 'Release', css: 'bg-stage-release' },
+    'Publish Date': { bg: '#8b5cf6', label: 'Release', css: 'bg-stage-release' },
+    'AMA Date': { bg: '#f97316', label: 'AMA', css: 'bg-stage-meeting' },
+    'Call Date': { bg: '#f97316', label: 'Call', css: 'bg-stage-meeting' },
+    'Deadline': { bg: '#8b5cf6', label: 'Release', css: 'bg-stage-release' },
+    'Commited': { bg: '#10b981', label: 'Commited', css: 'bg-stage-committed' },
     'Communication Date': { bg: '#0d9488', label: 'Comms', css: 'bg-stage-communication' },
   };
 
@@ -1140,7 +1216,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
     <div className="full-canvas-workspace">
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
         <div className={`calendar-dashboard-layout animate-slide-in ${isPublic ? 'public-calendar-layout' : ''}`}>
-          
+
           {/* Left Undated Tasks Panel (Only for Public View) */}
           {isPublic && (
             <div className="calendar-sidebar-panel" style={{
@@ -1282,547 +1358,779 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
             borderBottom: 'none',
             padding: '0'
           } : undefined}>
-          <div className="calendar-header" style={isPublic ? {
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            height: '56px',
-            boxSizing: 'border-box'
-          } : undefined}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <h3 className="calendar-title" style={{ margin: 0 }}>
-                <Calendar size={18} color="var(--primary)" />
-                {currentMonth.toLocaleDateString('default', { month: 'long', year: 'numeric' })}
-                {isLoadingCalendar && (
-                  <RefreshCw className="animate-spin" size={14} style={{ marginLeft: '8px', color: 'var(--primary)', display: 'inline-block', verticalAlign: 'middle' }} />
-                )}
-                {overdueCount > 0 && (
-                  <span
-                    title={`${overdueCount} overdue deadline${overdueCount !== 1 ? 's' : ''} across all sheets`}
-                    className="animate-shake-once"
+            <div className="calendar-header" style={isPublic ? {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              height: '56px',
+              boxSizing: 'border-box'
+            } : undefined}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                <h3 className="calendar-title" style={{ margin: 0 }}>
+                  <Calendar size={18} color="var(--primary)" />
+                  {gridMode === 'week' && weekCells.length === 7
+                    ? `${weekCells[0].date.toLocaleDateString('default', { day: 'numeric', month: 'short' })} – ${weekCells[6].date.toLocaleDateString('default', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                    : currentMonth.toLocaleDateString('default', { month: 'long', year: 'numeric' })}
+                  {isLoadingCalendar && (
+                    <RefreshCw className="animate-spin" size={14} style={{ marginLeft: '8px', color: 'var(--primary)', display: 'inline-block', verticalAlign: 'middle' }} />
+                  )}
+                  {overdueCount > 0 && (
+                    <span
+                      title={`${overdueCount} overdue deadline${overdueCount !== 1 ? 's' : ''} across all sheets`}
+                      className="animate-shake-once"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        marginLeft: '8px',
+                        backgroundColor: 'rgba(239,68,68,0.12)',
+                        border: '1px solid rgba(239,68,68,0.35)',
+                        borderRadius: '999px',
+                        padding: '2px 9px 2px 6px',
+                        fontSize: '0.675rem',
+                        fontWeight: 700,
+                        color: '#ef4444',
+                        letterSpacing: '0.01em',
+                        cursor: 'default',
+                        verticalAlign: 'middle',
+                        animation: 'shake 0.55s ease 0.4s 1 both, pulse 2s cubic-bezier(0.4,0,0.6,1) 1s infinite'
+                      }}
+                    >
+                      <span style={{
+                        width: '6px',
+                        height: '6px',
+                        borderRadius: '50%',
+                        backgroundColor: '#ef4444',
+                        flexShrink: 0,
+                        animation: 'pulse 1.5s ease-in-out infinite'
+                      }} />
+                      {overdueCount} overdue
+                    </span>
+                  )}
+                </h3>
+                <div className="search-input-wrapper" style={{ width: '215px', minWidth: '205px', maxWidth: '230px', height: '32px', position: 'relative' }}>
+                  <Search size={14} />
+                  <input
+                    type="text"
+                    className="search-input"
+                    placeholder="Search events, POC..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    style={{ height: '100%', fontSize: '0.75rem' }}
+                  />
+                  {searchQuery && (
+                    <button
+                      className="search-clear-btn"
+                      onClick={() => setSearchQuery('')}
+                      title="Clear search"
+                      style={{
+                        position: 'absolute',
+                        right: '10px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        zIndex: 10,
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: 'var(--text-muted)',
+                        padding: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        outline: 'none'
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="calendar-nav-buttons" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ display: 'inline-flex', background: 'var(--background-alt)', border: '1px solid var(--border)', borderRadius: '8px', padding: '2px', gap: '2px', marginRight: '4px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setGridMode('month')}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      background: gridMode === 'month' ? 'var(--panel-bg)' : 'transparent',
+                      color: gridMode === 'month' ? 'var(--primary)' : 'var(--text-muted)',
+                      boxShadow: gridMode === 'month' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
+                    }}
+                  >
+                    Month
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGridMode('week')}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      background: gridMode === 'week' ? 'var(--panel-bg)' : 'transparent',
+                      color: gridMode === 'week' ? 'var(--primary)' : 'var(--text-muted)',
+                      boxShadow: gridMode === 'week' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
+                    }}
+                  >
+                    Week
+                  </button>
+                </div>
+                <button className="calendar-nav-btn" onClick={handlePrevPeriod}>
+                  <ChevronLeft size={16} />
+                </button>
+                <button className="calendar-nav-btn" onClick={handleToday}>
+                  Today
+                </button>
+                <button className="calendar-nav-btn" onClick={handleNextPeriod}>
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+
+            {/* Milestone Task Date Filter Toolbar */}
+            <div
+              className="calendar-milestones-toolbar"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                padding: '7px 1.25rem',
+                backgroundColor: 'var(--background-alt)',
+                borderBottom: '1px solid var(--border-light)',
+                flexShrink: 0,
+                flexWrap: 'wrap',
+                minHeight: '44px',
+                boxSizing: 'border-box'
+              }}
+            >
+              {/* Left side: Section Label & Milestone Category Badges */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    color: 'var(--text-muted)',
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                    marginRight: '2px',
+                    userSelect: 'none'
+                  }}
+                  title="Select which milestone date tasks are shown on the calendar"
+                >
+                  <Filter size={13} style={{ color: 'var(--primary)' }} />
+                  <span>Task Dates:</span>
+                </div>
+
+                {MILESTONE_CATEGORIES.map(cat => {
+                  const isSelected = selectedMilestones.includes(cat.key);
+                  const count = milestoneCounts[cat.key] || 0;
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={(e) => toggleMilestone(cat.key, e)}
+                      title={`${cat.label} (${count} tasks this month) • Click to toggle, Alt+click to isolate`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        whiteSpace: 'nowrap',
+                        cursor: 'pointer',
+                        transition: 'all 0.18s cubic-bezier(0.4, 0, 0.2, 1)',
+                        border: isSelected
+                          ? `1.5px solid ${cat.color}`
+                          : '1.5px solid var(--border-light)',
+                        backgroundColor: isSelected
+                          ? cat.bgLight
+                          : 'var(--background)',
+                        color: isSelected
+                          ? cat.color
+                          : 'var(--text-muted)',
+                        boxShadow: isSelected
+                          ? `0 1px 3px ${cat.color}25`
+                          : 'none',
+                        opacity: isSelected ? 1 : 0.65,
+                        transform: isSelected ? 'none' : 'scale(0.98)',
+                        userSelect: 'none'
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor: isSelected ? cat.color : 'var(--text-muted)',
+                          boxShadow: isSelected ? `0 0 5px ${cat.color}` : 'none',
+                          flexShrink: 0,
+                          transition: 'all 0.18s ease'
+                        }}
+                      />
+                      <span>{cat.shortLabel}</span>
+                      <span
+                        style={{
+                          fontSize: '0.63rem',
+                          fontWeight: 800,
+                          padding: '1px 5px',
+                          borderRadius: '8px',
+                          backgroundColor: isSelected ? 'rgba(255, 255, 255, 0.25)' : 'var(--border-light)',
+                          color: isSelected ? 'currentColor' : 'var(--text-muted)',
+                          lineHeight: 1.2
+                        }}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Right side: Quick Actions & Unique Tasks Count Display */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <span
+                  style={{
+                    fontSize: '0.68rem',
+                    color: 'var(--text-muted)',
+                    fontWeight: 700,
+                    marginRight: '2px',
+                    whiteSpace: 'nowrap'
+                  }}
+                  title={`${uniqueFilteredTasksCount} unique tasks scheduled across ${filteredEvents.length} milestone dates`}
+                >
+                  {uniqueFilteredTasksCount} {uniqueFilteredTasksCount === 1 ? 'task' : 'tasks'}
+                </span>
+
+                {selectedMilestones.length < ALL_MILESTONE_KEYS.length ? (
+                  <button
+                    type="button"
+                    onClick={selectAllMilestones}
+                    title="Turn on all milestone filters"
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '4px',
-                      marginLeft: '8px',
-                      backgroundColor: 'rgba(239,68,68,0.12)',
-                      border: '1px solid rgba(239,68,68,0.35)',
-                      borderRadius: '999px',
-                      padding: '2px 9px 2px 6px',
-                      fontSize: '0.675rem',
+                      padding: '3px 9px',
+                      fontSize: '0.68rem',
                       fontWeight: 700,
-                      color: '#ef4444',
-                      letterSpacing: '0.01em',
-                      cursor: 'default',
-                      verticalAlign: 'middle',
-                      animation: 'shake 0.55s ease 0.4s 1 both, pulse 2s cubic-bezier(0.4,0,0.6,1) 1s infinite'
-                    }}
-                  >
-                    <span style={{
-                      width: '6px',
-                      height: '6px',
-                      borderRadius: '50%',
-                      backgroundColor: '#ef4444',
-                      flexShrink: 0,
-                      animation: 'pulse 1.5s ease-in-out infinite'
-                    }} />
-                    {overdueCount} overdue
-                  </span>
-                )}
-              </h3>
-              <div className="search-input-wrapper" style={{ width: '215px', minWidth: '205px', maxWidth: '230px', height: '32px', position: 'relative' }}>
-                <Search size={14} />
-                <input 
-                  type="text" 
-                  className="search-input" 
-                  placeholder="Search events, POC..." 
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ height: '100%', fontSize: '0.75rem' }}
-                />
-                {searchQuery && (
-                  <button 
-                    className="search-clear-btn" 
-                    onClick={() => setSearchQuery('')}
-                    title="Clear search"
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      zIndex: 10,
-                      background: 'none',
-                      border: 'none',
+                      color: 'var(--primary)',
+                      backgroundColor: 'rgba(99, 102, 241, 0.08)',
+                      border: '1px solid var(--primary)',
+                      borderRadius: '6px',
                       cursor: 'pointer',
-                      color: 'var(--text-muted)',
-                      padding: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      outline: 'none'
+                      transition: 'all 0.15s ease'
                     }}
                   >
-                    <X size={12} />
+                    <CheckCheck size={12} />
+                    <span>Show All</span>
                   </button>
-                )}
-              </div>
-            </div>
-            <div className="calendar-nav-buttons">
-              <button className="calendar-nav-btn" onClick={handlePrevMonth}>
-                <ChevronLeft size={16} />
-              </button>
-              <button className="calendar-nav-btn" onClick={handleToday}>
-                Today
-              </button>
-              <button className="calendar-nav-btn" onClick={handleNextMonth}>
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          </div>
-
-          {/* Milestone Task Date Filter Toolbar */}
-          <div 
-            className="calendar-milestones-toolbar"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '10px',
-              padding: '7px 1.25rem',
-              backgroundColor: 'var(--background-alt)',
-              borderBottom: '1px solid var(--border-light)',
-              flexShrink: 0,
-              flexWrap: 'wrap',
-              minHeight: '44px',
-              boxSizing: 'border-box'
-            }}
-          >
-            {/* Left side: Section Label & Milestone Category Badges */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
-              <div 
-                style={{ 
-                  display: 'inline-flex', 
-                  alignItems: 'center', 
-                  gap: '5px', 
-                  color: 'var(--text-muted)', 
-                  fontSize: '0.68rem', 
-                  fontWeight: 800, 
-                  textTransform: 'uppercase', 
-                  letterSpacing: '0.04em',
-                  marginRight: '2px',
-                  userSelect: 'none'
-                }}
-                title="Select which milestone date tasks are shown on the calendar"
-              >
-                <Filter size={13} style={{ color: 'var(--primary)' }} />
-                <span>Task Dates:</span>
-              </div>
-
-              {MILESTONE_CATEGORIES.map(cat => {
-                const isSelected = selectedMilestones.includes(cat.key);
-                const count = milestoneCounts[cat.key] || 0;
-                return (
+                ) : (
                   <button
-                    key={cat.key}
                     type="button"
-                    onClick={(e) => toggleMilestone(cat.key, e)}
-                    title={`${cat.label} (${count} tasks this month) • Click to toggle, Alt+click to isolate`}
+                    onClick={clearAllMilestones}
+                    title="Clear all milestone filters"
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '5px',
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      whiteSpace: 'nowrap',
+                      gap: '4px',
+                      padding: '3px 8px',
+                      fontSize: '0.68rem',
+                      fontWeight: 600,
+                      color: 'var(--text-muted)',
+                      backgroundColor: 'transparent',
+                      border: '1px solid var(--border-light)',
+                      borderRadius: '6px',
                       cursor: 'pointer',
-                      transition: 'all 0.18s cubic-bezier(0.4, 0, 0.2, 1)',
-                      border: isSelected 
-                        ? `1.5px solid ${cat.color}` 
-                        : '1.5px solid var(--border-light)',
-                      backgroundColor: isSelected 
-                        ? cat.bgLight 
-                        : 'var(--background)',
-                      color: isSelected 
-                        ? cat.color 
-                        : 'var(--text-muted)',
-                      boxShadow: isSelected 
-                        ? `0 1px 3px ${cat.color}25` 
-                        : 'none',
-                      opacity: isSelected ? 1 : 0.65,
-                      transform: isSelected ? 'none' : 'scale(0.98)',
-                      userSelect: 'none'
+                      transition: 'all 0.15s ease'
                     }}
                   >
-                    <span 
-                      style={{
-                        width: '7px',
-                        height: '7px',
-                        borderRadius: '50%',
-                        backgroundColor: isSelected ? cat.color : 'var(--text-muted)',
-                        boxShadow: isSelected ? `0 0 5px ${cat.color}` : 'none',
-                        flexShrink: 0,
-                        transition: 'all 0.18s ease'
-                      }} 
-                    />
-                    <span>{cat.shortLabel}</span>
-                    <span 
-                      style={{
-                        fontSize: '0.63rem',
-                        fontWeight: 800,
-                        padding: '1px 5px',
-                        borderRadius: '8px',
-                        backgroundColor: isSelected ? 'rgba(255, 255, 255, 0.25)' : 'var(--border-light)',
-                        color: isSelected ? 'currentColor' : 'var(--text-muted)',
-                        lineHeight: 1.2
-                      }}
-                    >
-                      {count}
-                    </span>
+                    <span>Clear</span>
                   </button>
-                );
-              })}
+                )}
+              </div>
             </div>
 
-            {/* Right side: Quick Actions & Unique Tasks Count Display */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-              <span 
-                style={{ 
-                  fontSize: '0.68rem', 
-                  color: 'var(--text-muted)', 
-                  fontWeight: 700,
-                  marginRight: '2px',
-                  whiteSpace: 'nowrap'
+            {/* Notice when all milestone filters are unchecked */}
+            {selectedMilestones.length === 0 && (
+              <div
+                style={{
+                  padding: '6px 1.25rem',
+                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                  borderBottom: '1px solid rgba(239, 68, 68, 0.2)',
+                  fontSize: '0.72rem',
+                  color: 'var(--text-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexShrink: 0
                 }}
-                title={`${uniqueFilteredTasksCount} unique tasks scheduled across ${filteredEvents.length} milestone dates`}
               >
-                {uniqueFilteredTasksCount} {uniqueFilteredTasksCount === 1 ? 'task' : 'tasks'}
-              </span>
-
-              {selectedMilestones.length < ALL_MILESTONE_KEYS.length ? (
+                <span>All milestone date filters are currently OFF. No tasks are shown on the calendar.</span>
                 <button
                   type="button"
                   onClick={selectAllMilestones}
-                  title="Turn on all milestone filters"
                   style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    padding: '3px 9px',
-                    fontSize: '0.68rem',
-                    fontWeight: 700,
+                    background: 'none',
+                    border: 'none',
                     color: 'var(--primary)',
-                    backgroundColor: 'rgba(99, 102, 241, 0.08)',
-                    border: '1px solid var(--primary)',
-                    borderRadius: '6px',
+                    fontWeight: 700,
                     cursor: 'pointer',
-                    transition: 'all 0.15s ease'
+                    fontSize: '0.72rem',
+                    textDecoration: 'underline',
+                    padding: 0
                   }}
                 >
-                  <CheckCheck size={12} />
-                  <span>Show All</span>
+                  Turn all ON
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={clearAllMilestones}
-                  title="Clear all milestone filters"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    padding: '3px 8px',
-                    fontSize: '0.68rem',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    backgroundColor: 'transparent',
-                    border: '1px solid var(--border-light)',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <span>Clear</span>
-                </button>
-              )}
-            </div>
-          </div>
+              </div>
+            )}
 
-          {/* Notice when all milestone filters are unchecked */}
-          {selectedMilestones.length === 0 && (
-            <div 
-              style={{
-                padding: '6px 1.25rem',
-                backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                borderBottom: '1px solid rgba(239, 68, 68, 0.2)',
-                fontSize: '0.72rem',
-                color: 'var(--text-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexShrink: 0
-              }}
-            >
-              <span>All milestone date filters are currently OFF. No tasks are shown on the calendar.</span>
-              <button
-                type="button"
-                onClick={selectAllMilestones}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--primary)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  fontSize: '0.72rem',
-                  textDecoration: 'underline',
-                  padding: 0
-                }}
-              >
-                Turn all ON
-              </button>
-            </div>
-          )}
+            {isLoadingCalendar ? (
+              <div className="calendar-grid-wrapper" style={{ flex: 1, minHeight: 0 }}>
+                <CalendarSkeleton />
+              </div>
+            ) : gridMode === 'week' ? (
+              <div className="calendar-grid-wrapper" style={{ position: 'relative', flex: 1, minWidth: 0, minHeight: 0, height: '100%', width: '100%', display: 'grid', gridTemplateColumns: 'repeat(7, minmax(115px, 1fr))', gridTemplateRows: 'minmax(0, 1fr)', gap: '8px', overflowX: 'auto', overflowY: 'hidden', padding: '6px' }}>
+                {weekCells.map(cell => {
+                  const dayEvents = eventsByDate[cell.dateStr] || [];
+                  const isSelected = cell.dateStr === selectedDateStr;
+                  const holidayName = holidayByDate.get(cell.dateStr);
+                  const isOffDay = Array.isArray(workingDays) && workingDays.length > 0 && !workingDays.includes(cell.date.getDay());
+                  const dayBg = dragOverDateStr === cell.dateStr
+                    ? 'rgba(99, 102, 241, 0.15)'
+                    : holidayName
+                      ? 'rgba(245, 158, 11, 0.08)'
+                      : isOffDay
+                        ? 'rgba(148, 163, 184, 0.08)'
+                        : 'var(--panel-bg)';
 
-          {isLoadingCalendar ? (
-            <div className="calendar-grid-wrapper" style={{ flex: 1, minHeight: 0 }}>
-              <CalendarSkeleton />
+                  return (
+                    <div
+                      key={cell.dateStr}
+                      onClick={() => setSelectedDateStr(cell.dateStr)}
+                      onDragOver={(e) => handleDragOver(e, cell.dateStr)}
+                      onDragLeave={(e) => handleDragLeave(e, cell.dateStr)}
+                      onDrop={(e) => handleDropOnDate(e, cell.dateStr)}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        minHeight: 0,
+                        borderRadius: '10px',
+                        border: isSelected ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                        outline: dragOverDateStr === cell.dateStr ? '2px dashed var(--primary)' : undefined,
+                        backgroundColor: dayBg,
+                        overflow: 'hidden',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <div style={{
+                        padding: '8px 10px',
+                        borderBottom: '1px solid var(--border)',
+                        background: cell.isToday ? 'rgba(123, 97, 255, 0.1)' : 'var(--background-alt)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '3px',
+                        flexShrink: 0
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: cell.isToday ? 'var(--primary)' : 'var(--text-muted)' }}>
+                              {cell.date.toLocaleDateString('default', { weekday: 'short' })}
+                            </span>
+                            {dayEvents.length > 0 && (
+                              <span style={{ fontSize: '0.6rem', fontWeight: 700, padding: '0 5px', borderRadius: '999px', background: 'var(--panel-bg)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
+                                {dayEvents.length}
+                              </span>
+                            )}
+                          </div>
+                          <span style={{
+                            fontSize: '0.78rem',
+                            fontWeight: 800,
+                            width: '22px',
+                            height: '22px',
+                            borderRadius: '50%',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: cell.isToday ? 'var(--primary)' : 'transparent',
+                            color: cell.isToday ? '#ffffff' : 'var(--text-primary)'
+                          }}>
+                            {cell.date.getDate()}
+                          </span>
+                        </div>
+                        {holidayName && (
+                          <span title={holidayName} style={{ fontSize: '0.62rem', fontWeight: 700, color: '#b45309', background: 'rgba(245, 158, 11, 0.16)', padding: '1px 6px', borderRadius: '999px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {holidayName}
+                          </span>
+                        )}
+                        {!holidayName && isOffDay && (
+                          <span style={{ fontSize: '0.6rem', fontWeight: 600, color: 'var(--text-muted)' }}>Non-working day</span>
+                        )}
+                      </div>
+
+                    <div className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none', padding: '6px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {dayEvents.length === 0 ? (
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textAlign: 'center', paddingTop: '1rem', opacity: 0.6 }}>—</div>
+                      ) : dayEvents.map(evt => (
+                        <div
+                          key={evt.id}
+                          draggable={!isPublic && evt.source !== 'Campaign Communications'}
+                          onDragStart={(e) => handleDragStart(e, evt)}
+                          onDragEnd={handleDragEnd}
+                          className={`calendar-mini-event-badge ${getEventClass(evt)}`}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'flex-start',
+                            gap: '5px',
+                            flexShrink: 0,
+                            opacity: draggedEvent?.id === evt.id ? 0.45 : 1,
+                            cursor: isPublic || evt.source === 'Campaign Communications' ? 'pointer' : 'grab',
+                            whiteSpace: 'normal',
+                            padding: '8px 9px',
+                            borderRadius: '8px',
+                            width: '100%',
+                            boxSizing: 'border-box',
+                            color: '#ffffff',
+                            textShadow: '0 1px 2px rgba(0, 0, 0, 0.26)',
+                            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)'
+                          }}
+                          title={getEventBlocker(evt)
+                            ? `Blocker: ${getEventBlocker(evt)} · [${getStageLabel(evt.stage)}] ${evt.title}${evt.isCompleted ? ' ✓' : ''}`
+                            : `[${getStageLabel(evt.stage)}] ${evt.title}${evt.isCompleted ? ' ✓' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleEventClick(evt);
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
+                            <span style={{
+                              fontSize: '0.58rem',
+                              fontWeight: 800,
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.04em',
+                              background: 'rgba(0, 0, 0, 0.22)',
+                              color: '#ffffff',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              textShadow: 'none'
+                            }}>
+                              {getStageLabel(evt.stage)}
+                            </span>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                              {getEventBlocker(evt) && <AlertTriangle size={11} aria-hidden="true" />}
+                              {evt.isCompleted && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+                            </div>
+                          </div>
+                          <div style={{
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            lineHeight: 1.35,
+                            width: '100%',
+                            color: '#ffffff',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                            overflowWrap: 'anywhere'
+                          }}>
+                            {evt.title}
+                          </div>
+                          {(() => {
+                            const cuAssignee = String(evt.rawItem?.clickupAssignee || '').trim();
+                            const displayAssignee = cuAssignee || evt.poc;
+                            if (!displayAssignee) return null;
+                            return (
+                              <div
+                                title={cuAssignee ? `ClickUp Assignee: ${cuAssignee}` : `POC: ${evt.poc}`}
+                                style={{
+                                  fontSize: '0.65rem',
+                                  fontWeight: 600,
+                                  color: 'rgba(255, 255, 255, 0.94)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  width: '100%'
+                                }}
+                              >
+                                {displayAssignee}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="calendar-grid-wrapper" style={{ position: 'relative', flex: 1, minWidth: 0, width: '100%' }}>
               <table className="grid-table calendar-grid-table" style={{ width: '100%', height: '100%', tableLayout: 'fixed', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                    <th key={day} style={{ textAlign: 'center', width: '14.28%', padding: '6px', fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      {day}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {weeks.map((week, weekIdx) => (
-                  <tr key={weekIdx} style={{ height: '16.66%' }}>
-                    {week.map(cell => {
-                      const dayEvents = eventsByDate[cell.dateStr] || [];
-                      const isSelected = cell.dateStr === selectedDateStr;
-                      return (
-                        <td
-                          key={cell.dateStr}
-                          className={`calendar-day-cell ${cell.isCurrentMonth ? '' : 'other-month'} ${cell.isToday ? 'is-today' : ''} ${isSelected ? 'selected-day' : ''}`}
-                          onClick={() => setSelectedDateStr(cell.dateStr)}
-                          onDragOver={(e) => handleDragOver(e, cell.dateStr)}
-                          onDragLeave={(e) => handleDragLeave(e, cell.dateStr)}
-                          onDrop={(e) => handleDropOnDate(e, cell.dateStr)}
-                          style={{
-                            width: '14.28%',
-                            verticalAlign: 'top',
-                            padding: '6px',
-                            cursor: 'pointer',
-                            backgroundColor: dragOverDateStr === cell.dateStr ? 'rgba(99, 102, 241, 0.15)' : undefined,
-                            outline: dragOverDateStr === cell.dateStr ? '2px dashed var(--primary)' : undefined,
-                            transition: 'background-color 0.15s ease, outline 0.15s ease'
-                          }}
-                        >
-                          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '4px' }}>
-                            <div className="calendar-day-header">
-                              <span className="calendar-day-number-badge">
-                                {cell.date.getDate()}
-                              </span>
-                            </div>
-
-                            <div className="calendar-day-events-container">
-                              {dayEvents.slice(0, 3).map(evt => (
-                                <div
-                                  key={evt.id}
-                                  draggable={!isPublic && evt.source !== 'Campaign Communications'}
-                                  onDragStart={(e) => handleDragStart(e, evt)}
-                                  onDragEnd={handleDragEnd}
-                                  className={`calendar-mini-event-badge ${getEventClass(evt)}`}
-                                  style={{
-                                    opacity: draggedEvent?.id === evt.id ? 0.4 : evt.isCompleted ? 0.6 : 1,
-                                    cursor: isPublic || evt.source === 'Campaign Communications' ? 'pointer' : 'grab'
-                                  }}
-                                  title={getEventBlocker(evt)
-                                    ? `Blocker: ${getEventBlocker(evt)} · [${getStageLabel(evt.stage)}] ${evt.title}${evt.isCompleted ? ' ✓' : ''}`
-                                    : `[${getStageLabel(evt.stage)}] ${evt.title}${evt.isCompleted ? ' ✓' : ''}${isPublic || evt.source === 'Campaign Communications' ? '' : ' (Drag to reschedule)'}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleEventClick(evt);
-                                  }}
-                                >
-                                  <span style={{
-                                    display: 'inline-block',
-                                    fontSize: '0.5rem',
-                                    fontWeight: 800,
-                                    letterSpacing: '0.02em',
-                                    opacity: 0.85,
-                                    marginRight: '3px',
-                                    textTransform: 'uppercase'
-                                  }}>
-                                    {getStageLabel(evt.stage)}
+                <thead>
+                  <tr>
+                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
+                      <th key={day} style={{ textAlign: 'center', width: '14.28%', padding: '6px', fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        {day}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                  <tbody>
+                    {weeks.map((week, weekIdx) => (
+                      <tr key={weekIdx} style={{ height: '16.66%' }}>
+                        {week.map(cell => {
+                          const dayEvents = eventsByDate[cell.dateStr] || [];
+                          const isSelected = cell.dateStr === selectedDateStr;
+                          const holidayName = holidayByDate.get(cell.dateStr);
+                          const isOffDay = Array.isArray(workingDays) && workingDays.length > 0 && !workingDays.includes(cell.date.getDay());
+                          const cellBg = dragOverDateStr === cell.dateStr
+                            ? 'rgba(99, 102, 241, 0.15)'
+                            : holidayName
+                              ? 'rgba(245, 158, 11, 0.08)'
+                              : isOffDay
+                                ? 'rgba(148, 163, 184, 0.08)'
+                                : undefined;
+                          return (
+                            <td
+                              key={cell.dateStr}
+                              className={`calendar-day-cell ${cell.isCurrentMonth ? '' : 'other-month'} ${cell.isToday ? 'is-today' : ''} ${isSelected ? 'selected-day' : ''}`}
+                              onClick={() => setSelectedDateStr(cell.dateStr)}
+                              onDragOver={(e) => handleDragOver(e, cell.dateStr)}
+                              onDragLeave={(e) => handleDragLeave(e, cell.dateStr)}
+                              onDrop={(e) => handleDropOnDate(e, cell.dateStr)}
+                              style={{
+                                width: '14.28%',
+                                verticalAlign: 'top',
+                                padding: '6px',
+                                cursor: 'pointer',
+                                backgroundColor: cellBg,
+                                outline: dragOverDateStr === cell.dateStr ? '2px dashed var(--primary)' : undefined,
+                                transition: 'background-color 0.15s ease, outline 0.15s ease'
+                              }}
+                            >
+                              <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '4px' }}>
+                                <div className="calendar-day-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                                  <span className="calendar-day-number-badge">
+                                    {cell.date.getDate()}
                                   </span>
-                                  {getEventBlocker(evt) && (
-                                    <span
-                                      className="calendar-blocker-warning"
-                                      role="img"
-                                      aria-label={`Blocker: ${getEventBlocker(evt)}`}
-                                      title={`Blocker: ${getEventBlocker(evt)}`}
-                                    >
-                                      <AlertTriangle size={10} aria-hidden="true" />
+                                  {holidayName && (
+                                    <span title={holidayName} style={{ fontSize: '0.58rem', fontWeight: 700, color: '#b45309', background: 'rgba(245, 158, 11, 0.16)', padding: '1px 5px', borderRadius: '999px', maxWidth: '85px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                      {holidayName}
                                     </span>
                                   )}
-                                  <span className="calendar-mini-event-title">{evt.title}</span>
                                 </div>
-                              ))}
-                              {dayEvents.length > 3 && (
-                                <div className="calendar-more-indicator">
-                                  +{dayEvents.length - 3} more
+
+                                <div className="calendar-day-events-container">
+                                  {dayEvents.slice(0, 3).map(evt => (
+                                    <div
+                                      key={evt.id}
+                                      draggable={!isPublic && evt.source !== 'Campaign Communications'}
+                                      onDragStart={(e) => handleDragStart(e, evt)}
+                                      onDragEnd={handleDragEnd}
+                                      className={`calendar-mini-event-badge ${getEventClass(evt)}`}
+                                      style={{
+                                        opacity: draggedEvent?.id === evt.id ? 0.4 : evt.isCompleted ? 0.6 : 1,
+                                        cursor: isPublic || evt.source === 'Campaign Communications' ? 'pointer' : 'grab'
+                                      }}
+                                      title={getEventBlocker(evt)
+                                        ? `Blocker: ${getEventBlocker(evt)} · [${getStageLabel(evt.stage)}] ${evt.title}${evt.isCompleted ? ' ✓' : ''}`
+                                        : `[${getStageLabel(evt.stage)}] ${evt.title}${evt.isCompleted ? ' ✓' : ''}${isPublic || evt.source === 'Campaign Communications' ? '' : ' (Drag to reschedule)'}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleEventClick(evt);
+                                      }}
+                                    >
+                                      <span style={{
+                                        display: 'inline-block',
+                                        fontSize: '0.5rem',
+                                        fontWeight: 800,
+                                        letterSpacing: '0.02em',
+                                        opacity: 0.85,
+                                        marginRight: '3px',
+                                        textTransform: 'uppercase'
+                                      }}>
+                                        {getStageLabel(evt.stage)}
+                                      </span>
+                                      {getEventBlocker(evt) && (
+                                        <span
+                                          className="calendar-blocker-warning"
+                                          role="img"
+                                          aria-label={`Blocker: ${getEventBlocker(evt)}`}
+                                          title={`Blocker: ${getEventBlocker(evt)}`}
+                                        >
+                                          <AlertTriangle size={10} aria-hidden="true" />
+                                        </span>
+                                      )}
+                                      <span className="calendar-mini-event-title">{evt.title}</span>
+                                    </div>
+                                  ))}
+                                  {dayEvents.length > 3 && (
+                                    <div className="calendar-more-indicator">
+                                      +{dayEvents.length - 3} more
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          )}
-        </div>
-
-        {/* Right Sidebar Panel */}
-        <div className="calendar-sidebar-panel calendar-agenda-panel">
-          <div className="calendar-sidebar-header calendar-agenda-header">
-            <div className="calendar-agenda-heading-row">
-              <div>
-                <h4 className="calendar-sidebar-title">Selected Date</h4>
-                <p className="calendar-sidebar-subtitle">{selectedDateLabel}</p>
-              </div>
-              <div className="calendar-agenda-date-nav" aria-label="Selected date navigation">
-                <button type="button" onClick={() => shiftSelectedDate(-1)} aria-label="Previous date" title="Previous date">
-                  <ChevronLeft size={14} />
-                </button>
-                <button type="button" onClick={() => shiftSelectedDate(1)} aria-label="Next date" title="Next date">
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-
-          </div>
-
-          <div
-            key={selectedDateStr}
-            className="calendar-sidebar-content-enter calendar-agenda-content"
-          >
-            {selectedDateEvents.length === 0 ? (
-              <div className="calendar-sidebar-empty-state">
-                <div className="calendar-sidebar-empty-icon">
-                  <Clock size={20} />
-                </div>
-                <p style={{ margin: 0, fontSize: '0.7rem', fontWeight: 500 }}>Nothing scheduled</p>
-                <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
-                  There are no milestones or calls planned for this date.
-                </span>
-                <button type="button" className="calendar-agenda-clear-btn" onClick={handleToday}>Go to today</button>
-              </div>
-            ) : (
-              <div className="calendar-agenda-list">
-                {selectedDateEvents.map(evt => {
-                  const blocker = getEventBlocker(evt);
-                  const isOverdue = isCalendarEventOverdue(evt);
-                  const taskLink = evt.taskLink || evt.rawItem?.taskLink || '';
-
-                  return (
-                    <article
-                      key={evt.id}
-                      className={`calendar-agenda-card ${blocker ? 'is-blocked' : ''} ${isOverdue ? 'is-overdue' : ''} ${evt.isCompleted ? 'is-completed' : ''}`}
-                      draggable={!isPublic && evt.source !== 'Campaign Communications'}
-                      tabIndex={0}
-                      aria-label={`${evt.title}, ${getStageLabel(evt.stage)}${blocker ? `, blocked: ${blocker}` : ''}`}
-                      onDragStart={(e) => handleDragStart(e, evt)}
-                      onDragEnd={handleDragEnd}
-                      onClick={() => handleEventClick(evt)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          handleEventClick(evt);
-                        }
-                      }}
-                      style={{
-                        borderLeftColor: blocker ? '#f97316' : evt.isCompleted ? 'var(--success, #10b981)' : getEventColor(evt),
-                        opacity: draggedEvent?.id === evt.id ? 0.45 : 1,
-                        cursor: isPublic || evt.source === 'Campaign Communications' ? 'pointer' : 'grab'
-                      }}
-                    >
-                      <div className="calendar-agenda-card-topline">
-                        <span
-                          className="calendar-agenda-stage"
-                          style={{ backgroundColor: evt.isCompleted ? 'var(--success, #10b981)' : getEventColor(evt) }}
-                        >
-                          {getStageLabel(evt.stage)}
-                        </span>
-                        <div className="calendar-agenda-state-badges">
-                          {blocker && <span className="blocked"><AlertTriangle size={10} /> Blocked</span>}
-                          {isOverdue && <span className="overdue"><Clock size={10} /> Overdue</span>}
-                          {evt.isCompleted && <span className="completed"><Check size={10} /> Completed</span>}
-                        </div>
-                      </div>
-
-                      <h5 className="calendar-agenda-task-title">{evt.title}</h5>
-
-                      {blocker && (
-                        <div className="calendar-agenda-blocker" title={blocker}>
-                          <AlertTriangle size={13} aria-hidden="true" />
-                          <span><strong>Blocker:</strong> {blocker}</span>
-                        </div>
-                      )}
-
-                      <div className="calendar-agenda-meta">
-                        <span>{evt.status || 'Active'}</span>
-                        {evt.priority && <span className={`priority ${evt.priority.toLowerCase()}`}>{evt.priority}</span>}
-                        <span>{evt.source === 'Admin Calls' ? 'Admin Meetings' : evt.source}</span>
-                      </div>
-
-                      <div className="calendar-agenda-card-footer">
-                        <div className="calendar-agenda-poc" title={evt.poc || 'Unassigned'}>
-                          <span className="calendar-agenda-avatar">{getPocInitials(evt.poc || '')}</span>
-                          <span>{evt.poc || 'Unassigned'}</span>
-                        </div>
-
-                        {taskLink && (evt.source === 'Campaign Communications' ? (
-                          <a
-                            className="calendar-agenda-clickup"
-                            href={taskLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            title="Open supporting link"
-                          >
-                            <ExternalLink size={11} /> Supporting link
-                          </a>
-                        ) : (
-                          <button
-                            type="button"
-                            className={`calendar-agenda-clickup ${copiedId === evt.id ? 'copied' : ''}`}
-                            onClick={(e) => handleCopyLink(e, evt.id, taskLink)}
-                            title={copiedId === evt.id ? 'Copied!' : 'Copy ClickUp link'}
-                          >
-                            {copiedId === evt.id ? <><Check size={11} /> Copied</> : <><Copy size={11} /> ClickUp</>}
-                          </button>
-                        ))}
-                      </div>
-                    </article>
-                  );
-                })}
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
+
+          {/* Right Sidebar Panel */}
+          <div className="calendar-sidebar-panel calendar-agenda-panel">
+            <div className="calendar-sidebar-header calendar-agenda-header">
+              <div className="calendar-agenda-heading-row">
+                <div>
+                  <h4 className="calendar-sidebar-title">Selected Date</h4>
+                  <p className="calendar-sidebar-subtitle">{selectedDateLabel}</p>
+                </div>
+                <div className="calendar-agenda-date-nav" aria-label="Selected date navigation">
+                  <button type="button" onClick={() => shiftSelectedDate(-1)} aria-label="Previous date" title="Previous date">
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button type="button" onClick={() => shiftSelectedDate(1)} aria-label="Next date" title="Next date">
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+
+            </div>
+
+            <div
+              key={selectedDateStr}
+              className="calendar-sidebar-content-enter calendar-agenda-content"
+            >
+              {selectedDateEvents.length === 0 ? (
+                <div className="calendar-sidebar-empty-state">
+                  <div className="calendar-sidebar-empty-icon">
+                    <Clock size={20} />
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.7rem', fontWeight: 500 }}>Nothing scheduled</p>
+                  <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
+                    There are no milestones or calls planned for this date.
+                  </span>
+                  <button type="button" className="calendar-agenda-clear-btn" onClick={handleToday}>Go to today</button>
+                </div>
+              ) : (
+                <div className="calendar-agenda-list">
+                  {selectedDateEvents.map(evt => {
+                    const blocker = getEventBlocker(evt);
+                    const isOverdue = isCalendarEventOverdue(evt);
+                    const taskLink = evt.taskLink || evt.rawItem?.taskLink || '';
+
+                    return (
+                      <article
+                        key={evt.id}
+                        className={`calendar-agenda-card ${blocker ? 'is-blocked' : ''} ${isOverdue ? 'is-overdue' : ''} ${evt.isCompleted ? 'is-completed' : ''}`}
+                        draggable={!isPublic && evt.source !== 'Campaign Communications'}
+                        tabIndex={0}
+                        aria-label={`${evt.title}, ${getStageLabel(evt.stage)}${blocker ? `, blocked: ${blocker}` : ''}`}
+                        onDragStart={(e) => handleDragStart(e, evt)}
+                        onDragEnd={handleDragEnd}
+                        onClick={() => handleEventClick(evt)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleEventClick(evt);
+                          }
+                        }}
+                        style={{
+                          borderLeftColor: blocker ? '#f97316' : evt.isCompleted ? 'var(--success, #10b981)' : getEventColor(evt),
+                          opacity: draggedEvent?.id === evt.id ? 0.45 : 1,
+                          cursor: isPublic || evt.source === 'Campaign Communications' ? 'pointer' : 'grab'
+                        }}
+                      >
+                        <div className="calendar-agenda-card-topline">
+                          <span
+                            className="calendar-agenda-stage"
+                            style={{ backgroundColor: evt.isCompleted ? 'var(--success, #10b981)' : getEventColor(evt) }}
+                          >
+                            {getStageLabel(evt.stage)}
+                          </span>
+                          <div className="calendar-agenda-state-badges">
+                            {blocker && <span className="blocked"><AlertTriangle size={10} /> Blocked</span>}
+                            {isOverdue && <span className="overdue"><Clock size={10} /> Overdue</span>}
+                            {evt.isCompleted && <span className="completed"><Check size={10} /> Completed</span>}
+                          </div>
+                        </div>
+
+                        <h5 className="calendar-agenda-task-title">{evt.title}</h5>
+
+                        {blocker && (
+                          <div className="calendar-agenda-blocker" title={blocker}>
+                            <AlertTriangle size={13} aria-hidden="true" />
+                            <span><strong>Blocker:</strong> {blocker}</span>
+                          </div>
+                        )}
+
+                        <div className="calendar-agenda-meta">
+                          <span>{evt.status || 'Active'}</span>
+                          {evt.priority && <span className={`priority ${evt.priority.toLowerCase()}`}>{evt.priority}</span>}
+                          <span>{getDisplaySource(evt.source)}</span>
+                        </div>
+
+                        <div className="calendar-agenda-card-footer">
+                          {(() => {
+                            const displayAssignee = String(evt.rawItem?.clickupAssignee || '').trim() || evt.poc;
+                            return (
+                              <div className="calendar-agenda-poc" title={displayAssignee || 'Unassigned'}>
+                                <span className="calendar-agenda-avatar">{getPocInitials(displayAssignee || '')}</span>
+                                <span>{displayAssignee || 'Unassigned'}</span>
+                              </div>
+                            );
+                          })()}
+
+                          {taskLink && (evt.source === 'Campaign Communications' ? (
+                            <a
+                              className="calendar-agenda-clickup"
+                              href={taskLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              title="Open supporting link"
+                            >
+                              <ExternalLink size={11} /> Supporting link
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              className={`calendar-agenda-clickup ${copiedId === evt.id ? 'copied' : ''}`}
+                              onClick={(e) => handleCopyLink(e, evt.id, taskLink)}
+                              title={copiedId === evt.id ? 'Copied!' : 'Copy ClickUp link'}
+                            >
+                              {copiedId === evt.id ? <><Check size={11} /> Copied</> : <><Copy size={11} /> ClickUp</>}
+                            </button>
+                          ))}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-        </div>
-        
+
         {selectedPublicEvent && (() => {
           const details = getEventDetails(selectedPublicEvent);
           const baseId = selectedPublicEvent.rawItem?.id || selectedPublicEvent.id.split('-')[0];
@@ -1841,7 +2149,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
                 boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.3), 0 10px 10px -5px rgba(0, 0, 0, 0.2)',
                 position: 'relative', display: 'flex', flexDirection: 'column', gap: '1.25rem'
               }}>
-                <button 
+                <button
                   onClick={() => {
                     setSelectedPublicEvent(null);
                     setCommentError('');
@@ -1885,7 +2193,7 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
                         Description / Notes
                       </h4>
                       {details.description ? (
-                        <div 
+                        <div
                           style={{
                             margin: 0, fontSize: '0.85rem', color: 'var(--text-primary)',
                             lineHeight: 1.5, background: 'var(--background-alt)', padding: '0.75rem 1rem',
@@ -2013,11 +2321,11 @@ export const CalendarView: React.FC<{ isPublic?: boolean }> = ({ isPublic = fals
                           border: '1px dashed var(--border-light)',
                           boxSizing: 'border-box'
                         }}>
-                          No comments yet.<br/>Be the first to share your thoughts!
+                          No comments yet.<br />Be the first to share your thoughts!
                         </div>
                       ) : (
                         taskComments.map((comment: any) => (
-                          <div 
+                          <div
                             key={comment.id}
                             style={{
                               background: 'var(--background-alt)',

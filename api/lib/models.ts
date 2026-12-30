@@ -714,6 +714,7 @@ const CampaignActivitySchema = new Schema({
   trackingDays: { type: Number, default: 7 },
   viewsCount: { type: Number, default: 0 },
   viewsUpdatedAt: { type: String, default: '' },
+  viewsNotTrackable: { type: Boolean, default: false },
   recurrence: {
     enabled: { type: Boolean, default: false },
     frequency: { type: String, default: 'weekly' },
@@ -759,6 +760,7 @@ const CampaignSchema = new Schema({
   trackingDays: { type: Number, default: 7 },
   viewsCount: { type: Number, default: 0 },
   viewsUpdatedAt: { type: String, default: '' },
+  viewsNotTrackable: { type: Boolean, default: false },
   status: { type: String, enum: ['Draft', 'Scheduled', 'Active', 'Paused', 'Completed', 'Cancelled'], default: 'Draft' },
   features: {
     type: [Schema.Types.Mixed],

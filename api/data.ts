@@ -2360,7 +2360,7 @@ export default async function handler(req: any, res: any) {
 
             const views = Number(c.viewsCount) || 0;
             totalViews += views;
-            if (st === 'completed' && views === 0) needsUpdate++;
+            if (!c.viewsNotTrackable && st === 'completed' && views === 0) needsUpdate++;
 
             const recs: string[] = Array.isArray(c.sentTo) ? c.sentTo : [];
             const prog: any[] = Array.isArray(c.recipientProgress) ? c.recipientProgress : [];
@@ -2378,7 +2378,7 @@ export default async function handler(req: any, res: any) {
             const prog: any[] = Array.isArray(c.recipientProgress) ? c.recipientProgress : [];
             const done = recs.filter(r => prog.find(p => String(p?.recipient || '').toLowerCase() === String(r).toLowerCase())?.done).length;
 
-            if (quickFocus === 'needs-update' && !(st === 'completed' && views === 0)) return false;
+            if (quickFocus === 'needs-update' && !(!c.viewsNotTrackable && st === 'completed' && views === 0)) return false;
             if (quickFocus === 'pending-recipients' && !(recs.length > 0 && done < recs.length)) return false;
             if (recipientFilter && !recs.some(r => String(r).trim().toLowerCase() === recipientFilter)) return false;
             if (channelFilter && String(c.channel || '').trim().toLowerCase() !== channelFilter) return false;

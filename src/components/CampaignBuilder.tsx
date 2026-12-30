@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
   Edit3,
+  Kanban,
+  LayoutList,
   Plus,
   Trash2,
   X
@@ -86,6 +88,7 @@ const createFeatureCampaign = (ownerId = '', ownerName = ''): Campaign => ({
   trackingDays: 7,
   viewsCount: 0,
   viewsUpdatedAt: '',
+  viewsNotTrackable: false,
   status: 'Active',
   features: [],
   activities: [],
@@ -114,6 +117,28 @@ export const CampaignBuilder: React.FC = () => {
   const [quickFocusFilter, setQuickFocusFilter] = useState<'all' | 'needs-update' | 'pending-recipients'>('all');
   const [ownerFilter, setOwnerFilter] = useState('');
   const [dateSortOrder, setDateSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [viewMode, setViewMode] = useState<'timeline' | 'kanban'>(() => {
+    try {
+      return localStorage.getItem('campaign-view-mode') === 'kanban' ? 'kanban' : 'timeline';
+    } catch {
+      return 'timeline';
+    }
+  });
+  const nextUpColRef = useRef<HTMLDivElement>(null);
+  const autoScrolledKanbanRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('campaign-view-mode', viewMode);
+    } catch {
+      // ignore storage errors
+    }
+    if (viewMode !== 'kanban') {
+      autoScrolledKanbanRef.current = false;
+    }
+  }, [viewMode]);
+  const [draggedCampaignId, setDraggedCampaignId] = useState<string | null>(null);
+  const [dragOverDateKey, setDragOverDateKey] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -280,6 +305,29 @@ export const CampaignBuilder: React.FC = () => {
     setReloadNonce(n => n + 1);
   };
 
+  const handleToggleViewsNotTrackable = async (campaign: Campaign) => {
+    if (!canUserEdit) return;
+    const nextVal = !campaign.viewsNotTrackable;
+    setPageItems(prev => prev.map(item => item.id === campaign.id ? { ...item, viewsNotTrackable: nextVal } : item));
+    await updateCampaign(campaign.id, { viewsNotTrackable: nextVal });
+    setReloadNonce(n => n + 1);
+  };
+
+  const handleDropCampaignOnDate = async (campaignId: string, targetDateKey: string) => {
+    setDraggedCampaignId(null);
+    setDragOverDateKey(null);
+    if (!canUserEdit || !campaignId) return;
+    const targetCampaign = pageItems.find(c => c.id === campaignId);
+    if (!targetCampaign) return;
+    const nextSentDate = targetDateKey === '__unscheduled__' ? '' : targetDateKey;
+    const currentNorm = normalizeCampaignDate(targetCampaign.sentDate || '') || '';
+    if (currentNorm === nextSentDate) return;
+
+    setPageItems(prev => prev.map(item => item.id === campaignId ? { ...item, sentDate: nextSentDate } : item));
+    await updateCampaign(campaignId, { sentDate: nextSentDate });
+    setReloadNonce(n => n + 1);
+  };
+
   const toggleEditorRecipient = (recipient: string) => {
     if (!featureEditor) return;
     const current = Array.isArray(featureEditor.sentTo) ? featureEditor.sentTo : [];
@@ -350,6 +398,32 @@ export const CampaignBuilder: React.FC = () => {
       return dateSortOrder === 'asc' ? a.localeCompare(b) : b.localeCompare(a);
     });
   }, [paginatedCampaigns, dateSortOrder]);
+
+  const nextUpDateKey = useMemo(() => {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const upcomingDates = agendaGroups
+      .map(([dk]) => dk)
+      .filter(dk => dk !== '__unscheduled__' && dk >= todayIso);
+    return upcomingDates.length > 0
+      ? upcomingDates.reduce((min, cur) => (cur < min ? cur : min))
+      : null;
+  }, [agendaGroups]);
+
+  const scrollToNextUp = useCallback(() => {
+    if (nextUpColRef.current) {
+      nextUpColRef.current.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (viewMode === 'kanban' && !isLoadingPage && nextUpDateKey && !autoScrolledKanbanRef.current) {
+      autoScrolledKanbanRef.current = true;
+      requestAnimationFrame(() => {
+        scrollToNextUp();
+      });
+    }
+  }, [viewMode, isLoadingPage, nextUpDateKey, scrollToNextUp]);
 
   const renderRecipientsChecklist = (campaign: Campaign) => {
     const recipients = campaign.sentTo || [];
@@ -515,6 +589,69 @@ export const CampaignBuilder: React.FC = () => {
             <option value="desc">Date: Newest first</option>
             <option value="asc">Date: Oldest first</option>
           </select>
+          <div style={{ display: 'inline-flex', alignItems: 'center', background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', padding: '2px', gap: '2px' }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('timeline')}
+              title="Timeline view"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '5px 8px',
+                borderRadius: '6px',
+                border: 'none',
+                cursor: 'pointer',
+                background: viewMode === 'timeline' ? 'var(--panel-bg)' : 'transparent',
+                color: viewMode === 'timeline' ? 'var(--primary)' : 'var(--text-muted)',
+                boxShadow: viewMode === 'timeline' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
+              }}
+            >
+              <LayoutList size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('kanban')}
+              title="Kanban view"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '5px 8px',
+                borderRadius: '6px',
+                border: 'none',
+                cursor: 'pointer',
+                background: viewMode === 'kanban' ? 'var(--panel-bg)' : 'transparent',
+                color: viewMode === 'kanban' ? 'var(--primary)' : 'var(--text-muted)',
+                boxShadow: viewMode === 'kanban' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
+              }}
+            >
+              <Kanban size={15} />
+            </button>
+          </div>
+          {viewMode === 'kanban' && nextUpDateKey && (
+            <button
+              type="button"
+              onClick={scrollToNextUp}
+              title={`Scroll to Up Next (${formatDate(nextUpDateKey)})`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '5px 10px',
+                borderRadius: '8px',
+                border: '1px solid var(--primary)',
+                background: 'rgba(123, 97, 255, 0.1)',
+                color: 'var(--primary)',
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              Jump to Up Next
+            </button>
+          )}
         </div>
       }
     >
@@ -598,7 +735,15 @@ export const CampaignBuilder: React.FC = () => {
           ))}
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: viewMode === 'kanban' ? 'hidden' : 'auto',
+          padding: viewMode === 'kanban' ? '1rem 1.25rem 0 1.25rem' : '1rem 1.25rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.75rem'
+        }}>
             {isLoadingPage && pageItems.length === 0 ? (
               <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
                 Loading campaigns...
@@ -607,7 +752,240 @@ export const CampaignBuilder: React.FC = () => {
               <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
                 No campaigns match your filters.
               </div>
-            ) : (
+            ) : viewMode === 'kanban' ? (() => {
+              const now = new Date();
+              const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+              return (
+              <div style={{
+                flex: 1,
+                display: 'flex',
+                gap: '0.9rem',
+                alignItems: 'flex-start',
+                overflowX: 'auto',
+                overflowY: 'auto',
+                paddingBottom: '1rem',
+                minHeight: 0
+              }}>
+                {agendaGroups.map(([dateKey, items]) => {
+                  const isUnscheduled = dateKey === '__unscheduled__';
+                  const isToday = dateKey === todayIso;
+                  const isFuture = !isUnscheduled && dateKey > todayIso;
+                  const isNextUp = dateKey === nextUpDateKey;
+                  const isDragTarget = dragOverDateKey === dateKey;
+                  const dotColor = isUnscheduled ? '#9ca3af' : isNextUp ? 'var(--primary)' : isToday ? 'var(--primary)' : isFuture ? '#6366f1' : '#10b981';
+                  const dateTag = isUnscheduled ? 'No send date' : isNextUp ? (isToday ? 'Today • Up Next' : 'Up Next') : isToday ? 'Today' : isFuture ? 'Scheduled' : 'Sent';
+
+                  return (
+                    <div
+                      key={dateKey}
+                      ref={isNextUp ? nextUpColRef : undefined}
+                      onDragOver={(e) => {
+                        if (!canUserEdit || !draggedCampaignId) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverDateKey !== dateKey) setDragOverDateKey(dateKey);
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                          if (dragOverDateKey === dateKey) setDragOverDateKey(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const cid = e.dataTransfer.getData('text/plain') || draggedCampaignId;
+                        if (cid) void handleDropCampaignOnDate(cid, dateKey);
+                      }}
+                      style={{
+                        flex: '0 0 300px',
+                        background: isDragTarget ? 'rgba(123, 97, 255, 0.1)' : isNextUp ? 'rgba(123, 97, 255, 0.05)' : 'var(--bg-secondary)',
+                        border: isDragTarget ? '2px dashed var(--primary)' : isNextUp ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                        boxShadow: isNextUp ? '0 4px 16px rgba(123, 97, 255, 0.12)' : 'none',
+                        borderRadius: '12px',
+                        padding: '0.75rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.65rem',
+                        transition: 'border-color 0.15s ease, background 0.15s ease'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '0.45rem', borderBottom: '1px solid var(--border)', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
+                          <span style={{ fontSize: '0.8rem', fontWeight: 700, color: isNextUp ? 'var(--primary)' : 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                            {isUnscheduled ? 'Unscheduled' : formatDate(dateKey)}
+                          </span>
+                          <span style={{
+                            fontSize: '0.64rem',
+                            fontWeight: 700,
+                            padding: '1px 7px',
+                            borderRadius: '999px',
+                            background: isNextUp ? 'var(--primary)' : `${dotColor}18`,
+                            color: isNextUp ? '#ffffff' : dotColor,
+                            whiteSpace: 'nowrap'
+                          }}>
+                            {dateTag}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                          <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: 'var(--panel-bg)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
+                            {items.length}
+                          </span>
+                          {canUserEdit && !isUnscheduled && (
+                            <button
+                              type="button"
+                              onClick={() => openAddFeature(dateKey)}
+                              title={`Add campaign on ${formatDate(dateKey)}`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                padding: '2px 5px',
+                                borderRadius: '6px',
+                                border: '1px solid var(--border)',
+                                background: 'var(--panel-bg)',
+                                color: 'var(--text-secondary)',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              <Plus size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {items.map(campaign => {
+                        const badgeStyle = getChannelBadgeStyle(campaign.channel);
+                        const views = Number(campaign.viewsCount) || 0;
+                        const isNotTrackable = Boolean(campaign.viewsNotTrackable);
+                        const tracking = getTrackingStatusInfo(campaign.sentDate, campaign.trackingDays);
+                        const needsViews = !isNotTrackable && tracking.state === 'completed' && views === 0;
+                        const recipientRows: CampaignRecipientProgress[] = (campaign.sentTo || []).map(rec => {
+                          const found = (campaign.recipientProgress || []).find(r => r.recipient.toLowerCase() === rec.toLowerCase());
+                          return found
+                            ? { ...found, recipient: rec }
+                            : { recipient: rec, done: false, sentDate: campaign.sentDate || '', viewsCount: 0, viewsUpdatedAt: '' };
+                        });
+
+                        return (
+                          <div
+                            key={campaign.id}
+                            draggable={canUserEdit}
+                            onDragStart={(e) => {
+                              if (!canUserEdit) return;
+                              setDraggedCampaignId(campaign.id);
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', campaign.id);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedCampaignId(null);
+                              setDragOverDateKey(null);
+                            }}
+                            style={{
+                              background: 'var(--panel-bg)',
+                              border: `1px solid ${needsViews ? '#f59e0b' : 'var(--border)'}`,
+                              borderLeft: `3px solid ${badgeStyle.color as string}`,
+                              borderRadius: '10px',
+                              padding: '0.7rem 0.75rem',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '0.5rem',
+                              cursor: canUserEdit ? 'grab' : 'default',
+                              opacity: draggedCampaignId === campaign.id ? 0.45 : 1,
+                              transition: 'opacity 0.15s ease'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                              <span style={{ fontSize: '0.66rem', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: badgeStyle.background, color: badgeStyle.color }}>
+                                {campaign.channel || 'Comm'}
+                              </span>
+                            </div>
+
+                            <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)', display: 'block', lineHeight: 1.3 }}>
+                              {campaign.name}
+                            </strong>
+
+                            {recipientRows.length > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                {recipientRows.map(rec => (
+                                  <button
+                                    key={rec.recipient}
+                                    type="button"
+                                    disabled={!canUserEdit}
+                                    onClick={() => updateRecipientRow(campaign, rec.recipient, {
+                                      done: !rec.done,
+                                      sentDate: !rec.done && !rec.sentDate ? (campaign.sentDate || new Date().toISOString().slice(0, 10)) : rec.sentDate
+                                    })}
+                                    style={{
+                                      fontSize: '0.66rem',
+                                      fontWeight: 600,
+                                      padding: '1px 6px',
+                                      borderRadius: '999px',
+                                      cursor: canUserEdit ? 'pointer' : 'default',
+                                      background: rec.done ? 'rgba(16, 185, 129, 0.14)' : 'rgba(123, 97, 255, 0.1)',
+                                      color: rec.done ? '#059669' : 'var(--primary)',
+                                      border: `1px solid ${rec.done ? 'rgba(16, 185, 129, 0.3)' : 'rgba(123, 97, 255, 0.25)'}`
+                                    }}
+                                  >
+                                    {rec.done ? '✓ ' : ''}{rec.recipient}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '0.35rem', borderTop: '1px solid var(--border)' }}>
+                              <div>
+                                {isNotTrackable ? (
+                                  <span style={{ fontSize: '0.68rem', fontWeight: 600, padding: '2px 7px', borderRadius: '999px', background: 'var(--bg-secondary)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>
+                                    Views Not Tracked
+                                  </span>
+                                ) : isFuture && views === 0 ? (
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#6366f1' }}>Scheduled</span>
+                                ) : canUserEdit ? (
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      defaultValue={views}
+                                      key={`kb-${campaign.id}-views-${views}`}
+                                      onBlur={(e) => handleCampaignViewsUpdate(campaign, e.target.value)}
+                                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                                      style={{
+                                        width: '64px',
+                                        padding: '2px 6px',
+                                        fontSize: '0.75rem',
+                                        fontWeight: 600,
+                                        border: `1px solid ${needsViews ? '#f59e0b' : 'var(--border)'}`,
+                                        borderRadius: '6px',
+                                        background: 'var(--bg-primary)',
+                                        color: 'var(--text-primary)'
+                                      }}
+                                    />
+                                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>views</span>
+                                  </div>
+                                ) : (
+                                  <span style={{ fontSize: '0.74rem', fontWeight: 600 }}>{views.toLocaleString()} views</span>
+                                )}
+                              </div>
+                              {canUserEdit && (
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                  <button type="button" onClick={() => openEditFeature(campaign)} title="Edit campaign" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '3px' }}>
+                                    <Edit3 size={13} />
+                                  </button>
+                                  <button type="button" onClick={() => handleFeatureDelete(campaign)} title="Delete campaign" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger, #ef4444)', padding: '3px' }}>
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+              );
+            })() : (
               <div style={{ position: 'relative', paddingLeft: '36px', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
                 {/* Vertical timeline spine */}
                 <div style={{
@@ -703,7 +1081,8 @@ export const CampaignBuilder: React.FC = () => {
                           const badgeStyle = getChannelBadgeStyle(campaign.channel);
                           const tracking = getTrackingStatusInfo(campaign.sentDate, campaign.trackingDays);
                           const views = Number(campaign.viewsCount) || 0;
-                          const needsViews = tracking.state === 'completed' && views === 0;
+                          const isNotTrackable = Boolean(campaign.viewsNotTrackable);
+                          const needsViews = !isNotTrackable && tracking.state === 'completed' && views === 0;
                           const isExpanded = expandedCampaignId === campaign.id;
                           const rowBorderColor = needsViews ? '#f59e0b' : isExpanded ? 'var(--primary)' : 'var(--border)';
                           return (
@@ -722,15 +1101,15 @@ export const CampaignBuilder: React.FC = () => {
                               <div
                                 onClick={() => setExpandedCampaignId(isExpanded ? null : campaign.id)}
                                 style={{
-                                  display: 'flex',
+                                  display: 'grid',
+                                  gridTemplateColumns: '16px 80px minmax(200px, 1.35fr) minmax(180px, 1fr) 170px',
                                   alignItems: 'center',
-                                  flexWrap: 'wrap',
-                                  gap: '10px',
+                                  gap: '12px',
                                   padding: '0.55rem 0.85rem',
                                   cursor: 'pointer'
                                 }}
                               >
-                                {isExpanded ? <ChevronUp size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} /> : <ChevronDown size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />}
+                                {isExpanded ? <ChevronUp size={14} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />}
                                 <span style={{
                                   fontSize: '0.68rem',
                                   fontWeight: 700,
@@ -738,14 +1117,15 @@ export const CampaignBuilder: React.FC = () => {
                                   borderRadius: '999px',
                                   background: badgeStyle.background,
                                   color: badgeStyle.color,
-                                  minWidth: '62px',
-                                  textAlign: 'center'
+                                  width: '76px',
+                                  textAlign: 'center',
+                                  justifySelf: 'start'
                                 }}>
                                   {campaign.channel || 'Comm'}
                                 </span>
 
-                                <div style={{ minWidth: '180px', flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: '1px' }}>
-                                  <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>
+                                <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                                  <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={campaign.name}>
                                     {campaign.name}
                                   </strong>
                                   <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
@@ -755,7 +1135,7 @@ export const CampaignBuilder: React.FC = () => {
                                 </div>
 
                                 {/* Inline clickable recipient chips */}
-                                <div onClick={e => e.stopPropagation()} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', flex: '1 1 160px' }}>
+                                <div onClick={e => e.stopPropagation()} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', minWidth: 0 }}>
                                   {recipientRows.map(rec => (
                                     <button
                                       key={rec.recipient}
@@ -782,8 +1162,26 @@ export const CampaignBuilder: React.FC = () => {
                                 </div>
 
                                 {/* Inline views */}
-                                <div onClick={e => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
-                                  {isFuture && views === 0 ? (
+                                <div onClick={e => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
+                                  {isNotTrackable ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => canUserEdit && handleToggleViewsNotTrackable(campaign)}
+                                      title={canUserEdit ? 'Views marked as not trackable — click to enable tracking' : 'Views cannot be tracked'}
+                                      style={{
+                                        fontSize: '0.7rem',
+                                        fontWeight: 600,
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        background: 'var(--bg-secondary)',
+                                        color: 'var(--text-muted)',
+                                        border: '1px solid var(--border)',
+                                        cursor: canUserEdit ? 'pointer' : 'default'
+                                      }}
+                                    >
+                                      Views Not Tracked
+                                    </button>
+                                  ) : isFuture && views === 0 ? (
                                     <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#6366f1' }}>Scheduled</span>
                                   ) : canUserEdit ? (
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -1000,10 +1398,11 @@ export const CampaignBuilder: React.FC = () => {
                     type="number"
                     min={1}
                     max={365}
+                    disabled={Boolean(featureEditor.viewsNotTrackable)}
                     value={featureEditor.trackingDays ?? 7}
                     onChange={event => setFeatureEditor({ ...featureEditor, trackingDays: Math.max(1, Number(event.target.value) || 1) })}
                   />
-                  {featureEditor.sentDate && (
+                  {featureEditor.sentDate && !featureEditor.viewsNotTrackable && (
                     <small style={{ color: 'var(--text-muted)', fontSize: '0.72rem', marginTop: '3px', display: 'block' }}>
                       Update views until {formatDate(getTrackingStatusInfo(featureEditor.sentDate, featureEditor.trackingDays).endDate)}
                     </small>
@@ -1014,6 +1413,7 @@ export const CampaignBuilder: React.FC = () => {
                   <input
                     type="number"
                     min={0}
+                    disabled={Boolean(featureEditor.viewsNotTrackable)}
                     value={featureEditor.viewsCount ?? 0}
                     onChange={event => setFeatureEditor({
                       ...featureEditor,
@@ -1021,6 +1421,15 @@ export const CampaignBuilder: React.FC = () => {
                       viewsUpdatedAt: new Date().toISOString()
                     })}
                   />
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginTop: '8px', fontSize: '0.76rem', fontWeight: 500, cursor: 'pointer', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(featureEditor.viewsNotTrackable)}
+                      onChange={event => setFeatureEditor({ ...featureEditor, viewsNotTrackable: event.target.checked })}
+                      style={{ width: '15px', height: '15px', flexShrink: 0, margin: 0, cursor: 'pointer', accentColor: 'var(--primary)' }}
+                    />
+                    <span>Views not tracked</span>
+                  </label>
                 </div>
               </div>
               <div className="campaign-form-grid" style={{ marginTop: 14 }}>
