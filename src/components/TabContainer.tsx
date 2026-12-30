@@ -13,6 +13,7 @@ interface TabContainerProps {
   onExportFeedbackCSV?: () => void;
   onImportCSVClick?: () => void;
   filterComponent?: React.ReactNode;
+  rightExtra?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -27,6 +28,7 @@ export const TabContainer: React.FC<TabContainerProps> = ({
   onExportFeedbackCSV,
   onImportCSVClick,
   filterComponent,
+  rightExtra,
   children
 }) => {
   const { canUserEdit } = useDashboard();
@@ -77,6 +79,7 @@ export const TabContainer: React.FC<TabContainerProps> = ({
         </div>
 
         <div className="toolbar-right">
+          {rightExtra}
           {onImportCSVClick && canUserEdit && (
             <button className="btn btn-secondary btn-sm" onClick={onImportCSVClick} title="Import CSV data">
               <Upload size={14} /> Import

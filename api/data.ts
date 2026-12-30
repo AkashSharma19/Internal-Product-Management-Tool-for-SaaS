@@ -8628,6 +8628,218 @@ Respond ONLY with clean, raw HTML string. Do not wrap it in any markdown code bl
       }
     }
 
+    if (action === 'analytics-ai-summary' || action === 'analytics-ai-query') {
+      try {
+        await connectToDatabase();
+        const GlobalSettings = modelsMap['settings'];
+        const geminiSetting: any =
+          (await GlobalSettings.findOne(wsScope({ key: 'geminiApiKey' })).lean()) ||
+          (await GlobalSettings.findOne({ key: 'geminiApiKey' }).lean());
+        const apiKey = geminiSetting?.value || process.env.GEMINI_API_KEY;
+        if (!apiKey || !String(apiKey).trim()) {
+          return res.status(400).json({
+            success: false,
+            error: 'Gemini API Key is not configured. Please add it in Configuration → Integrations → Gemini Settings.'
+          });
+        }
+        const modelSetting: any =
+          (await GlobalSettings.findOne(wsScope({ key: 'geminiModel' })).lean()) ||
+          (await GlobalSettings.findOne({ key: 'geminiModel' }).lean());
+        const selectedModel = modelSetting?.value || 'gemini-1.5-flash-latest';
+
+        if (action === 'analytics-ai-summary') {
+          const { summary, filters } = data || {};
+          if (!summary) {
+            return res.status(400).json({ success: false, error: 'summary payload is required' });
+          }
+
+          const compactContext = {
+            filters: filters || {},
+            kpis: {
+              total: summary.total,
+              released: summary.released,
+              active: summary.active,
+              cancelled: summary.cancelled,
+              overdue: summary.overdue,
+              blockers: summary.blockers,
+              releaseRate: summary.releaseRate,
+              onTimeRate: summary.onTimeRate,
+              avgCycleDays: summary.avgCycleDays,
+              avgCycleHours: summary.avgCycleHours,
+              kpiDeltas: summary.kpiDeltas || null
+            },
+            agingRows: summary.agingRows || [],
+            stageRows: summary.stageRows || [],
+            topProducts: (summary.productRows || []).slice(0, 6),
+            topClickupStatuses: (summary.clickupStatusRows || []).slice(0, 8),
+            topOverduePocs: [...(summary.milestonePocRows || [])]
+              .sort((a: any, b: any) => (b.overdue || 0) - (a.overdue || 0))
+              .slice(0, 5),
+            campaignAnalytics: summary.campaignAnalytics ? {
+              totalCampaigns: summary.campaignAnalytics.totalCampaigns,
+              trackingActiveCount: summary.campaignAnalytics.trackingActiveCount,
+              trackingCompletedCount: summary.campaignAnalytics.trackingCompletedCount,
+              totalViews: summary.campaignAnalytics.totalViews
+            } : null
+          };
+
+          const prompt = `You are a sharp SaaS Product Operations Analyst reviewing the Analytics dashboard for Product Ship.
+Analyze ONLY the exact numbers in the JSON below (never invent numbers). Return a concise JSON object with:
+{
+  "headline": "One crisp 12-18 word executive takeaway summarizing overall delivery health right now",
+  "bullets": ["3 short data-backed insights citing exact numbers (velocity, release rate, ClickUp/stage bottlenecks, or campaigns)"],
+  "risks": ["2 urgent risks (e.g. 30+ stale tasks, overdue milestones, active blockers, or specific POC/product overload)"],
+  "nextAction": "One concrete recommended action for the team this week"
+}
+
+Analytics Snapshot:
+${JSON.stringify(compactContext)}`;
+
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${apiKey}`;
+          const response = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.25 }
+            })
+          });
+          if (!response.ok) {
+            const errText = await response.text();
+            return res.status(response.status).json({ success: false, error: `Gemini API Error: ${errText}` });
+          }
+          const resData = await response.json();
+          const generatedText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+          try {
+            const parsed = JSON.parse(generatedText);
+            return res.status(200).json({ success: true, insight: parsed });
+          } catch {
+            return res.status(500).json({ success: false, error: 'Failed to parse AI summary JSON.' });
+          }
+        }
+
+        if (action === 'analytics-ai-query') {
+          const {
+            question,
+            summary,
+            availableProducts = [],
+            availableSources = [],
+            availableClickupStatuses = [],
+            availableMilestonePocs = []
+          } = data || {};
+          if (!question || !String(question).trim()) {
+            return res.status(400).json({ success: false, error: 'question is required' });
+          }
+
+          const rolesSetting: any = await GlobalSettings.findOne(wsScope({ key: 'clickupMemberRoles' })).lean();
+          let clickupMemberRoles: Record<string, string[]> = {};
+          try {
+            const parsed = JSON.parse(rolesSetting?.value || '{}');
+            if (parsed && typeof parsed === 'object') clickupMemberRoles = parsed;
+          } catch {}
+
+          const compactSummary = summary ? {
+            kpis: {
+              total: summary.total,
+              released: summary.released,
+              active: summary.active,
+              cancelled: summary.cancelled,
+              overdue: summary.overdue,
+              blockers: summary.blockers,
+              releaseRate: summary.releaseRate,
+              onTimeRate: summary.onTimeRate,
+              avgCycleDays: summary.avgCycleDays,
+              avgCycleHours: summary.avgCycleHours,
+              kpiDeltas: summary.kpiDeltas || null
+            },
+            stageRows: summary.stageRows || [],
+            agingRows: summary.agingRows || [],
+            productRows: (summary.productRows || []).slice(0, 10),
+            sourceRows: summary.sourceRows || [],
+            clickupStatusRows: (summary.clickupStatusRows || []).slice(0, 12),
+            milestonePocRows: (summary.milestonePocRows || []).slice(0, 25),
+            campaignAnalytics: summary.campaignAnalytics || null
+          } : null;
+
+          const prompt = `You are an AI Product Operations Analyst inside Product Ship's Analytics page.
+Given a user's question and the workspace's live Analytics JSON + team role mapping, decide whether the user wants:
+- mode = "answer": an analytical / evaluative / comparison / performance answer (e.g. "How is my Release team doing?", "Who has the most overdue tasks?", "Why is cycle time high?", "Which product has the most blockers?"). Answer using ONLY the exact numbers in the JSON below!
+- mode = "filter": a task list lookup (e.g. "Show tasks stuck 30+ days stale", "Blocked active tasks", "Tasks in Testing over 15 days", "Overdue Dev milestones").
+
+Available drill-down filter values:
+- rowProduct: ${JSON.stringify(availableProducts)}
+- rowSource: ${JSON.stringify(availableSources)}
+- rowClickupStatus (uppercase): ${JSON.stringify(availableClickupStatuses)}
+- rowMilestonePoc: ${JSON.stringify(availableMilestonePocs)}
+- ageRange: "0-7d" | "8-14d" | "15-30d" | "30d+"
+- stageIndex: 0 (Specs) | 1 (UI/UX) | 2 (Review) | 3 (Dev) | 4 (Release)
+- bucket: "all" | "active" | "released" | "cancelled" | "overdue" | "blockers" | "aging" | "stage" | "milestone-poc" | "campaigns"
+- milestoneFilter (when bucket="milestone-poc"): "assigned" | "completed" | "overdue"
+- campaignFilter (when bucket="campaigns"): "tracking-active" | "tracking-completed"
+
+Team Milestone Roles (clickupMemberRoles):
+${JSON.stringify(clickupMemberRoles)}
+
+Live Analytics Data:
+${JSON.stringify(compactSummary)}
+
+Return valid JSON in this exact shape:
+{
+  "mode": "answer" | "filter",
+  "answer": "If mode='answer', a crisp 1-2 sentence direct answer citing exact numbers; if mode='filter', empty string",
+  "bullets": ["If mode='answer', 2-4 concise data-backed bullet points; else []"],
+  "queryConfig": {
+    "title": "Short human-readable modal title for the matching task list",
+    "bucket": "...",
+    "rowProduct": "optional exact match",
+    "rowSource": "optional exact match",
+    "rowClickupStatus": "optional exact match",
+    "ageRange": "optional",
+    "stageIndex": null,
+    "rowMilestonePoc": "optional exact match",
+    "milestoneFilter": "optional",
+    "campaignFilter": "optional",
+    "campaignChannel": "optional",
+    "explanation": "1 short sentence explaining which filter matches"
+  }
+}
+
+User question: "${String(question).trim()}"`;
+
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${apiKey}`;
+          const response = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.15 }
+            })
+          });
+          if (!response.ok) {
+            const errText = await response.text();
+            return res.status(response.status).json({ success: false, error: `Gemini API Error: ${errText}` });
+          }
+          const resData = await response.json();
+          const generatedText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+          try {
+            const parsed = JSON.parse(generatedText);
+            return res.status(200).json({
+              success: true,
+              mode: parsed.mode === 'answer' ? 'answer' : 'filter',
+              answer: parsed.answer || '',
+              bullets: Array.isArray(parsed.bullets) ? parsed.bullets : [],
+              queryConfig: parsed.queryConfig || parsed
+            });
+          } catch {
+            return res.status(500).json({ success: false, error: 'Failed to parse AI query JSON.' });
+          }
+        }
+      } catch (err: any) {
+        console.error('Analytics AI error:', err);
+        return res.status(500).json({ success: false, error: err.message || 'Analytics AI request failed.' });
+      }
+    }
+
     if (action === 'clickup-post-comment') {
       try {
         await connectToDatabase();

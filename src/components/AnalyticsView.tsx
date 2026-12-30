@@ -10,7 +10,11 @@ import {
   X,
   XCircle,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Sparkles,
+  Send,
+  Copy,
+  Check
 } from 'lucide-react';
 import { TabContainer } from './TabContainer';
 import { useDashboard } from '../context/DashboardContext';
@@ -130,6 +134,28 @@ export const AnalyticsView: React.FC = () => {
   const [drilldownPage, setDrilldownPage] = useState(1);
   const [drilldownTotalPages, setDrilldownTotalPages] = useState(1);
   const [drilldownTotalItems, setDrilldownTotalItems] = useState(0);
+
+  // AI Executive Summary & Ask Analytics state
+  const [aiInsight, setAiInsight] = useState<{
+    headline: string;
+    bullets: string[];
+    risks: string[];
+    nextAction: string;
+  } | null>(null);
+  const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
+  const [aiSummaryError, setAiSummaryError] = useState<string | null>(null);
+  const [aiCopied, setAiCopied] = useState(false);
+
+  const [aiQuestion, setAiQuestion] = useState('');
+  const [aiQueryLoading, setAiQueryLoading] = useState(false);
+  const [aiQueryError, setAiQueryError] = useState<string | null>(null);
+  const [aiQueryNote, setAiQueryNote] = useState<string | null>(null);
+  const [aiAnswerResult, setAiAnswerResult] = useState<{
+    answer: string;
+    bullets: string[];
+    cfg?: DrilldownConfig;
+  } | null>(null);
+  const [showAiPanel, setShowAiPanel] = useState(false);
   const [tableSorts, setTableSorts] = useState<Record<string, { field: string; asc: boolean }>>({});
 
   const toggleTableSort = (tableKey: string, field: string, defaultAsc = false) => {
@@ -256,6 +282,125 @@ export const AnalyticsView: React.FC = () => {
       setDrilldownLoading(false);
     }
   }, [buildBaseParams]);
+
+  const getApiHeaders = () => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-workspace-id': localStorage.getItem('active-workspace-id') || 'ws-default'
+    };
+    const userId = localStorage.getItem('logged-in-user-id');
+    const authToken = localStorage.getItem('auth-token');
+    if (userId) headers['x-user-id'] = userId;
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    return headers;
+  };
+
+  const handleGenerateAiSummary = async () => {
+    if (!summary || aiSummaryLoading) return;
+    setAiSummaryLoading(true);
+    setAiSummaryError(null);
+    try {
+      const res = await fetch('/api/data', {
+        method: 'POST',
+        headers: getApiHeaders(),
+        body: JSON.stringify({
+          action: 'analytics-ai-summary',
+          data: {
+            summary,
+            filters: { datePreset, productFilter, sourceFilter, superPriorityOnly }
+          }
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setAiSummaryError(json.error || 'Failed to generate AI summary.');
+      } else {
+        setAiInsight(json.insight || null);
+      }
+    } catch (err: any) {
+      setAiSummaryError(err.message || 'Network error.');
+    } finally {
+      setAiSummaryLoading(false);
+    }
+  };
+
+  const handleCopyAiSummary = () => {
+    if (!aiInsight) return;
+    const lines = [
+      `*Analytics Summary:* ${aiInsight.headline}`,
+      '',
+      '*Key Insights:*',
+      ...(aiInsight.bullets || []).map(b => `• ${b}`),
+      '',
+      '*Risks:*',
+      ...(aiInsight.risks || []).map(r => `• ${r}`),
+      '',
+      `*Recommended Next Action:* ${aiInsight.nextAction}`
+    ].join('\n');
+    navigator.clipboard.writeText(lines);
+    setAiCopied(true);
+    setTimeout(() => setAiCopied(false), 2000);
+  };
+
+  const handleAskAnalytics = async (customQuestion?: string) => {
+    const q = (customQuestion ?? aiQuestion).trim();
+    if (!q || !summary || aiQueryLoading) return;
+    if (customQuestion) setAiQuestion(customQuestion);
+    setAiQueryLoading(true);
+    setAiQueryError(null);
+    setAiQueryNote(null);
+    setAiAnswerResult(null);
+    try {
+      const res = await fetch('/api/data', {
+        method: 'POST',
+        headers: getApiHeaders(),
+        body: JSON.stringify({
+          action: 'analytics-ai-query',
+          data: {
+            question: q,
+            summary,
+            availableProducts: (summary.productRows || []).map(r => r.name),
+            availableSources: (summary.sourceRows || []).map(r => r.name),
+            availableClickupStatuses: (summary.clickupStatusRows || []).map(r => r.status),
+            availableMilestonePocs: (summary.milestonePocRows || []).map(r => r.poc)
+          }
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.queryConfig) {
+        setAiQueryError(json.error || 'Could not interpret that question.');
+        return;
+      }
+      const qc = json.queryConfig;
+      const cfg: DrilldownConfig = {
+        title: qc.title || `AI: ${q}`,
+        bucket: qc.bucket || 'all',
+        rowProduct: qc.rowProduct || undefined,
+        rowSource: qc.rowSource || undefined,
+        rowClickupStatus: qc.rowClickupStatus || undefined,
+        ageRange: qc.ageRange || undefined,
+        stageIndex: typeof qc.stageIndex === 'number' ? qc.stageIndex : undefined,
+        rowMilestonePoc: qc.rowMilestonePoc || undefined,
+        milestoneFilter: qc.milestoneFilter || undefined,
+        campaignFilter: qc.campaignFilter || undefined,
+        campaignChannel: qc.campaignChannel || undefined
+      };
+      if (json.mode === 'answer' && json.answer) {
+        setAiAnswerResult({
+          answer: json.answer,
+          bullets: Array.isArray(json.bullets) ? json.bullets : [],
+          cfg: qc.bucket ? cfg : undefined
+        });
+      } else {
+        if (qc.explanation) setAiQueryNote(qc.explanation);
+        openDrilldown(cfg);
+      }
+    } catch (err: any) {
+      setAiQueryError(err.message || 'Network error.');
+    } finally {
+      setAiQueryLoading(false);
+    }
+  };
 
   const openDrilldown = (cfg: DrilldownConfig, count?: number) => {
     if (count !== undefined && count <= 0) return;
@@ -433,12 +578,239 @@ export const AnalyticsView: React.FC = () => {
           </button>
         </div>
       }
+      rightExtra={
+        <button
+          type="button"
+          onClick={() => setShowAiPanel(prev => !prev)}
+          className="btn btn-sm"
+          title="Open AI Analytics Assistant"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            height: '32px',
+            padding: '0 12px',
+            borderRadius: '8px',
+            fontWeight: 700,
+            fontSize: '0.78rem',
+            cursor: 'pointer',
+            border: '1px solid rgba(123, 97, 255, 0.45)',
+            background: showAiPanel ? 'var(--primary)' : 'rgba(123, 97, 255, 0.1)',
+            color: showAiPanel ? '#ffffff' : 'var(--primary)',
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <Sparkles size={14} />
+          Ask AI
+        </button>
+      }
     >
       {loading || !summary ? (
         <AnalyticsSkeleton />
       ) : (
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1rem 1.25rem 2rem 1.25rem' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          {/* 0. AI Ask & Executive Summary Strip (toggled from top-right Ask AI button) */}
+          {showAiPanel && (
+          <div style={{
+            border: '1px solid rgba(123, 97, 255, 0.28)',
+            borderRadius: '10px',
+            background: 'linear-gradient(135deg, rgba(123, 97, 255, 0.05) 0%, rgba(16, 185, 129, 0.03) 100%)',
+            padding: '0.75rem 0.9rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.65rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--primary)', fontWeight: 700, fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                <Sparkles size={15} />
+                <span>Ask Analytics</span>
+              </div>
+              <form
+                onSubmit={(e) => { e.preventDefault(); void handleAskAnalytics(); }}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: '240px' }}
+              >
+                <input
+                  type="text"
+                  value={aiQuestion}
+                  onChange={(e) => setAiQuestion(e.target.value)}
+                  placeholder="Ask in plain English (e.g. 'Coach LMS tasks stuck in Testing 15+ days' or 'Overdue tasks for Akash Sharma')..."
+                  style={{
+                    flex: 1,
+                    height: '32px',
+                    padding: '0 10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--panel-bg)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.78rem',
+                    outline: 'none'
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={aiQueryLoading || !aiQuestion.trim()}
+                  className="btn btn-primary btn-sm"
+                  style={{ height: '32px', padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}
+                >
+                  <Send size={12} />
+                  {aiQueryLoading ? 'Thinking...' : 'Ask'}
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={() => void handleGenerateAiSummary()}
+                disabled={aiSummaryLoading}
+                className="btn btn-secondary btn-sm"
+                style={{ height: '32px', padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: '5px', borderColor: 'rgba(123, 97, 255, 0.35)', color: 'var(--primary)', whiteSpace: 'nowrap' }}
+              >
+                <Sparkles size={13} className={aiSummaryLoading ? 'animate-spin' : ''} />
+                {aiSummaryLoading ? 'Summarizing...' : aiInsight ? 'Refresh AI Summary' : 'AI Executive Summary'}
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>Try:</span>
+              {[
+                'Tasks stuck 30+ days stale',
+                'Blocked active tasks',
+                'Tasks in Testing over 15 days',
+                'Overdue Dev milestones'
+              ].map(sample => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => void handleAskAnalytics(sample)}
+                  style={{
+                    fontSize: '0.68rem',
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--panel-bg)',
+                    color: 'var(--text-secondary)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {sample}
+                </button>
+              ))}
+              {aiQueryNote && (
+                <span style={{ fontSize: '0.72rem', color: 'var(--primary)', fontWeight: 600, marginLeft: 'auto' }}>
+                  {aiQueryNote}
+                </span>
+              )}
+            </div>
+
+            {(aiQueryError || aiSummaryError) && (
+              <div style={{ fontSize: '0.75rem', color: '#ef4444', fontWeight: 600 }}>
+                {aiQueryError || aiSummaryError}
+              </div>
+            )}
+
+            {aiAnswerResult && (
+              <div style={{
+                background: 'var(--panel-bg)',
+                border: '1px solid rgba(123, 97, 255, 0.3)',
+                borderRadius: '8px',
+                padding: '0.75rem 0.9rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.45rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.4 }}>
+                    {aiAnswerResult.answer}
+                  </div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    {aiAnswerResult.cfg && (
+                      <button
+                        type="button"
+                        onClick={() => openDrilldown(aiAnswerResult.cfg!)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '3px 9px', fontSize: '0.72rem', color: 'var(--primary)', borderColor: 'rgba(123, 97, 255, 0.35)' }}
+                      >
+                        View Matching Tasks →
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAiAnswerResult(null)}
+                      title="Dismiss answer"
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '2px' }}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+                {aiAnswerResult.bullets.length > 0 && (
+                  <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.76rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    {aiAnswerResult.bullets.map((b, i) => <li key={i}>{b}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {aiInsight && (
+              <div style={{
+                background: 'var(--panel-bg)',
+                border: '1px solid var(--border)',
+                borderRadius: '8px',
+                padding: '0.8rem 0.95rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.55rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.35 }}>
+                    {aiInsight.headline}
+                  </div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      onClick={handleCopyAiSummary}
+                      className="btn btn-secondary btn-sm"
+                      style={{ padding: '3px 9px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      {aiCopied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy</>}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAiInsight(null)}
+                      title="Dismiss summary"
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '2px' }}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
+                  <div>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      Key Insights
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.78rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      {(aiInsight.bullets || []).map((b, i) => <li key={i}>{b}</li>)}
+                    </ul>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', color: '#ef4444', marginBottom: '4px' }}>
+                      Risks & Bottlenecks
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.78rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      {(aiInsight.risks || []).map((r, i) => <li key={i}>{r}</li>)}
+                    </ul>
+                    {aiInsight.nextAction && (
+                      <div style={{ marginTop: '6px', fontSize: '0.76rem', fontWeight: 600, color: 'var(--primary)' }}>
+                        Next: {aiInsight.nextAction}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          )}
+
           {/* 1. Top KPI Strip */}
           <div style={{
             display: 'grid',
