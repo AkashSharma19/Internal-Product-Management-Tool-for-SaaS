@@ -8,16 +8,17 @@ Welcome to the **Internal Product Management Tool Wiki**. This document provides
 1. [Overview & Tech Stack](#1-overview--tech-stack)
 2. [Directory Structure](#2-directory-structure)
 3. [Database Models & Schemas](#3-database-models--schemas)
-4. [State Management & Data Flow](#4-state-management--data-flow)
+4. [State Management & Multi-Workspace Flow](#4-state-management--multi-workspace-flow)
 5. [Frontend Components & View Modes](#5-frontend-components--view-modes)
 6. [Feature Preview Drawer (ProductDetailView)](#6-feature-preview-drawer-productdetailview)
 7. [API Routes & Serverless Actions](#7-api-routes--serverless-actions)
-8. [ClickUp Integration & Webhooks](#8-clickup-integration--webhooks)
+8. [ClickUp Integration, Webhooks & Notifications](#8-clickup-integration-webhooks--notifications)
 9. [Design System & Theme Tokens](#9-design-system--theme-tokens)
 10. [Boat Bot Scratchpad & Sharable Calendar Configuration](#10-boat-bot-scratchpad--sharable-calendar-configuration)
 11. [Developer Setup & High-Performance Local Architecture](#11-developer-setup--high-performance-local-architecture)
 12. [Dockerization, Amazon ECR & Automated Schedulers](#12-dockerization-amazon-ecr--automated-schedulers)
-13. [Type Checking, Linting & Troubleshooting Guide](#13-type-checking-linting--troubleshooting-guide)
+13. [Type Checking, Testing & Troubleshooting Guide](#13-type-checking-testing--troubleshooting-guide)
+14. [Discussion Area & Multi-Blocker Resolution System](#14-discussion-area--multi-blocker-resolution-system)
 
 ---
 
@@ -38,57 +39,95 @@ The **Internal Product Management Tool** is a web application designed for track
 ## 2. Directory Structure
 
 ```
-Internal Product Tool/
+Internal-Product-Management-Tool-for-SaaS/
 ├── .agents/                        # AI Customization & Knowledge Root
 │   ├── AGENTS.md                   # Workspace-scoped rules & architectural overview
 │   └── skills/
 │       └── repository_knowledge/
 │           └── SKILL.md            # Auto-discovered repository knowledge skill
 ├── api/                            # Backend API Endpoints (Vercel Serverless & Node server)
-│   ├── data.ts                     # Unified API handler for GET/POST/PUT/DELETE & AI features
-│   ├── webhook.ts                  # ClickUp incoming Webhook receiver & synchronizer
+│   ├── data.ts                     # Unified API handler (CRUD, Analytics, AI, Auth, Notifications)
+│   ├── webhook.ts                  # ClickUp & Coach LMS Webhook receiver + audit/notification dispatch
 │   └── lib/
 │       ├── db.ts                   # High-performance Mongoose connection pooling helper
-│       └── models.ts               # Mongoose schemas & TypeScript collection models
+│       ├── models.ts               # Mongoose schemas & TypeScript collection models
+│       ├── notifications.ts        # Notification Bell dispatcher (owner + task stakeholders)
+│       ├── productShipSync.ts      # Bidirectional Coach LMS / ProductShip sync helpers
+│       ├── stakeholderHelpers.ts   # Stakeholder meeting routing & normalization
+│       ├── tenantScope.ts          # Multi-workspace tenant scoping & default migration
+│       └── workspaceContext.ts     # Session token, Google OAuth & workspace membership resolver
 ├── docs/
 │   ├── CI_CD_ECR.md                # Amazon ECR container build & push pipeline instructions
+│   ├── MILESTONE_POC_AUTO_ASSIGNMENT.md # Milestone POC role-matching & suggestion design
+│   ├── PORTAL_BIDIRECTIONAL_SYNC_CONTRACT.md # Coach LMS <-> ProductShip sync contract
 │   └── PROJECT_WIKI.md             # Primary comprehensive system wiki
 ├── Dockerfile                      # Multi-stage production container build (Node 22 Alpine)
-├── public/                         # Static public assets & favicons
+├── public/                         # Static public assets, favicons & workspace logos
 ├── scripts/
 │   └── build-and-push-ecr.sh       # Local ECR build, tag and push automation script
 ├── server/
-│   └── server.ts                   # Node.js HTTP server, SPA static file server & email digest daemon
+│   └── server.ts                   # Node.js HTTP server, SPA static file server & digest/outbox daemons
 ├── src/
-│   ├── App.tsx                     # Main App component, navigation, command search & auth guard
+│   ├── App.tsx                     # Main App shell, sidebar, Notification Bell drawer, Auth & Workspace guard
 │   ├── index.css                   # Master CSS Design System, theme variables & animations
 │   ├── mockData.ts                 # Initial fallback mock dataset
 │   ├── types.ts                    # TypeScript interfaces for all data structures
+│   ├── constants/
+│   │   └── tabs.ts                 # Canonical tab registry, URL slug mapping & visibility defaults
 │   ├── components/
-│   │   ├── CalendarView.tsx        # Interactive Master Calendar (Month view, source filters)
-│   │   ├── ConfigSection.tsx       # Admin configuration, user roles, integrations & form builder
-│   │   ├── DashboardOverview.tsx   # Executive analytics dashboard & PDF/CSV report exports
+│   │   ├── AnalyticsView.tsx       # Executive Analytics (MoM KPIs, Heatmap, POC perf, AI Ask)
+│   │   ├── CalendarView.tsx        # Interactive Master Calendar (Month/Week view, source filters)
+│   │   ├── CampaignBuilder.tsx     # Comms & Campaign occurrence builder and tracking
+│   │   ├── ConfigSection.tsx       # Admin configuration, ClickUp Team roles, integrations & form builder
+│   │   ├── DashboardOverview.tsx   # Executive dashboard, POC breakdown & Weekly Doc report
+│   │   ├── DeletedTasksView.tsx    # Soft-deleted items trash & restore manager
+│   │   ├── LandingPage.tsx         # Public marketing/landing page
+│   │   ├── LandingScreens.tsx      # Interactive landing screen previews
+│   │   ├── MyTasksView.tsx         # Personal & role-scoped task queue with triage pills
 │   │   ├── PublicFeedbackForm.tsx  # Dynamic public feedback form renderer & Google OAuth guard
 │   │   ├── ReleaseNotes.tsx        # SaaS product release notes and version changelog viewer
 │   │   ├── RichTextEditor.tsx      # Rich text and specifications editor with HTML rendering
 │   │   ├── StickyNotesBot.tsx      # Boat Bot Scratchpad & sticky notes sidebar
-│   │   ├── TabContainer.tsx        # Dynamic tab navigation container
-│   │   ├── Tables.tsx              # Core data tables, modals, ProductDetailView drawer & CustomDatePicker
+│   │   ├── TabContainer.tsx        # Standard full-canvas sheet toolbar & search container
 │   │   ├── TeamView.tsx            # Team workload breakdown & POC capacity viewer
-│   │   └── common/
-│   │       ├── PixelBlast.tsx      # Interactive Three.js/OGL particle canvas background
-│   │       └── PixelBlast.css
+│   │   ├── WeeklyReportModal.tsx   # Weekly update document generator
+│   │   ├── common/
+│   │   │   ├── PixelBlast.tsx      # Interactive Three.js/OGL particle canvas background
+│   │   │   ├── ProductDetailView.tsx # Unified task detail workspace, timeline & discussion
+│   │   │   ├── Skeleton.tsx        # Skeleton loaders for dashboard, analytics & tables
+│   │   │   ├── TableShared.tsx     # Shared table cells, date pickers & milestone POC tags
+│   │   │   └── tableUtils.ts       # Working-day math, ClickUp badges & date formatting
+│   │   └── tables/
+│   │       ├── AdminCallsTable.tsx
+│   │       ├── AdoptionTable.tsx
+│   │       ├── ChallengesTable.tsx
+│   │       ├── ContentTable.tsx
+│   │       ├── FeatureRequestsTable.tsx
+│   │       ├── IssuesTable.tsx
+│   │       ├── PlanTable.tsx
+│   │       ├── ProductTable.tsx
+│   │       ├── ProductWiseSheet.tsx
+│   │       ├── StakeholderMeetingsTable.tsx
+│   │       ├── StudentMeetingsTable.tsx
+│   │       ├── StudentProjectsTable.tsx
+│   │       ├── SupportDocsTable.tsx
+│   │       └── TarunSirMeetingsTable.tsx
 │   ├── context/
-│   │   └── DashboardContext.tsx    # Global React Context Provider (State, Auth, Sync, Optimistic CRUD)
+│   │   └── DashboardContext.tsx    # Global React Context Provider (State, Auth, Workspaces, Notifications)
 │   └── utils/
 │       ├── audio.ts                # Web Audio API sound synthesizer
+│       ├── campaigns.ts            # Campaign recurrence & occurrence status helpers
 │       ├── confetti.ts             # Confetti particle trigger for celebratory actions
 │       └── text.ts                 # HTML sanitization and string formatting utilities
+├── tests/
+│   ├── multiWorkspace.test.ts      # Multi-workspace tenant scoping tests
+│   └── stakeholderRouting.test.ts  # Stakeholder meeting routing tests
 ├── eslint.config.js                # Flat ESLint configuration with tsconfigRootDir support
 ├── package.json                    # Scripts and project dependencies
 ├── tsconfig.app.json               # Frontend TypeScript configuration
 ├── tsconfig.json                   # Solution root TypeScript configuration
 ├── tsconfig.server.json            # Node backend TypeScript configuration
+├── tsconfig.test.json              # Node test runner TypeScript configuration
 └── vite.config.ts                  # Vite config with IPv4 loopback proxy (127.0.0.1:3000)
 ```
 
@@ -147,9 +186,11 @@ All models are defined in [api/lib/models.ts](file:///c:/Users/AKASH/Documents/I
   - `id` (String, unique): Primary key
   - `title` (String, required): Challenge title
   - `description` (String): Detailed explanation of the challenge
-  - `departments` (Array of Strings): Multi-select department tags
-  - `programs` (Array of Strings): Multi-select program boundaries
-  - `cohorts` (Array of Strings): Multi-select cohort associations
+  - `organizations` (Array of Strings): Multi-select Organization tags
+  - `categories` (Array of Strings): Multi-select Category tags
+  - `programs` (Array of Strings): Multi-select Program tags
+  - `cohorts` (Array of Strings): Multi-select Cohort associations
+  - `departments` (Array of Strings): Multi-select legacy department tags
   - `poc` (String): Point of Contact assigned to resolve
   - `solution` (String): Resolution text when status is Solved
   - `status` (String): Pending, In Progress, Solved, Unsolved
@@ -158,12 +199,15 @@ All models are defined in [api/lib/models.ts](file:///c:/Users/AKASH/Documents/I
   - `isBlocker` (Boolean): Flag indicating if it blocks progress
   - `loggedDate` (String): Date logged
 
-### 10. System Configurations (`ConfigSpeakerModel`, `ConfigProductGroupModel`, `ConfigStatusModel`, etc.)
-- User authentication accounts, Product taxonomies, custom status colors & scopes, programs, cohorts, and global settings.
+### 10. Multi-Workspace, Notifications & System Models
+- **Workspaces & Auth**: `UserModel`, `WorkspaceModel`, `WorkspaceMemberModel` (`owner`, `admin`, `member`, `viewer`, `allowedTabs`, `allowedClickupStatuses`), and `WorkspaceInviteModel`. All tenant collections are scoped by `workspaceId` via `api/lib/tenantScope.ts`.
+- **Notifications (`NotificationModel`)**: Stores `comment_added`, `clickup_status_changed`, and `clickup_assignee_changed` alerts per `workspaceId` + `recipientUserId`, with a MongoDB TTL index (`createdAt`, `expireAfterSeconds: 15 * 24 * 60 * 60`) for automatic 15-day retention.
+- **Audit & Sync**: `ChangeHistoryModel`, `CommentModel`, `WebhookInboxModel`, `WebhookOutboxModel`, `UserActivityLogModel`.
+- **System Configurations**: `ConfigSpeakerModel`, `ConfigProductGroupModel`, `ConfigStatusModel`, `ConfigOrganizationModel`, `ConfigCategoryModel`, `ConfigProgramModel`, `ConfigCohortModel`, and `GlobalSettingsModel` (including `teamClickupMembers` and `clickupMemberRoles`).
 
 ---
 
-## 4. State Management & Data Flow
+## 4. State Management & Multi-Workspace Flow
 
 State is centrally managed by `DashboardProvider` in [src/context/DashboardContext.tsx](file:///c:/Users/AKASH/Documents/Internal%20Product%20Tool/src/context/DashboardContext.tsx).
 
@@ -215,47 +259,43 @@ The system uses a hybrid pagination model optimized for different data-access pr
 - Category source toggle checkboxes.
 - Clicking any event badge triggers `openPreviewForFeature` to inspect details.
 
-### 3. Data Tables ([Tables.tsx](file:///c:/Users/AKASH/Documents/Internal%20Product%20Tool/src/components/Tables.tsx))
-- Interactive tables for each domain tab with inline editing, sorting, filtering, ClickUp sync buttons, and batch CSV importing.
-- **Challenges Tracker (`ChallengesTable`)**:
-  - Displays programmatic and cohort challenges with server-side pagination.
-  - Multi-select Cascaded Dropdown Logic: Selecting a Program dynamically filters the available Cohorts; selecting Cohorts/Programs dynamically filters the Departments. Auto-cleans selections if dependencies change. Includes custom text field fallback.
-  - Search by title, description, or POC, and filter by status, priority, department, and blocker status.
-  - Inline Solution Resolution input that prompts for details only when a challenge status is transitioned to "Solved".
-  - Ability to associate and link challenges to a specific Product Feature.
-- **Feature Adoption Table (`AdoptionTable`)**:
-  - Sticky merged "Feature & Product Group" column styled with borders and group colours.
-  - Clear vertical program boundary dividing lines separating cohorts of different academic programs.
-  - Dynamic adoption rate calculations based on active visible cohorts.
+### 3. Analytics & My Tasks ([AnalyticsView.tsx](file:///Users/akashsharma/Documents/Internal-Product-Management-Tool-for-SaaS/src/components/AnalyticsView.tsx), [MyTasksView.tsx](file:///Users/akashsharma/Documents/Internal-Product-Management-Tool-for-SaaS/src/components/MyTasksView.tsx))
+- **AnalyticsView**: Matches the flat, hairline-divided full-canvas layout of `DashboardOverview`. Includes Date Range presets & Custom Range, MoM KPI delta arrows, Milestone Stage Lead Time, Weekly Created vs. Released chart, By Product Group, Active Task Aging, By Source, Active Tasks by ClickUp Status Heatmap, Campaign/Comms Analytics, Milestone POC Performance, AI Executive Summary / Ask Analytics, and lazy-loaded drilldown modal.
+- **MyTasksView**: Ownership scope pills (`Assigned to Me`, `All <Role>`, `All Tasks`), triage pills (`Overdue`, `Due Soon`, `Blocked`), ClickUp status pills, and Hide Released toggle.
 
-### 4. Admin Integrations Access Lock ([ConfigSection.tsx](file:///c:/Users/AKASH/Documents/Internal%20Product%20Tool/src/components/ConfigSection.tsx))
-- Restricts access to ClickUp Integration API setups.
-- Non-admin users (`currentUser.isAdmin === false`) see a lock 🔒 symbol on the "Integrations" subtab. Clicking it displays a `LockedIntegrationsView` blocking sensitive credentials exposure.
+### 4. Modular Data Tables (`src/components/tables/*`)
+- Interactive tables for each domain tab with inline editing, sorting, filtering, ClickUp sync buttons, and batch CSV importing.
+- **Challenges Tracker (`ChallengesTable.tsx`)**:
+  - Server-side paginated table with a compact **Scope** column (`Org`, `Cat`, `Prog`, `Cohort` pills with `+N` hover tooltips) and inline `View Description` button beneath the title.
+  - Multi-select cascading dropdowns in Create/Edit modals (`Org` → `Category` → `Program` → `Cohort`).
+  - Inline Solution Resolution input and linking to a Product Feature (`relatedTaskId`).
+- **Feature Adoption Table (`AdoptionTable.tsx`)**:
+  - Sticky merged "Feature & Product Group" column styled with borders and group colours, program boundary dividers, and dynamic adoption rates.
+- **Stakeholder Meetings (`StakeholderMeetingsTable.tsx`)**:
+  - Dynamic custom stakeholder tabs configured via `StakeholderTabConfig` and routed via `api/lib/stakeholderHelpers.ts`.
+
+### 5. Admin Configuration & ClickUp Team ([ConfigSection.tsx](file:///Users/akashsharma/Documents/Internal-Product-Management-Tool-for-SaaS/src/components/ConfigSection.tsx))
+- **POC Owners / Speakers & ClickUp Team Tab**:
+  - `ClickUp Team` subtab displays only `My ClickUp Team` in a `grid-table` matching `POC Owners / Speakers`, with stage role toggle pills (`Specs`, `UI/UX`, `Review`, `Dev`, `Release`) saved to `clickupMemberRoles`.
+  - **View All Members** button opens a right-side slide-over drawer to search, select, or clear members from all ClickUp workspace users.
+- **Admin Integrations Access Lock**: Non-admin users (`currentUser.isAdmin === false`) see a lock 🔒 symbol on sensitive integration settings.
 
 ---
 
 ## 6. Feature Preview Drawer (ProductDetailView)
 
-The feature preview page (`ProductDetailView` in [Tables.tsx](file:///c:/Users/AKASH/Documents/Internal%20Product%20Tool/src/components/Tables.tsx#L2161)) is the primary workspace drawer for inspecting and managing an individual task:
+The feature preview workspace (`ProductDetailView` in [src/components/common/ProductDetailView.tsx](file:///Users/akashsharma/Documents/Internal-Product-Management-Tool-for-SaaS/src/components/common/ProductDetailView.tsx)) is the primary workspace view for inspecting and managing an individual task:
 
-1. **Title & Inline Linking**: Title text input with real-time DB duplicate/similar task suggestions and "Link Task" widget.
-2. **Milestone Checkpoints Timeline**:
-   - Step 0: Created Date
-   - Step 1: Specs Date (`productDeadline`) — displays days elapsed since **Created Date**
-   - Step 2: UI/UX Date (`uiux`) — displays days elapsed since **Specs Date**
-   - Step 3: Review Date (`review`) — displays days elapsed since **UI/UX Date**
-   - Step 4: Dev Date (`deadline`) — displays days elapsed since **Review Date** (or UI/UX/Specs Date)
-   - Step 5: Release Date (`finalRelease`) — displays days elapsed since **Dev Date** (or preceding milestones)
-   - Progress connector line automatically updates fill percentage based on completed milestones.
+1. **Title & Inline Linking**: Title input with real-time DB duplicate/similar task suggestions and "Link Task" widget.
+2. **Milestone Checkpoints Timeline & POC Suggestions**:
+   - Steps: `Created` → `Specs` (`productDeadline` / `productDeadlinePoc`) → `UI/UX` (`uiux` / `uiuxPoc`) → `Review` (`review` / `reviewPoc`) → `Dev` (`deadline` / `deadlinePoc`) → `Release` (`finalRelease` / `finalReleasePoc`) → `Commited` (`committedDate`).
+   - **ClickUp-Based POC Suggestions**: Each stage (`Specs`, `UI/UX`, `Review`, `Dev`, `Release`) suggests POCs based on current `clickupAssignee`s, past `clickupAssignee`s from `ChangeHistoryModel`, and Feature Owner (`poc` for Specs) matched against `clickupMemberRoles`—via a 1-click `✨ + Name` chip on empty stages and a `Suggested` group at the top of the `POC ▾` dropdown.
+   - Quick date nudge pills (`+1d`, `+3d`, `+1w`) and working-hours calculation.
 3. **Popup Calendar (`CustomDatePicker`)**:
-   - `position: absolute; top: 110%; zIndex: 10005`.
-   - Parent `.premium-timeline-container` uses `z-index: 20` (and `z-index: 50` when editing), and `.premium-timeline-node` uses `z-index: 100` when editing.
-   - Alignment is dynamically set to `align={idx <= 1 ? 'left' : 'right'}` to avoid clipping off-screen.
+   - `position: absolute; top: 110%; zIndex: 10005` with explicit parent stacking context management (`z-index: 50` / `100` when editing).
 4. **Properties Grid Dashboard**:
-   - Panel 1: Product Group selector, Status dropdown (`StatusDropdown`), ClickUp Link & Status badge, ClickUp Assignee & subtasks.
-   - Panel 2: POC Owner selector with active task counts, Blocker input, Tarun Sir Approval toggle.
-5. **Change History Modal**: Complete audit trail showing historical date and POC changes.
-6. **Comments Section**: Threaded discussion comments.
+   - Lifecycle & Integration (Product Group, Category, Status, ClickUp Link/Status/Assignee), Governance & Ownership (Assignees, Blockers, Tarun Sir Verified/Raised, Priority), and Release & Enablement (Demo, Support Docs, Notifications).
+5. **Change History & Discussion**: Full field audit trail (including `clickupStatus` & `clickupAssignee` transitions) plus unified Local Discussion + ClickUp Comments tabs and debounced description auto-save.
 
 ---
 
@@ -272,20 +312,30 @@ All backend operations route through [api/data.ts](file:///c:/Users/AKASH/Docume
 - `GET /api/data?action=suggest-similar&query=<q>`: Performs regex search for similar task titles in DB.
 - `GET /api/data?action=global-search&query=<q>`: Global command palette search across all entities.
 - `GET /api/data?action=paginated-meetings-data`: Performs server-side pagination for meeting lists, issues, feature requests, and challenges (`type=challenges`). Supports query parameters: `search`, `limit`, `page`, `priority`, `statuses`, `departments`, `cohorts`, and `blockersOnly`.
+- `GET /api/data?action=me-workspaces`: Lists the authenticated user's workspaces, pending invites, and owned count.
+- `GET /api/data?action=notifications`: Returns the last 15 days of notifications (`limit 50`) and `unreadCount` for the active workspace + user.
+- `POST /api/data?action=mark-notifications-read`: Marks a single notification (`id`) or all unread notifications (`all: true`) as read.
+- `GET /api/data?action=analytics-data` / `POST /api/data?action=analytics-ai-summary`: Powers AnalyticsView metrics, MoM deltas, heatmaps, and AI summaries.
+- `GET /api/data?action=my-tasks`: Powers `MyTasksView` with ownership scope (`mine` / `role` / `all`) and triage counts.
 - `POST /api/data?action=clickup-sync`: Syncs ClickUp status, subtasks count, and assignee for a given ClickUp URL.
-- `POST /api/data?action=clickup-bulk-sync`: Iterates over product items with ClickUp URLs and syncs them.
-- `POST /api/data?action=create&type=<entity>`: Creates a new document.
-- `PUT /api/data?action=update&type=<entity>`: Updates document fields and creates a `ChangeHistory` record if dates/POC are modified.
-- `DELETE /api/data?action=delete&type=<entity>&id=<id>`: Deletes a document by ID.
-- `POST /api/data?action=login`: Validates user credentials or Google OAuth token.
+- `POST /api/data?action=clickup-bulk-sync`: Syncs all ClickUp-linked items across `products`, `projects`, `studentMeetings`, `dailyIssues`, and `plans`, recording `ChangeHistoryModel` logs and notifications.
+- `POST /api/data?action=create&type=<entity>`: Creates a new document (including `comments`, which dispatches `comment_added` notifications).
+- `PUT /api/data?action=update&type=<entity>`: Updates document fields, logs `ChangeHistory` for tracked fields (including `clickupStatus` & `clickupAssignee`), and dispatches notifications.
+- `DELETE /api/data?action=delete&type=<entity>&id=<id>`: Soft-deletes a document by ID.
+- `POST /api/data?action=login`: Validates user credentials or Google OAuth token and returns a signed `auth-token` + workspace list.
 
 ---
 
-## 8. ClickUp Integration & Webhooks
+## 8. ClickUp Integration, Webhooks & Notifications
 
-1. **API Key Setup**: Admin configures ClickUp API key in settings (`GlobalSettingsModel` key `clickup_api_key`).
-2. **Single Task Sync**: `syncClickupTask(url)` extracts ClickUp task ID from link (e.g. `https://app.clickup.com/t/8695abc`), queries ClickUp v2 REST API (`https://api.clickup.com/api/v2/task/{id}`), updates status, subtasks count, and assignee.
-3. **Webhooks (`api/webhook.ts`)**: Handles incoming ClickUp webhook POST requests (`taskUpdated`, `taskStatusUpdated`) and updates MongoDB records in real time.
+1. **API Key & Team Roles**: Admin configures ClickUp API key (`GlobalSettingsModel` key `clickupApiKey`) and selects `My ClickUp Team` + milestone roles (`clickupMemberRoles`) in **Configuration → POC Owners / Speakers → ClickUp Team**.
+2. **Audit Logging Across All Update Paths**: `clickupStatus` and `clickupAssignee` transitions are logged to `ChangeHistoryModel` across all 3 paths—ClickUp Webhook ([api/webhook.ts](file:///Users/akashsharma/Documents/Internal-Product-Management-Tool-for-SaaS/api/webhook.ts)), ClickUp Bulk Sync (`clickup-bulk-sync`), and manual single-task updates (`api/data.ts`)—for `products`, `plans`, `projects`, `studentMeetings`, and `dailyIssues` (plus `contentItems` on manual updates).
+3. **Sidebar Notification Bell (15-Day Retention)**:
+   - Located in the left sidebar ([src/App.tsx](file:///Users/akashsharma/Documents/Internal-Product-Management-Tool-for-SaaS/src/App.tsx)) for both collapsed and expanded states, polling every 30s and on window focus via [DashboardContext.tsx](file:///Users/akashsharma/Documents/Internal-Product-Management-Tool-for-SaaS/src/context/DashboardContext.tsx).
+   - Tracks `comment_added` (local Discussion & Coach LMS), `clickup_status_changed`, and `clickup_assignee_changed` across all ClickUp/comment-enabled tabs (including **Requested Features**).
+   - **Workspace Owner Visibility**: Workspace owners (`WorkspaceModel.ownerUserId` and `role: 'owner'`) receive every workspace notification; non-owners receive notifications for tasks where they are Feature Owner, Milestone POC, ClickUp Assignee, or comment participant (excluding self-actions).
+   - **15-Day Retention**: Enforced via MongoDB TTL index on `NotificationSchema` and a 15-day `createdAt` query filter.
+4. **Bidirectional Coach LMS Sync**: See [docs/PORTAL_BIDIRECTIONAL_SYNC_CONTRACT.md](file:///Users/akashsharma/Documents/Internal-Product-Management-Tool-for-SaaS/docs/PORTAL_BIDIRECTIONAL_SYNC_CONTRACT.md).
 
 ---
 
@@ -407,15 +457,18 @@ The container listens on port `3000` and provides a healthcheck endpoint at `GET
 
 ---
 
-## 13. Type Checking, Linting & Troubleshooting Guide
+## 13. Type Checking, Testing & Troubleshooting Guide
 
 ### Verification Commands:
 ```bash
-# TypeScript type check (App & Frontend)
-npx tsc --noEmit
+# Client TypeScript + Vite production build
+npm run build
 
-# Build server TypeScript files
+# Build server & API TypeScript files (required after pulling backend changes)
 npm run build:server
+
+# Run automated unit tests
+npm test
 
 # ESLint code verification
 npm run lint
@@ -425,7 +478,8 @@ npm run lint
 
 | Issue | Cause | Solution |
 | :--- | :--- | :--- |
-| `Error: listen EADDRINUSE: address already in use 0.0.0.0:3000` | A background server instance (or `vercel dev`) is already holding port 3000. | In PowerShell, run `Stop-Process -Id (Get-NetTCPConnection -LocalPort 3000).OwningProcess -Force` or close the other running terminal. |
+| Local UI stuck on `Create Your Workspace (0 / 2 owned)` after `git pull` | Local `server-dist/` is stale and running an older `server.js` without `me-workspaces`. | Run `npm run build:server` and restart `npm run dev:server`. |
+| `Error: listen EADDRINUSE: address already in use 0.0.0.0:3000` | A background server instance (or `vercel dev`) is already holding port 3000. | Stop the existing process on port `3000` (`lsof -ti :3000 \| xargs kill`) or close the other terminal. |
 | `Database connection failed` on API calls | `MONGODB_URI` environment variable is missing or empty. | Ensure `.env` exists in the project root with a valid `MONGODB_URI`, and start the server using `npm start` or `npm run dev:server`. |
 | ESLint multi-root parsing error | ESLint could not locate the root `tsconfig.json` across candidate worktrees. | Configured via `tsconfigRootDir: import.meta.dirname` in [eslint.config.js](file:///c:/Users/AKASH/Documents/Internal%20Product%20Tool/eslint.config.js). |
 | Slow initial page load locally | Vite proxy attempting IPv6 lookup or Mongoose connection pool queuing. | Ensure `vite.config.ts` proxies to `127.0.0.1:3000` and `api/lib/db.ts` uses `maxPoolSize: 50`. |

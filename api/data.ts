@@ -10454,4 +10454,484 @@ User question: "${String(question).trim()}"`;
                   actorUserId: authUser?.id,
                   actorName: newItem.authorName,
                   actorEmail: newItem.authorEmail,
-                  ...[truncated for diff preview]
+                  title: `${newItem.authorName || 'Someone'} commented on ${extractTaskTitle(parentItem)}`,
+                  preview: stripHtmlForPreview(newItem.content),
+                  meta: { source: 'productship' },
+                  extraParticipantNames: priorComments.map(c => c.authorName)
+                });
+              }
+            } catch (nErr) {
+              console.error('[Notifications] comment_added dispatch error:', nErr);
+            }
+          })();
+        }
+        const activeTabHeader = String(req.headers['x-active-tab'] || '').trim();
+        void resolveAuthenticatedUser(req).then(u => {
+          if (u) {
+            void recordUserActivity(u.id, {
+              workspaceId: activeWorkspaceId,
+              tabId: activeTabHeader,
+              eventType: 'create',
+              detail: `Created ${type}${newItem?.title || newItem?.name ? `: ${newItem.title || newItem.name}` : ''}`
+            });
+          }
+        }).catch(() => null);
+        return res.status(201).json({ success: true, item: newItem });
+      }
+
+      if (action === 'update') {
+        if (!id) return res.status(400).json({ success: false, error: 'ID is required for update' });
+        
+        // Use key for settings, and id for all other tables (scoped to activeWorkspaceId)
+        const query = wsScope(type === 'settings' ? { key: id } : { id });
+        const syncBefore: any = type === 'dailyIssues' ? await Model.findOne(query).lean() : null;
+        if (syncBefore?.externalSource === 'coachlms') {
+          if (data.taskLink !== undefined && String(data.taskLink || '').trim() && !extractClickupTaskId(data.taskLink)) {
+            return res.status(400).json({ success: false, error: 'ClickUp link must be a valid HTTPS ClickUp task URL.' });
+          }
+          if (data.committedDate !== undefined && String(data.committedDate || '').trim() && !parseDate(String(data.committedDate))) {
+            return res.status(400).json({ success: false, error: 'Committed Date is invalid.' });
+          }
+        }
+
+        if (type === 'organizations' && data?.name !== undefined) {
+          const orgName = String(data.name).trim();
+          if (!orgName) {
+            return res.status(400).json({ success: false, error: 'Organization name is required.' });
+          }
+          const duplicate = await Model.findOne({
+            id: { $ne: id },
+            name: { $regex: `^${orgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' }
+          }).lean();
+          if (duplicate) {
+            return res.status(409).json({ success: false, error: `An organization named "${orgName}" already exists.` });
+          }
+          data.name = orgName;
+        }
+
+        if (type === 'categories' && data?.name !== undefined) {
+          const categoryName = String(data.name).trim();
+          if (!categoryName) {
+            return res.status(400).json({ success: false, error: 'Category name is required.' });
+          }
+          const duplicate = await Model.findOne({
+            id: { $ne: id },
+            name: { $regex: `^${categoryName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' }
+          }).lean();
+          if (duplicate) {
+            return res.status(409).json({ success: false, error: `A category named "${categoryName}" already exists.` });
+          }
+          data.name = categoryName;
+        }
+
+        if (type === 'products') {
+          const userId = req.headers['x-user-id'];
+          const host = req.headers.host || '';
+          const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
+          
+          if (!isLocalhost) {
+            if (!userId) {
+              return res.status(401).json({ success: false, error: 'Unauthorized: Missing user credentials.' });
+            }
+            
+            let speaker: any = null;
+            if (typeof userId === 'string' && userId.startsWith('guest-')) {
+              const guestEmail = userId.replace('guest-', '');
+              const guestName = guestEmail.split('@')[0];
+              speaker = {
+                id: userId,
+                name: guestName,
+                email: guestEmail,
+                role: 'Guest',
+                isGuest: true,
+                canEdit: false
+              };
+            } else {
+              const ConfigSpeaker = modelsMap['speakers'];
+              speaker = await ConfigSpeaker.findOne({ id: userId }).lean() as any;
+            }
+
+            if (!speaker) {
+              return res.status(401).json({ success: false, error: 'Unauthorized: User profile not found.' });
+            }
+            
+            const existingProduct = await Model.findOne(query).lean() as any;
+            if (existingProduct) {
+              const userName = (speaker.name || '').toLowerCase().trim();
+              const userEmail = (speaker.email || '').toLowerCase().trim();
+              const docPoc = (existingProduct.poc || '').toLowerCase().trim();
+              const docAssignee = (existingProduct.clickupAssignee || '').toLowerCase().trim();
+              
+              // Team members registered in ConfigSpeaker (who aren't explicitly denied edit rights) or admins are authorized
+              const isAdmin = speaker.isAdmin === true || speaker.role === 'Admin' || speaker.id === 'speaker-1' || userName.includes('tarun');
+              const isTeamMember = !speaker.isGuest && speaker.role !== 'Guest' && speaker.canEdit !== false;
+              
+              const nameParts = userName.split(/\s+/).filter((part: string) => part.length > 2);
+              const isPocMatched = !docPoc || 
+                (docPoc && nameParts.some((part: string) => docPoc.includes(part))) || 
+                (docPoc && docPoc.includes(userName)) ||
+                (userEmail && docPoc.includes(userEmail));
+
+              const isAssigneeMatched = docAssignee && (
+                nameParts.some((part: string) => docAssignee.includes(part)) ||
+                docAssignee.includes(userName) ||
+                (userEmail && docAssignee.includes(userEmail))
+              );
+              
+              // Only restrict if someone is explicitly editing the description text
+              const isEditingDescription = data && data.description !== undefined && (data.description || '') !== (existingProduct.description || '');
+              
+              if (isEditingDescription) {
+                if (!isAdmin && !isTeamMember && !isPocMatched && !isAssigneeMatched) {
+                  return res.status(403).json({ success: false, error: 'Access Denied: You are not authorized as a Point of Contact (POC) to edit this document.' });
+                }
+              }
+            }
+          }
+        }
+
+        // --- CASCADING UPDATES FOR PROGRAM & COHORT RENAMES ---
+        if (type === 'programs' || type === 'cohorts') {
+          try {
+            const existing = await Model.findOne(query).lean() as any;
+            if (existing && existing.name && data && data.name && existing.name !== data.name) {
+              const oldName = existing.name;
+              const newName = data.name;
+
+              if (type === 'programs') {
+                await Promise.all([
+                  modelsMap['amaSessions'].updateMany({ program: oldName }, { $set: { program: newName } }),
+                  modelsMap['adminCalls'].updateMany({ program: oldName }, { $set: { program: newName } }),
+                  modelsMap['tarunSirMeetings'].updateMany({ program: oldName }, { $set: { program: newName } }),
+                  modelsMap['featureAdoptions'].updateMany({ program: oldName }, { $set: { program: newName } }),
+                  modelsMap['studentMeetings'].updateMany({ product: oldName }, { $set: { product: newName } }),
+                  modelsMap['dailyIssues'].updateMany({ product: oldName }, { $set: { product: newName } }),
+                  modelsMap['products'].updateMany({ product: oldName }, { $set: { product: newName } }),
+                  modelsMap['projects'].updateMany({ product: oldName }, { $set: { product: newName } }),
+                  modelsMap['contentItems'].updateMany({ product: oldName }, { $set: { product: newName } })
+                ]);
+                console.log(`Cascaded Program rename from "${oldName}" to "${newName}"`);
+              } else if (type === 'cohorts') {
+                await Promise.all([
+                  modelsMap['amaSessions'].updateMany({ cohort: oldName }, { $set: { cohort: newName } }),
+                  modelsMap['featureAdoptions'].updateMany({ cohort: oldName }, { $set: { cohort: newName } }),
+                  modelsMap['studentMeetings'].updateMany({ cohort: oldName }, { $set: { cohort: newName } }),
+                  modelsMap['dailyIssues'].updateMany({ cohort: oldName }, { $set: { cohort: newName } })
+                ]);
+                console.log(`Cascaded Cohort rename from "${oldName}" to "${newName}"`);
+              }
+            }
+          } catch (cascadeErr) {
+            console.error('Cascading update failed:', cascadeErr);
+          }
+        }
+
+        // --- Change Logging System ---
+        const loggedTables = ['products', 'plans', 'projects', 'contentItems', 'studentMeetings', 'dailyIssues'];
+        if (loggedTables.includes(type) && data) {
+          try {
+            const existingItem = await Model.findOne(query).lean() as any;
+            if (existingItem) {
+              const userId = req.headers['x-user-id'];
+              let changerName = 'Unknown User';
+              if (userId) {
+                const ConfigSpeaker = modelsMap['speakers'];
+                if (ConfigSpeaker) {
+                  const speaker = await ConfigSpeaker.findOne({ id: userId }).lean();
+                  if (speaker) {
+                    changerName = speaker.name;
+                  } else if (String(userId).startsWith('guest-')) {
+                    changerName = `Guest (${userId.replace('guest-', '')})`;
+                  } else {
+                    changerName = String(userId);
+                  }
+                }
+              }
+              
+              const fieldsToTrack = ['productDeadline', 'uiux', 'review', 'deadline', 'finalRelease', 'poc', 'committedDate', 'clickupStatus', 'clickupAssignee'];
+              const ChangeHistory = modelsMap['changeHistories'];
+              if (ChangeHistory) {
+                for (const field of fieldsToTrack) {
+                  if (data[field] !== undefined) {
+                    const oldValue = String(existingItem[field] || '').trim();
+                    const newValue = String(data[field] || '').trim();
+                    if (oldValue !== newValue) {
+                      // Deduplicate logs created within 2 seconds
+                      const twoSecondsAgo = new Date(Date.now() - 2000);
+                      const duplicateLog = await ChangeHistory.findOne({
+                        itemId: id,
+                        fieldName: field,
+                        oldValue,
+                        newValue,
+                        createdAt: { $gte: twoSecondsAgo }
+                      }).lean();
+
+                      if (!duplicateLog) {
+                        const logEntry = new ChangeHistory({
+                          id: `change-log-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+                          itemId: id,
+                          fieldName: field,
+                          oldValue,
+                          newValue,
+                          changedBy: changerName,
+                          changedById: String(userId || '')
+                        });
+                        await logEntry.save();
+                        if (field === 'clickupStatus' || field === 'clickupAssignee') {
+                          const authUser = await resolveAuthenticatedUser(req).catch(() => null);
+                          const isStatus = field === 'clickupStatus';
+                          void dispatchTaskNotifications({
+                            workspaceId: existingItem.workspaceId || activeWorkspaceId,
+                            type: isStatus ? 'clickup_status_changed' : 'clickup_assignee_changed',
+                            item: isStatus
+                              ? existingItem
+                              : { ...existingItem, clickupAssignee: newValue || existingItem.clickupAssignee },
+                            itemType: type,
+                            actorUserId: authUser?.id,
+                            actorName: changerName,
+                            actorEmail: authUser?.email,
+                            title: isStatus
+                              ? `ClickUp status updated on ${extractTaskTitle(existingItem)}`
+                              : `ClickUp assignee updated on ${extractTaskTitle(existingItem)}`,
+                            preview: isStatus
+                              ? `${oldValue || 'None'} → ${newValue}`
+                              : `${oldValue || 'Unassigned'} → ${newValue || 'Unassigned'}`,
+                            meta: { oldValue, newValue, source: 'manual-sync' },
+                            extraParticipantNames: !isStatus && oldValue ? [oldValue] : []
+                          });
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          } catch (logErr) {
+            console.error('Audit change logging error:', logErr);
+          }
+        }
+        // ------------------------------
+        
+        // If updating clickupApiKey or geminiApiKey, check if it is masked
+        if (type === 'settings' && (id === 'clickupApiKey' || id === 'geminiApiKey')) {
+          if (data && data.value === '••••••••') {
+            // Do not overwrite existing settings value with masked symbols
+            const existingSetting = await Model.findOne({ key: id }).lean();
+            return res.status(200).json({ success: true, item: existingSetting });
+          }
+        }
+
+        // Bypassing Mongoose immutable flag for createdAt update
+        if (data && data.createdAt) {
+          try {
+            const existingItem = await Model.findOne(query).lean() as any;
+            if (existingItem && existingItem.createdAt) {
+              const oldTime = new Date(existingItem.createdAt).getTime();
+              const newTime = new Date(data.createdAt).getTime();
+              if (oldTime !== newTime) {
+                await Model.collection.updateOne(
+                  query,
+                  { $set: { createdAt: new Date(data.createdAt) } }
+                );
+              }
+            }
+          } catch (rawErr) {
+            console.error('Failed to update raw createdAt timestamp:', rawErr);
+          }
+        }
+
+        const updatedItem = await Model.findOneAndUpdate(query, data, {
+          new: true,
+          upsert: true,
+          strict: type === 'campaigns',
+          runValidators: type === 'campaigns'
+        });
+
+        if (type === 'dailyIssues' && syncBefore?.externalSource === 'coachlms' && updatedItem) {
+          const queuedEventIds: string[] = [];
+          try {
+            const after: any = updatedItem.toObject();
+            const changedByUser: any = req.headers['x-user-id']
+              ? await ConfigSpeakerModel.findOne({ id: req.headers['x-user-id'] }).lean()
+              : null;
+            const changedBy = {
+              name: changedByUser?.name || String(req.headers['x-user-id'] || 'ProductShip User'),
+              email: changedByUser?.email || null
+            };
+            const now = new Date();
+            const metadataUpdates: Record<string, unknown> = {};
+
+            if (String(syncBefore.taskLink || '') !== String(after.taskLink || '')) {
+              const clickupLink = String(after.taskLink || '').trim() || null;
+              const clickupTaskId = clickupLink ? extractClickupTaskId(clickupLink) : null;
+              if (!clickupLink || clickupTaskId) {
+                const queuedId = await enqueuePortalEvent(after, 'ticket_clickup_link_updated', { clickupLink, clickupTaskId, changedBy }, now);
+                if (queuedId) queuedEventIds.push(queuedId);
+                metadataUpdates.clickupLinkUpdatedAt = now;
+                metadataUpdates.clickupLinkUpdatedBySource = 'productship';
+              }
+            }
+
+            const statusChanged = String(syncBefore.status || '') !== String(after.status || '') && String(after.status || '').trim();
+            const coachlmsStatusChanged = String(syncBefore.coachlmsStatus || '') !== String(after.coachlmsStatus || '') && String(after.coachlmsStatus || '').trim();
+
+            if (coachlmsStatusChanged) {
+              const statusToSend = mapStatusForCoachLmsOutbound(after, after.coachlmsStatus);
+              metadataUpdates.coachlmsStatus = statusToSend;
+              metadataUpdates.coachlmsStatusUpdatedAt = now;
+              metadataUpdates.coachlmsStatusUpdatedBySource = 'productship';
+
+              const queuedId = await enqueuePortalEvent(after, 'ticket_status_updated', { status: statusToSend, changedBy }, now);
+              if (queuedId) queuedEventIds.push(queuedId);
+            }
+
+            if (statusChanged) {
+              metadataUpdates.statusUpdatedAt = now;
+              metadataUpdates.statusUpdatedBySource = 'productship';
+            }
+
+            if (String(syncBefore.committedDate || '') !== String(after.committedDate || '')) {
+              const parsedCommittedDate = after.committedDate ? parseDate(String(after.committedDate)) : null;
+              const deadline = parsedCommittedDate
+                ? new Date(Date.UTC(parsedCommittedDate.getUTCFullYear(), parsedCommittedDate.getUTCMonth(), parsedCommittedDate.getUTCDate())).toISOString()
+                : null;
+              const queuedId = await enqueuePortalEvent(after, 'ticket_deadline_updated', { deadline, changedBy }, now);
+              if (queuedId) queuedEventIds.push(queuedId);
+              metadataUpdates.committedDateUpdatedAt = now;
+              metadataUpdates.committedDateUpdatedBySource = 'productship';
+            }
+
+            if (Object.keys(metadataUpdates).length > 0) {
+              await DailyIssueModel.updateOne({ id }, { $set: metadataUpdates });
+              Object.assign(updatedItem, metadataUpdates);
+            }
+          } catch (syncError) {
+            await WebhookOutboxModel.deleteMany({ eventId: { $in: queuedEventIds } }).catch(() => undefined);
+            await DailyIssueModel.updateOne({ id }, {
+              $set: {
+                taskLink: syncBefore.taskLink || '',
+                status: syncBefore.status || '',
+                coachlmsStatus: syncBefore.coachlmsStatus || '',
+                committedDate: syncBefore.committedDate || '',
+                clickupLinkUpdatedAt: syncBefore.clickupLinkUpdatedAt,
+                clickupLinkUpdatedBySource: syncBefore.clickupLinkUpdatedBySource || '',
+                statusUpdatedAt: syncBefore.statusUpdatedAt,
+                statusUpdatedBySource: syncBefore.statusUpdatedBySource || '',
+                coachlmsStatusUpdatedAt: syncBefore.coachlmsStatusUpdatedAt,
+                coachlmsStatusUpdatedBySource: syncBefore.coachlmsStatusUpdatedBySource || '',
+                committedDateUpdatedAt: syncBefore.committedDateUpdatedAt,
+                committedDateUpdatedBySource: syncBefore.committedDateUpdatedBySource || ''
+              }
+            }).catch(() => undefined);
+            console.error('[CoachLMS Sync] Failed to enqueue ticket update:', syncError);
+            throw syncError;
+          }
+        }
+
+        const activeTabHeader = String(req.headers['x-active-tab'] || '').trim();
+        void resolveAuthenticatedUser(req).then(u => {
+          if (u) {
+            void recordUserActivity(u.id, {
+              workspaceId: activeWorkspaceId,
+              tabId: activeTabHeader,
+              eventType: 'update',
+              detail: `Updated ${type}${updatedItem?.title || updatedItem?.name ? `: ${updatedItem.title || updatedItem.name}` : ''}`
+            });
+          }
+        }).catch(() => null);
+
+        return res.status(200).json({ success: true, item: updatedItem });
+      }
+
+      if (action === 'delete') {
+        if (!id) return res.status(400).json({ success: false, error: 'ID is required for delete' });
+
+        let actorName = '';
+        if (type !== 'stickyNotes' && type !== 'comments') {
+          const reqUserId = String(req.headers['x-user-id'] || '').trim();
+          const host = req.headers.host || '';
+          const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
+          if (reqUserId) {
+            if (reqUserId.startsWith('guest-')) {
+              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
+            }
+            const actor = await ConfigSpeakerModel.findOne({ id: reqUserId }).lean() as any;
+            if (actor) actorName = actor.name || '';
+            if (actor && actor.isAdmin === false) {
+              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
+            }
+            if (!isLocalhost && !actor) {
+              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
+            }
+          } else if (!isLocalhost) {
+            return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
+          }
+        }
+        
+        // Use key for settings, and id for all other tables (scoped to activeWorkspaceId)
+        const query = wsScope(type === 'settings' ? { key: id } : { id });
+        if (type === 'organizations') {
+          await modelsMap['categories'].updateMany({ organizationId: id }, { $set: { organizationId: '' } });
+        }
+        if (type === 'categories') {
+          await Promise.all([
+            modelsMap['programs'].updateMany({ categoryId: id }, { $set: { categoryId: '' } }),
+            modelsMap['adminCalls'].updateMany({ categoryId: id }, { $set: { categoryId: '' } }),
+            modelsMap['tarunSirMeetings'].updateMany({ categoryId: id }, { $set: { categoryId: '' } })
+          ]);
+        }
+        if (SOFT_DELETE_TYPES.has(type) && !data?.permanent) {
+          await Model.findOneAndUpdate(query, {
+            $set: {
+              isDeleted: true,
+              deletedAt: new Date().toISOString(),
+              deletedBy: actorName
+            }
+          });
+          return res.status(200).json({ success: true, softDeleted: true });
+        }
+        await Model.findOneAndDelete(query);
+        return res.status(200).json({ success: true });
+      }
+
+      if (action === 'restore') {
+        if (!id) return res.status(400).json({ success: false, error: 'ID is required for restore' });
+        if (!SOFT_DELETE_TYPES.has(type)) {
+          return res.status(400).json({ success: false, error: 'Restore is not supported for this entity type' });
+        }
+        await Model.findOneAndUpdate({ id }, {
+          $set: {
+            isDeleted: false,
+            deletedAt: '',
+            deletedBy: ''
+          }
+        });
+        return res.status(200).json({ success: true });
+      }
+
+      if (action === 'batch-import') {
+        if (!Array.isArray(data)) {
+          return res.status(400).json({ success: false, error: 'Batch import data must be an array' });
+        }
+        // Insert many (skipping duplicates where id matches)
+        const operations = data.map((item: any) => ({
+          updateOne: {
+            filter: { id: item.id },
+            update: { $set: item },
+            upsert: true
+          }
+        }));
+        await Model.bulkWrite(operations);
+        return res.status(200).json({ success: true });
+      }
+
+      return res.status(400).json({ success: false, error: `Invalid action: ${action}` });
+    } catch (err: any) {
+      console.error(`POST (${action}) error:`, err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  res.setHeader('Allow', ['GET', 'POST']);
+  return res.status(405).json({ success: false, error: `Method ${method} Not Allowed` });
+}
