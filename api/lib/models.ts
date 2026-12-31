@@ -924,6 +924,34 @@ const UserActivityLogSchema = new Schema({
   createdAt: { type: Date, default: Date.now, index: true }
 }, { versionKey: false });
 
+const NotificationSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  workspaceId: { type: String, required: true, index: true },
+  recipientUserId: { type: String, required: true, index: true },
+  recipientEmail: { type: String, default: '', lowercase: true, trim: true },
+  type: {
+    type: String,
+    enum: ['comment_added', 'clickup_status_changed', 'clickup_assignee_changed'],
+    required: true
+  },
+  itemId: { type: String, required: true, index: true },
+  itemTitle: { type: String, default: '' },
+  itemType: { type: String, default: 'products' },
+  actorName: { type: String, default: '' },
+  title: { type: String, required: true },
+  preview: { type: String, default: '' },
+  meta: {
+    oldValue: { type: String, default: '' },
+    newValue: { type: String, default: '' },
+    source: { type: String, default: '' }
+  },
+  isRead: { type: Boolean, default: false, index: true },
+  readAt: { type: Date, default: null }
+}, { timestamps: true });
+NotificationSchema.index({ workspaceId: 1, recipientUserId: 1, isRead: 1, createdAt: -1 });
+NotificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 15 * 24 * 60 * 60 });
+
+export const NotificationModel = mongoose.models.Notification || mongoose.model('Notification', NotificationSchema);
 export const UserModel = mongoose.models.User || mongoose.model('User', UserSchema);
 export const WorkspaceModel = mongoose.models.Workspace || mongoose.model('Workspace', WorkspaceSchema);
 export const WorkspaceMemberModel = mongoose.models.WorkspaceMember || mongoose.model('WorkspaceMember', WorkspaceMemberSchema);

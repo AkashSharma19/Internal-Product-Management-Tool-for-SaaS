@@ -62,7 +62,10 @@ import {
   GraduationCap,
   Briefcase,
   Megaphone,
-  Trash2
+  Trash2,
+  Bell,
+  MessageSquare,
+  UserPlus
 } from 'lucide-react';
 
 import { isAudioMuted, toggleAudioMute, playPopSound } from './utils/audio';
@@ -953,8 +956,14 @@ const DashboardContent: React.FC = () => {
     switchWorkspace,
     createWorkspace,
     acceptWorkspaceInvite,
-    declineWorkspaceInvite
+    declineWorkspaceInvite,
+    notifications,
+    unreadNotificationCount,
+    refreshNotifications,
+    markNotificationsRead
   } = useDashboard();
+  const [isNotifDrawerOpen, setIsNotifDrawerOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
   const [isWsMenuOpen, setIsWsMenuOpen] = useState(false);
   const [wsMenuPos, setWsMenuPos] = useState<{ top: number; left: number }>({ top: 54, left: 14 });
   const wsMenuBtnRef = useRef<HTMLButtonElement>(null);
@@ -2818,8 +2827,53 @@ const DashboardContent: React.FC = () => {
                 </div>
               </div>
 
-              {/* Sound FX & Logout buttons */}
+              {/* Notifications, Sound FX & Logout buttons */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNotifDrawerOpen(prev => !prev);
+                    void refreshNotifications();
+                  }}
+                  style={{
+                    position: 'relative',
+                    background: isNotifDrawerOpen ? 'rgba(123, 97, 255, 0.12)' : 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: isNotifDrawerOpen || unreadNotificationCount > 0 ? 'var(--primary)' : 'var(--text-muted)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '6px',
+                    borderRadius: '6px',
+                    transition: 'all 0.2s'
+                  }}
+                  title={unreadNotificationCount > 0 ? `Notifications (${unreadNotificationCount} unread)` : 'Notifications'}
+                >
+                  <Bell size={16} />
+                  {unreadNotificationCount > 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '2px',
+                        right: '2px',
+                        minWidth: '14px',
+                        height: '14px',
+                        padding: '0 3px',
+                        borderRadius: '999px',
+                        backgroundColor: '#ef4444',
+                        color: '#ffffff',
+                        fontSize: '0.58rem',
+                        fontWeight: 800,
+                        lineHeight: '14px',
+                        textAlign: 'center',
+                        border: '1.5px solid var(--panel-bg)'
+                      }}
+                    >
+                      {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                    </span>
+                  )}
+                </button>
                 <button
                   onClick={handleToggleAudio}
                   style={{
@@ -2869,6 +2923,53 @@ const DashboardContent: React.FC = () => {
           ) : (
             /* Collapsed view footer */
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem', width: '100%' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsNotifDrawerOpen(prev => !prev);
+                  void refreshNotifications();
+                }}
+                style={{
+                  position: 'relative',
+                  border: 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: isNotifDrawerOpen || unreadNotificationCount > 0 ? 'var(--primary)' : 'var(--text-secondary)',
+                  padding: '6px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  background: isNotifDrawerOpen ? 'rgba(123, 97, 255, 0.12)' : 'transparent',
+                  transition: 'all 0.2s',
+                  width: '32px',
+                  height: '32px'
+                }}
+                title={unreadNotificationCount > 0 ? `Notifications (${unreadNotificationCount} unread)` : 'Notifications'}
+              >
+                <Bell size={17} />
+                {unreadNotificationCount > 0 && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: '1px',
+                      right: '1px',
+                      minWidth: '15px',
+                      height: '15px',
+                      padding: '0 3px',
+                      borderRadius: '999px',
+                      backgroundColor: '#ef4444',
+                      color: '#ffffff',
+                      fontSize: '0.58rem',
+                      fontWeight: 800,
+                      lineHeight: '15px',
+                      textAlign: 'center',
+                      border: '1.5px solid var(--panel-bg)'
+                    }}
+                  >
+                    {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                  </span>
+                )}
+              </button>
               <div style={{ position: 'relative' }}>
                 <div style={{
                   width: '30px',
@@ -2928,6 +3029,266 @@ const DashboardContent: React.FC = () => {
           )}
         </div>
       </aside>
+
+      {isNotifDrawerOpen && createPortal(
+        <div
+          onClick={() => setIsNotifDrawerOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.4)',
+            zIndex: 1200,
+            display: 'flex',
+            justifyContent: 'flex-end'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(420px, 94vw)',
+              height: '100vh',
+              backgroundColor: 'var(--panel-bg)',
+              borderLeft: '1px solid var(--border)',
+              boxShadow: '-12px 0 36px rgba(0, 0, 0, 0.18)',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden'
+            }}
+          >
+            <div style={{
+              padding: '0.9rem 1.15rem',
+              borderBottom: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Bell size={17} style={{ color: 'var(--primary)' }} />
+                <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Notifications
+                </span>
+                {unreadNotificationCount > 0 && (
+                  <span style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    padding: '1px 7px',
+                    borderRadius: '999px',
+                    backgroundColor: 'rgba(123, 97, 255, 0.12)',
+                    color: 'var(--primary)'
+                  }}>
+                    {unreadNotificationCount} unread
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {unreadNotificationCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void markNotificationsRead({ all: true })}
+                    style={{
+                      background: 'none',
+                      border: '1px solid var(--border)',
+                      borderRadius: '6px',
+                      padding: '4px 8px',
+                      fontSize: '0.72rem',
+                      fontWeight: 600,
+                      color: 'var(--text-secondary)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Mark all read
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void refreshNotifications()}
+                  title="Refresh notifications"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: '4px',
+                    cursor: 'pointer',
+                    color: 'var(--text-muted)',
+                    display: 'flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <RefreshCw size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsNotifDrawerOpen(false)}
+                  title="Close"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: '4px',
+                    cursor: 'pointer',
+                    color: 'var(--text-muted)',
+                    display: 'flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{
+              padding: '0.55rem 1.15rem',
+              borderBottom: '1px solid var(--border-light)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px'
+            }}>
+              {(['all', 'unread'] as const).map(tab => {
+                const active = notifFilter === tab;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setNotifFilter(tab)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      border: active ? '1px solid var(--primary)' : '1px solid var(--border)',
+                      backgroundColor: active ? 'rgba(123, 97, 255, 0.1)' : 'transparent',
+                      color: active ? 'var(--primary)' : 'var(--text-secondary)'
+                    }}
+                  >
+                    {tab === 'all' ? `All (${notifications.length})` : `Unread (${unreadNotificationCount})`}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+              {(() => {
+                const list = notifFilter === 'unread' ? notifications.filter(n => !n.isRead) : notifications;
+                if (list.length === 0) {
+                  return (
+                    <div style={{ padding: '3rem 1.5rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                      {notifFilter === 'unread' ? 'You are all caught up!' : 'No notifications yet.'}
+                    </div>
+                  );
+                }
+                const formatRelative = (iso: string) => {
+                  const diffMs = Date.now() - new Date(iso).getTime();
+                  if (Number.isNaN(diffMs) || diffMs < 60000) return 'Just now';
+                  const mins = Math.floor(diffMs / 60000);
+                  if (mins < 60) return `${mins}m ago`;
+                  const hrs = Math.floor(mins / 60);
+                  if (hrs < 24) return `${hrs}h ago`;
+                  const days = Math.floor(hrs / 24);
+                  return `${days}d ago`;
+                };
+                return list.map(n => {
+                  const icon = n.type === 'comment_added'
+                    ? <MessageSquare size={15} style={{ color: '#6366f1' }} />
+                    : n.type === 'clickup_status_changed'
+                      ? <RefreshCw size={15} style={{ color: '#10b981' }} />
+                      : <UserPlus size={15} style={{ color: '#0ea5e9' }} />;
+                  return (
+                    <div
+                      key={n.id}
+                      onClick={() => {
+                        if (!n.isRead) void markNotificationsRead({ id: n.id });
+                        setIsNotifDrawerOpen(false);
+                        if (n.itemType === 'projects') {
+                          setPreviewProductId(null);
+                          setActiveTab('projects');
+                        } else if (n.itemType === 'studentMeetings') {
+                          setPreviewProductId(null);
+                          setActiveTab('meetings');
+                        } else if (n.itemType === 'plans') {
+                          setPreviewProductId(null);
+                          setActiveTab('plan');
+                        } else if (n.itemId) {
+                          setPreviewProductId(n.itemId);
+                        }
+                      }}
+                      style={{
+                        padding: '0.85rem 1.15rem',
+                        borderBottom: '1px solid var(--border-light)',
+                        backgroundColor: n.isRead ? 'transparent' : 'rgba(123, 97, 255, 0.04)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        gap: '0.75rem',
+                        alignItems: 'flex-start',
+                        transition: 'background-color 0.15s'
+                      }}
+                      onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'var(--background-alt)'; }}
+                      onMouseLeave={e => { e.currentTarget.style.backgroundColor = n.isRead ? 'transparent' : 'rgba(123, 97, 255, 0.04)'; }}
+                    >
+                      <div style={{
+                        width: '30px',
+                        height: '30px',
+                        borderRadius: '8px',
+                        backgroundColor: 'var(--background-alt)',
+                        border: '1px solid var(--border)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        marginTop: '2px'
+                      }}>
+                        {icon}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <span style={{
+                            fontSize: '0.8rem',
+                            fontWeight: n.isRead ? 600 : 700,
+                            color: 'var(--text-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            {n.title}
+                          </span>
+                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                            {formatRelative(n.createdAt)}
+                          </span>
+                        </div>
+                        {n.preview && (
+                          <div style={{
+                            fontSize: '0.75rem',
+                            color: 'var(--text-secondary)',
+                            marginTop: '3px',
+                            lineHeight: 1.4,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical'
+                          }}>
+                            {n.preview}
+                          </div>
+                        )}
+                      </div>
+                      {!n.isRead && (
+                        <span style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor: 'var(--primary)',
+                          flexShrink: 0,
+                          marginTop: '7px'
+                        }} />
+                      )}
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Main Viewport */}
       <main className="viewport">

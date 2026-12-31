@@ -48,8 +48,14 @@ import {
   WorkspaceInviteModel,
   TabVisitStatModel,
   UserTabStatModel,
-  UserActivityLogModel
+  UserActivityLogModel,
+  NotificationModel
 } from './lib/models.js';
+import {
+  dispatchTaskNotifications,
+  extractTaskTitle,
+  stripHtmlForPreview
+} from './lib/notifications.js';
 import {
   DEFAULT_WORKSPACE_ID,
   MAX_OWNED_WORKSPACES_PER_USER,
@@ -211,7 +217,7 @@ const getStakeholderTabsFromSettings = (settingsInput: any) => {
           }))
           .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0));
       }
-    } catch {}
+    } catch { }
   }
   const labelMap: Record<string, string> = {};
   DEFAULT_STAKEHOLDER_TABS.forEach(t => {
@@ -367,6 +373,31 @@ export default async function handler(req: any, res: any) {
           ownedCount,
           maxOwnedWorkspaces: MAX_OWNED_WORKSPACES_PER_USER
         });
+      }
+
+      if (action === 'notifications') {
+        const authUser = await resolveAuthenticatedUser(req);
+        if (!authUser) {
+          return res.status(401).json({ success: false, error: 'Unauthorized' });
+        }
+        const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+        const [items, unreadCount] = await Promise.all([
+          NotificationModel.find({
+            workspaceId: activeWorkspaceId,
+            recipientUserId: authUser.id,
+            createdAt: { $gte: fifteenDaysAgo }
+          })
+            .sort({ createdAt: -1 })
+            .limit(50)
+            .lean(),
+          NotificationModel.countDocuments({
+            workspaceId: activeWorkspaceId,
+            recipientUserId: authUser.id,
+            isRead: false,
+            createdAt: { $gte: fifteenDaysAgo }
+          })
+        ]);
+        return res.status(200).json({ success: true, notifications: items, unreadCount });
       }
 
       if (action === 'workspace-members') {
@@ -846,7 +877,7 @@ export default async function handler(req: any, res: any) {
         const getFilterDates = (dateRangeType: string, customStartDate?: string, customEndDate?: string): { start: Date | null; end: Date | null } => {
           const today = new Date();
           today.setHours(23, 59, 59, 999);
-          
+
           let start: Date | null = null;
           let end: Date | null = null;
 
@@ -892,7 +923,7 @@ export default async function handler(req: any, res: any) {
           if (!filterStart && !filterEnd) return true;
           const parsed = parseDate(dateStr);
           if (!parsed) return false;
-          
+
           if (filterStart && parsed < filterStart) return false;
           if (filterEnd && parsed > filterEnd) return false;
           return true;
@@ -932,9 +963,9 @@ export default async function handler(req: any, res: any) {
           const results: Record<string, any[]> = {};
           const allowedKeys = [
             'settings', 'speakers', 'statuses', 'productGroups', 'organizations', 'categories', 'programs', 'cohorts',
-            'formConfigs', 'products', 'feedbackSubmissions', 'comments', 'directoryContacts', 
+            'formConfigs', 'products', 'feedbackSubmissions', 'comments', 'directoryContacts',
             'repoTabs', 'repoDocs', 'challenges', 'stickyNotes',
-            'plans', 'projects', 'amaSessions', 'studentMeetings', 'adminCalls', 'tarunSirMeetings', 'stakeholderMeetings', 
+            'plans', 'projects', 'amaSessions', 'studentMeetings', 'adminCalls', 'tarunSirMeetings', 'stakeholderMeetings',
             'contentItems', 'dailyIssues', 'featureAdoptions', 'releaseNotes'
           ];
           // These collections are independent. Loading them concurrently avoids multiplying
@@ -1076,7 +1107,7 @@ export default async function handler(req: any, res: any) {
           const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
           const pageSize = 5;
           const skip = (page - 1) * pageSize;
-          
+
           if (!query.trim() || query.trim().length < 3) {
             return res.status(200).json({ success: true, data: [], total: 0, page: 1, pageSize });
           }
@@ -1091,8 +1122,8 @@ export default async function handler(req: any, res: any) {
             ProductItemModel.countDocuments(filter)
           ]);
 
-          return res.status(200).json({ 
-            success: true, 
+          return res.status(200).json({
+            success: true,
             data: similar.map((item: any) => ({
               ...item,
               id: item.id || String(item._id)
@@ -1341,7 +1372,7 @@ export default async function handler(req: any, res: any) {
               try {
                 const parsed = JSON.parse(s.value || '[]');
                 if (Array.isArray(parsed)) workingDaysList = parsed;
-              } catch {}
+              } catch { }
             } else if (s.key === 'holidays') {
               try {
                 const parsed = JSON.parse(s.value || '[]');
@@ -1356,7 +1387,7 @@ export default async function handler(req: any, res: any) {
                     }
                   });
                 }
-              } catch {}
+              } catch { }
             } else if (s.key === 'workingHoursPerDay') {
               const parsed = parseFloat(s.value || '');
               if (Number.isFinite(parsed) && parsed > 0) workingHoursPerDayVal = parsed;
@@ -2489,7 +2520,7 @@ export default async function handler(req: any, res: any) {
             if (parsedRoles && typeof parsedRoles === 'object') {
               clickupMemberRoles = parsedRoles;
             }
-          } catch {}
+          } catch { }
 
           const normName = (v: string) => v.toLowerCase().replace(/\s+/g, ' ').trim();
           const currentNameNorm = normName(currentUserName);
@@ -2526,7 +2557,7 @@ export default async function handler(req: any, res: any) {
           try {
             const parsedOrder = JSON.parse(orderSetting?.value || '[]');
             if (Array.isArray(parsedOrder)) clickupStatusOrder = parsedOrder.map((s: any) => String(s || '').trim().toLowerCase());
-          } catch {}
+          } catch { }
 
           const orderMap = new Map<string, number>();
           clickupStatusOrder.forEach((st, idx) => orderMap.set(st, idx));
@@ -2994,7 +3025,7 @@ export default async function handler(req: any, res: any) {
           const mainProductTasks = products
             .filter((item: any) => {
               if (item.id.startsWith('prod-temp-')) return false;
-              
+
               if (item.id.startsWith('prod-ama-')) {
                 if (item.notes && item.notes.includes('AMA Session ID:')) {
                   const match = item.notes.match(/AMA Session ID:\s*([^\s,;\]]+)/);
@@ -3008,7 +3039,7 @@ export default async function handler(req: any, res: any) {
                   return false;
                 }
               }
-              
+
               if (item.id.startsWith('prod-call-')) {
                 if (item.notes && item.notes.includes('Admin Call ID:')) {
                   const match = item.notes.match(/Admin Call ID:\s*([^\s,;\]]+)/);
@@ -3036,16 +3067,16 @@ export default async function handler(req: any, res: any) {
                   return false;
                 }
               }
-              
+
               return true;
             })
             .map((item: any) => {
               const isRelatedFeature = item.id.startsWith('prod-ama-') || item.id.startsWith('prod-call-');
               const isBreakdown = item.id.startsWith('prod-breakdown-');
-              const itemSource = isRelatedFeature 
-                ? 'AMA & Meetings' 
-                : isBreakdown 
-                  ? 'Product Breakdown' 
+              const itemSource = isRelatedFeature
+                ? 'AMA & Meetings'
+                : isBreakdown
+                  ? 'Product Breakdown'
                   : 'Priority Requests';
               const hasLink = item.taskLink && item.taskLink.trim() !== '';
               return {
@@ -3162,7 +3193,7 @@ export default async function handler(req: any, res: any) {
           }
 
           const productStatuses = configStatuses.filter((s: any) => s.scope === 'product' || s.scope === 'all');
-          
+
           let activeStatuses: any[] = [];
           if (statusType === 'my') {
             activeStatuses = productStatuses.map((s: any) => ({ id: s.id, label: s.label, color: s.color }));
@@ -3176,7 +3207,7 @@ export default async function handler(req: any, res: any) {
               return 3;
             };
             unique.sort((a: string, b: string) => orderWeight(a) - orderWeight(b) || a.localeCompare(b));
-            
+
             const getClickupColor = (status: string) => {
               const s = status.toLowerCase().trim();
               if (['closed', 'done', 'completed', 'delivered', 'complete', 'resolved'].includes(s)) return '#10b981'; // Green
@@ -3185,7 +3216,7 @@ export default async function handler(req: any, res: any) {
               if (['under review', 'review', 'discuss', 'discussing', 'discuss/review', 'in review', 'to review'].includes(s)) return '#f97316'; // Orange / Amber
               if (['testing', 'tested', 'qa', 'quality assurance', 'bug verification'].includes(s)) return '#a855f7'; // Purple / Violet
               if (['on hold', 'hold', 'paused', 'blocked', 'stuck', 'cancelled'].includes(s)) return '#ef4444'; // Red
-              
+
               // Fallback to a stable hex color using hash
               let hash = 0;
               for (let i = 0; i < s.length; i++) {
@@ -3220,7 +3251,7 @@ export default async function handler(req: any, res: any) {
             const pocItems = poc === 'No POC Assigned'
               ? validItems.filter((item: any) => !item.poc || item.poc.trim() === '')
               : validItems.filter((item: any) => item.poc === poc);
-            
+
             const statusCounts: Record<string, number> = {};
             activeStatuses.forEach(status => {
               if (statusType === 'my') {
@@ -3291,22 +3322,22 @@ export default async function handler(req: any, res: any) {
           const filteredTarunSirMeetings = tarunSirMeetings.filter((call: any) => isWithinDateRange(call.date, filterStart, filterEnd));
 
           const getAmaRelatedFeatures = (ama: any) => {
-            return validItems.filter((item: any) => 
-              item.notes && 
+            return validItems.filter((item: any) =>
+              item.notes &&
               item.notes.includes(`AMA Session ID: ${ama.id}`)
             );
           };
 
           const getAdminCallRelatedFeatures = (call: any) => {
-            return validItems.filter((item: any) => 
-              item.notes && 
+            return validItems.filter((item: any) =>
+              item.notes &&
               item.notes.includes(`Admin Call ID: ${call.id}`)
             );
           };
 
           const getTarunSirMeetingRelatedFeatures = (call: any) => {
-            return validItems.filter((item: any) => 
-              item.notes && 
+            return validItems.filter((item: any) =>
+              item.notes &&
               item.notes.includes(`Tarun Sir Meeting ID: ${call.id}`)
             );
           };
@@ -3482,7 +3513,7 @@ export default async function handler(req: any, res: any) {
               if (!isNaN(d.getTime())) {
                 return d.toISOString().split('T')[0];
               }
-            } catch(e) {}
+            } catch (e) { }
             return dateStr;
           };
 
@@ -3957,7 +3988,7 @@ export default async function handler(req: any, res: any) {
                 if (!isNaN(d.getTime())) {
                   return d.toISOString().split('T')[0];
                 }
-              } catch(e) {}
+              } catch (e) { }
               return dateStr;
             };
 
@@ -4123,11 +4154,11 @@ export default async function handler(req: any, res: any) {
               const date = item.deadline || item.productDeadline || '';
               const hasLink = item.taskLink && item.taskLink.trim() !== '';
               const statusMatch = getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.taskLink);
-              
-              return getPocFilter(item.poc) && 
-                     getProductGroupFilter(item.product) && 
-                     statusMatch && 
-                     isWithinDateRange(date, filterStart, filterEnd);
+
+              return getPocFilter(item.poc) &&
+                getProductGroupFilter(item.product) &&
+                statusMatch &&
+                isWithinDateRange(date, filterStart, filterEnd);
             });
             items.push(...matched.map((item: any) => {
               const itemId = item.id || String(item._id);
@@ -4155,10 +4186,10 @@ export default async function handler(req: any, res: any) {
             const matched = raw.filter((item: any) => {
               const date = item.deadline || item.productDeadline || item.completeInfoDate || '';
               const hasLink = item.taskLink && item.taskLink.trim() !== '';
-              return getPocFilter(item.poc) && 
-                     getProductGroupFilter(item.product) && 
-                     getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.taskLink) && 
-                     isWithinDateRange(date, filterStart, filterEnd);
+              return getPocFilter(item.poc) &&
+                getProductGroupFilter(item.product) &&
+                getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.taskLink) &&
+                isWithinDateRange(date, filterStart, filterEnd);
             });
             items.push(...matched.map((item: any) => ({
               ...item,
@@ -4173,10 +4204,10 @@ export default async function handler(req: any, res: any) {
             const matched = raw.filter((item: any) => {
               const date = item.deadline || item.productDeadline || item.publishDate || '';
               const hasLink = item.draftLink && item.draftLink.trim() !== '';
-              return getPocFilter(item.poc) && 
-                     getProductGroupFilter(item.product) && 
-                     getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.draftLink) && 
-                     isWithinDateRange(date, filterStart, filterEnd);
+              return getPocFilter(item.poc) &&
+                getProductGroupFilter(item.product) &&
+                getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.draftLink) &&
+                isWithinDateRange(date, filterStart, filterEnd);
             });
             items.push(...matched.map((item: any) => ({
               ...item,
@@ -4192,10 +4223,10 @@ export default async function handler(req: any, res: any) {
             const matched = raw.filter((item: any) => {
               const date = item.deadline || item.productDeadline || '';
               const hasLink = item.taskLink && item.taskLink.trim() !== '';
-              return getPocFilter(item.poc) && 
-                     getProductGroupFilter(item.product) && 
-                     getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.taskLink) && 
-                     isWithinDateRange(date, filterStart, filterEnd);
+              return getPocFilter(item.poc) &&
+                getProductGroupFilter(item.product) &&
+                getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.taskLink) &&
+                isWithinDateRange(date, filterStart, filterEnd);
             });
             items.push(...matched.map((item: any) => ({
               ...item,
@@ -4210,10 +4241,10 @@ export default async function handler(req: any, res: any) {
             const matched = raw.filter((item: any) => {
               const date = item.deadline || item.productDeadline || item.date || '';
               const hasLink = item.taskLink && item.taskLink.trim() !== '';
-              return getPocFilter(item.poc) && 
-                     getProductGroupFilter(item.product) && 
-                     getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.taskLink) && 
-                     isWithinDateRange(date, filterStart, filterEnd);
+              return getPocFilter(item.poc) &&
+                getProductGroupFilter(item.product) &&
+                getStatusFilter(toProductStatus(item.status), hasLink ? item.clickupStatus : '', item.taskLink) &&
+                isWithinDateRange(date, filterStart, filterEnd);
             });
             items.push(...matched.map((item: any) => ({
               ...item,
@@ -4224,8 +4255,8 @@ export default async function handler(req: any, res: any) {
           }
 
           const sanitizedItems = items.map((item: any) => {
-            const hasLink = item.source === 'Content Pipeline' 
-              ? (item.draftLink && item.draftLink.trim() !== '') 
+            const hasLink = item.source === 'Content Pipeline'
+              ? (item.draftLink && item.draftLink.trim() !== '')
               : (item.taskLink && item.taskLink.trim() !== '');
             if (!hasLink) {
               return {
@@ -4260,10 +4291,10 @@ export default async function handler(req: any, res: any) {
           const startIndex = (page - 1) * limit;
           const paginated = finalTasksList.slice(startIndex, startIndex + limit);
 
-          return res.status(200).json({ 
-            success: true, 
-            data: paginated, 
-            total: finalTasksList.length 
+          return res.status(200).json({
+            success: true,
+            data: paginated,
+            total: finalTasksList.length
           });
         }
 
@@ -4280,10 +4311,10 @@ export default async function handler(req: any, res: any) {
             'product', 'projects', 'meetings', 'admin', 'tarun-meetings', 'content', 'issues'
           ];
 
-           const calStagesSetting = rawSettings.find((s: any) => s.key === 'sharableCalendarStages');
-           const allowedStages = calStagesSetting ? calStagesSetting.value.split(',') : [
-             'Specs', 'UI/UX', 'Review', 'Dev', 'Release', 'Commited'
-           ];
+          const calStagesSetting = rawSettings.find((s: any) => s.key === 'sharableCalendarStages');
+          const allowedStages = calStagesSetting ? calStagesSetting.value.split(',') : [
+            'Specs', 'UI/UX', 'Review', 'Dev', 'Release', 'Commited'
+          ];
 
           const [productsRaw, projectsRaw, amaSessionsRaw, meetingsRaw, adminCallsRaw, tarunSirMeetingsRaw, stakeholderMeetingsRaw, contentRaw, issuesRaw, campaignsRaw] = await Promise.all([
             ProductItemModel.find(wsScope(NOT_DELETED_FILTER)).lean(),
@@ -4314,7 +4345,7 @@ export default async function handler(req: any, res: any) {
             if (!dateStr) return '';
             const cleaned = dateStr.trim();
             if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return cleaned;
-            
+
             if (/^\d{2}-\d{2}-\d{4}$/.test(cleaned)) {
               const [d, m, y] = cleaned.split('-');
               return `${y}-${m}-${d}`;
@@ -4325,7 +4356,7 @@ export default async function handler(req: any, res: any) {
               const day = parts[0].padStart(2, '0');
               const monthStr = parts[1].toLowerCase();
               const yearVal = parts[2];
-              
+
               const months: Record<string, string> = {
                 jan: '01', january: '01',
                 feb: '02', february: '02',
@@ -4340,7 +4371,7 @@ export default async function handler(req: any, res: any) {
                 nov: '11', november: '11',
                 dec: '12', december: '12'
               };
-              
+
               const m = months[monthStr.slice(0, 3)] || '01';
               if (/^\d{2}$/.test(day) && /^\d{4}$/.test(yearVal)) {
                 return `${yearVal}-${m}-${day}`;
@@ -4355,7 +4386,7 @@ export default async function handler(req: any, res: any) {
                 const day = String(d.getDate()).padStart(2, '0');
                 return `${y}-${mo}-${day}`;
               }
-            } catch (e) {}
+            } catch (e) { }
 
             return '';
           };
@@ -4415,16 +4446,16 @@ export default async function handler(req: any, res: any) {
 
             const normalized = parseDateToYYYYMMDD(dateStrRaw);
             if (!normalized) return;
-            
+
             const evDate = new Date(normalized);
             const isCurrentMonth = evDate.getFullYear() === year && evDate.getMonth() === month;
-            
+
             const today = new Date();
             today.setHours(0, 0, 0, 0);
-            
+
             const evDateMidnight = new Date(normalized);
             evDateMidnight.setHours(0, 0, 0, 0);
-            
+
             const isResolved = isCompleted || Boolean(rawItem.isResolved);
             const isOverdue = !isResolved && evDateMidnight < today;
 
@@ -4461,12 +4492,12 @@ export default async function handler(req: any, res: any) {
             if (item.id.startsWith('prod-temp-')) return;
             if (isLinkedToMeetingOrCall(item.notes)) return;
             const isOverallCompleted = isCompletedStatus(item.status);
-             addEvent(item.id, 'Priority Requests', item.feature, 'Specs', item.productDeadline, !!item.productDeadlineCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
-             addEvent(item.id, 'Priority Requests', item.feature, 'UI/UX', item.uiux, !!item.uiuxCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
-             addEvent(item.id, 'Priority Requests', item.feature, 'Review', item.review, !!item.reviewCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
-             addEvent(item.id, 'Priority Requests', item.feature, 'Dev', item.deadline, !!item.deadlineCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
-             addEvent(item.id, 'Priority Requests', item.feature, 'Final Release', item.finalRelease, !!item.finalReleaseCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
-             addEvent(item.id, 'Priority Requests', item.feature, 'Commited', item.committedDate, !!item.finalReleaseCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
+            addEvent(item.id, 'Priority Requests', item.feature, 'Specs', item.productDeadline, !!item.productDeadlineCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
+            addEvent(item.id, 'Priority Requests', item.feature, 'UI/UX', item.uiux, !!item.uiuxCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
+            addEvent(item.id, 'Priority Requests', item.feature, 'Review', item.review, !!item.reviewCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
+            addEvent(item.id, 'Priority Requests', item.feature, 'Dev', item.deadline, !!item.deadlineCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
+            addEvent(item.id, 'Priority Requests', item.feature, 'Final Release', item.finalRelease, !!item.finalReleaseCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
+            addEvent(item.id, 'Priority Requests', item.feature, 'Commited', item.committedDate, !!item.finalReleaseCompleted || isOverallCompleted, item.poc, item.priority, item.taskLink, item, 'product');
           });
 
           projects.forEach((item: any) => {
@@ -4480,9 +4511,9 @@ export default async function handler(req: any, res: any) {
           });
 
           amaSessions.forEach((item: any) => {
-            const linked = products.filter(p => 
-              !p.id.startsWith('prod-temp-') && 
-              p.notes && 
+            const linked = products.filter(p =>
+              !p.id.startsWith('prod-temp-') &&
+              p.notes &&
               p.notes.includes(`AMA Session ID: ${item.id}`)
             );
             linked.forEach((task: any) => {
@@ -4506,9 +4537,9 @@ export default async function handler(req: any, res: any) {
 
           adminCalls.forEach((item: any) => {
             const adminLabel = stakeholderLabels['admin'] || 'Stakeholder 2';
-            const linked = products.filter(p => 
-              !p.id.startsWith('prod-temp-') && 
-              p.notes && 
+            const linked = products.filter(p =>
+              !p.id.startsWith('prod-temp-') &&
+              p.notes &&
               p.notes.includes(`Admin Call ID: ${item.id}`)
             );
             linked.forEach((task: any) => {
@@ -4524,9 +4555,9 @@ export default async function handler(req: any, res: any) {
 
           tarunSirMeetings.forEach((item: any) => {
             const tarunLabel = stakeholderLabels['tarun-meetings'] || 'Stakeholder 1';
-            const linked = products.filter(p => 
-              !p.id.startsWith('prod-temp-') && 
-              p.notes && 
+            const linked = products.filter(p =>
+              !p.id.startsWith('prod-temp-') &&
+              p.notes &&
               p.notes.includes(`Tarun Sir Meeting ID: ${item.id}`)
             );
             linked.forEach((task: any) => {
@@ -4663,7 +4694,7 @@ export default async function handler(req: any, res: any) {
 
         if (action === 'sprint-planning-data') {
           const monthLabel = url.searchParams.get('monthLabel') || ''; // e.g. "July 2026"
-          
+
           const monthsMapping: Record<string, number> = {
             january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
             july: 6, august: 7, september: 8, october: 9, november: 10, december: 11
@@ -4729,7 +4760,7 @@ export default async function handler(req: any, res: any) {
                 const day = String(d.getDate()).padStart(2, '0');
                 return `${y}-${mo}-${day}`;
               }
-            } catch (e) {}
+            } catch (e) { }
             return '';
           };
 
@@ -4950,9 +4981,9 @@ export default async function handler(req: any, res: any) {
                 deadlineCompleted: item.deadlineCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCompleted: item.finalReleaseCompleted || isCompletedStatusLocal(item.status),
                 finalReleaseCancelled: !!item.finalReleaseCancelled,
-                sourceLabel: 
+                sourceLabel:
                   itemId.startsWith('prod-ama-') || itemId.startsWith('prod-call-') || itemId.startsWith('prod-tarun-')
-                    ? 'Feedback' 
+                    ? 'Feedback'
                     : itemId.startsWith('prod-breakdown-')
                       ? 'Product Breakdown'
                       : 'Priority Requests',
@@ -5312,7 +5343,7 @@ export default async function handler(req: any, res: any) {
 
             for (const item of products) {
               if (item.id.startsWith('prod-temp-')) continue;
-              
+
               if (item.id.startsWith('prod-ama-')) {
                 if (item.notes && item.notes.includes('AMA Session ID:')) {
                   const match = item.notes.match(/AMA Session ID:\s*([^\s,;\]]+)/);
@@ -5325,7 +5356,7 @@ export default async function handler(req: any, res: any) {
                   continue;
                 }
               }
-              
+
               if (item.id.startsWith('prod-call-')) {
                 if (item.notes && item.notes.includes('Admin Call ID:')) {
                   const match = item.notes.match(/Admin Call ID:\s*([^\s,;\]]+)/);
@@ -5466,7 +5497,7 @@ export default async function handler(req: any, res: any) {
                 const day = String(d.getDate()).padStart(2, '0');
                 return `${y}-${m}-${day}`;
               }
-            } catch (e) {}
+            } catch (e) { }
             return '';
           };
 
@@ -5602,11 +5633,11 @@ export default async function handler(req: any, res: any) {
             if (!groups[groupName]) {
               groups[groupName] = { totalCount: 0, activeCount: 0, statusCounts: {} };
             }
-            
+
             const isDone = isCompletedStatus(doc.status) ||
-                           isCompletedStatus(doc.clickupStatus) ||
-                           doc.finalReleaseCompleted === true ||
-                           doc.finalReleaseCancelled === true;
+              isCompletedStatus(doc.clickupStatus) ||
+              doc.finalReleaseCompleted === true ||
+              doc.finalReleaseCancelled === true;
 
             if (hideReleased && isDone) {
               return;
@@ -5632,8 +5663,8 @@ export default async function handler(req: any, res: any) {
 
             if (id.startsWith('prod-ama-') || id.startsWith('prod-call-') || id.startsWith('prod-tarun-')) {
               const hasParent = doc.notes && (
-                doc.notes.includes('AMA Session ID:') || 
-                doc.notes.includes('Admin Call ID:') || 
+                doc.notes.includes('AMA Session ID:') ||
+                doc.notes.includes('Admin Call ID:') ||
                 doc.notes.includes('Tarun Sir Meeting ID:')
               );
               if (!hasParent) return;
@@ -5676,7 +5707,7 @@ export default async function handler(req: any, res: any) {
           // Sort assignees
           assigneeList.sort((a, b) => {
             if (sortField === 'name') {
-              return sortAsc 
+              return sortAsc
                 ? a.name.localeCompare(b.name)
                 : b.name.localeCompare(a.name);
             } else {
@@ -5702,8 +5733,8 @@ export default async function handler(req: any, res: any) {
 
             if (id.startsWith('prod-ama-') || id.startsWith('prod-call-') || id.startsWith('prod-tarun-')) {
               const hasParent = doc.notes && (
-                doc.notes.includes('AMA Session ID:') || 
-                doc.notes.includes('Admin Call ID:') || 
+                doc.notes.includes('AMA Session ID:') ||
+                doc.notes.includes('Admin Call ID:') ||
                 doc.notes.includes('Tarun Sir Meeting ID:')
               );
               if (!hasParent) return;
@@ -5713,9 +5744,9 @@ export default async function handler(req: any, res: any) {
             if (!hasLink) return;
 
             const isDone = isCompletedStatus(doc.status) ||
-                           isCompletedStatus(doc.clickupStatus) ||
-                           doc.finalReleaseCompleted === true ||
-                           doc.finalReleaseCancelled === true;
+              isCompletedStatus(doc.clickupStatus) ||
+              doc.finalReleaseCompleted === true ||
+              doc.finalReleaseCancelled === true;
 
             if (isDone) return;
 
@@ -5762,7 +5793,7 @@ export default async function handler(req: any, res: any) {
 
           const escapeRegex = (s: string) => s.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
           const isUnassigned = name === 'Unassigned';
-          
+
           const queryFilter = isUnassigned
             ? { $and: [NOT_DELETED_FILTER, { $or: [{ clickupAssignee: { $exists: false } }, { clickupAssignee: null }, { clickupAssignee: '' }] }] }
             : { clickupAssignee: new RegExp(`\\b${escapeRegex(name)}\\b`, 'i'), ...NOT_DELETED_FILTER };
@@ -5787,11 +5818,11 @@ export default async function handler(req: any, res: any) {
           products.forEach((item: any) => {
             const id = item.id || String(item._id);
             if (id.startsWith('prod-temp-')) return;
-            
+
             if (id.startsWith('prod-ama-') || id.startsWith('prod-call-') || id.startsWith('prod-tarun-')) {
               const hasParent = item.notes && (
-                item.notes.includes('AMA Session ID:') || 
-                item.notes.includes('Admin Call ID:') || 
+                item.notes.includes('AMA Session ID:') ||
+                item.notes.includes('Admin Call ID:') ||
                 item.notes.includes('Tarun Sir Meeting ID:')
               );
               if (!hasParent) return;
@@ -5944,15 +5975,15 @@ export default async function handler(req: any, res: any) {
           if (hideReleased) {
             filteredList = filteredList.filter(t => {
               const isDone = isCompletedStatus(t.status) ||
-                             isCompletedStatus(t.clickupStatus) ||
-                             t.finalReleaseCompleted === true ||
-                             t.finalReleaseCancelled === true;
+                isCompletedStatus(t.clickupStatus) ||
+                t.finalReleaseCompleted === true ||
+                t.finalReleaseCancelled === true;
               return !isDone;
             });
           }
 
           if (search && !name.toLowerCase().includes(search)) {
-            filteredList = filteredList.filter(t => 
+            filteredList = filteredList.filter(t =>
               (t.feature || '').toLowerCase().includes(search) ||
               (t.product || '').toLowerCase().includes(search) ||
               (t.module || '').toLowerCase().includes(search) ||
@@ -6558,10 +6589,10 @@ export default async function handler(req: any, res: any) {
             const notesSubstring = type === 'amaSessions'
               ? `AMA Session ID: ${meetingId}`
               : type === 'adminCalls'
-              ? `Admin Call ID: ${meetingId}`
-              : type === 'stakeholderMeetings'
-              ? `Stakeholder Meeting ID: ${meetingId}`
-              : `Tarun Sir Meeting ID: ${meetingId}`;
+                ? `Admin Call ID: ${meetingId}`
+                : type === 'stakeholderMeetings'
+                  ? `Stakeholder Meeting ID: ${meetingId}`
+                  : `Tarun Sir Meeting ID: ${meetingId}`;
 
             const matchesId = products.filter((item: any) =>
               !item.id.startsWith('prod-temp-') &&
@@ -6645,37 +6676,37 @@ export default async function handler(req: any, res: any) {
 
           // 4. Sort items
           const sorted = [...filtered];
-           sorted.sort((a, b) => {
-             // 1. Pinned status takes absolute priority
-             const aPinned = !!a.pinned;
-             const bPinned = !!b.pinned;
-             if (aPinned !== bPinned) return aPinned ? -1 : 1;
+          sorted.sort((a, b) => {
+            // 1. Pinned status takes absolute priority
+            const aPinned = !!a.pinned;
+            const bPinned = !!b.pinned;
+            if (aPinned !== bPinned) return aPinned ? -1 : 1;
 
-             // 2. Completed status
-             const aComp = a.status === 'Completed';
-             const bComp = b.status === 'Completed';
-             if (aComp !== bComp) return aComp ? 1 : -1;
+            // 2. Completed status
+            const aComp = a.status === 'Completed';
+            const bComp = b.status === 'Completed';
+            if (aComp !== bComp) return aComp ? 1 : -1;
 
-             if (sortField) {
-               const valA = (sortField === 'categoryId' || sortField === 'category')
-                 ? resolveCategoryName(a)
-                 : (sortField === 'programId' || sortField === 'program')
-                   ? resolveProgramName(a)
-                   : a[sortField] || '';
-               const valB = (sortField === 'categoryId' || sortField === 'category')
-                 ? resolveCategoryName(b)
-                 : (sortField === 'programId' || sortField === 'program')
-                   ? resolveProgramName(b)
-                   : b[sortField] || '';
-               const strA = String(valA).toLowerCase();
-               const strB = String(valB).toLowerCase();
-               return sortAsc ? strA.localeCompare(strB) : strB.localeCompare(strA);
-             }
+            if (sortField) {
+              const valA = (sortField === 'categoryId' || sortField === 'category')
+                ? resolveCategoryName(a)
+                : (sortField === 'programId' || sortField === 'program')
+                  ? resolveProgramName(a)
+                  : a[sortField] || '';
+              const valB = (sortField === 'categoryId' || sortField === 'category')
+                ? resolveCategoryName(b)
+                : (sortField === 'programId' || sortField === 'program')
+                  ? resolveProgramName(b)
+                  : b[sortField] || '';
+              const strA = String(valA).toLowerCase();
+              const strB = String(valB).toLowerCase();
+              return sortAsc ? strA.localeCompare(strB) : strB.localeCompare(strA);
+            }
 
-             const dateA = a.date || '';
-             const dateB = b.date || '';
-             return dateB.localeCompare(dateA);
-           });
+            const dateA = a.date || '';
+            const dateB = b.date || '';
+            return dateB.localeCompare(dateA);
+          });
 
           // 5. Slice / Paginate
           const totalItems = sorted.length;
@@ -7084,8 +7115,8 @@ export default async function handler(req: any, res: any) {
             )));
             const products = featureIds.length
               ? await ProductItemModel.find({ id: { $in: featureIds } })
-                  .select('id feature product status clickupStatus finalRelease supportDocsRequired supportDocLink supportDocs')
-                  .lean()
+                .select('id feature product status clickupStatus finalRelease supportDocsRequired supportDocLink supportDocs')
+                .lean()
               : [];
             const productsById = new Map(products.map((product: any) => [product.id, product]));
             const campaigns = rawItems.map((campaign: any) => {
@@ -7184,10 +7215,10 @@ export default async function handler(req: any, res: any) {
           }
 
           const items = rawItems.map((item: any) => {
-            const hasLink = type === 'plans' 
-              ? (item.link && item.link.trim() !== '') 
-              : type === 'contentItems' 
-                ? (item.draftLink && item.draftLink.trim() !== '') 
+            const hasLink = type === 'plans'
+              ? (item.link && item.link.trim() !== '')
+              : type === 'contentItems'
+                ? (item.draftLink && item.draftLink.trim() !== '')
                 : (item.taskLink && item.taskLink.trim() !== '');
             if (!hasLink) {
               return {
@@ -7729,6 +7760,32 @@ export default async function handler(req: any, res: any) {
       }
     }
 
+    if (action === 'mark-notifications-read') {
+      const authUser = await resolveAuthenticatedUser(req);
+      if (!authUser) {
+        return res.status(401).json({ success: false, error: 'Unauthorized' });
+      }
+      const { id: notifId, all } = (data || body || {}) as { id?: string; all?: boolean };
+      const now = new Date();
+      if (all) {
+        await NotificationModel.updateMany(
+          { workspaceId: activeWorkspaceId, recipientUserId: authUser.id, isRead: false },
+          { $set: { isRead: true, readAt: now } }
+        );
+      } else if (notifId) {
+        await NotificationModel.updateOne(
+          { id: notifId, workspaceId: activeWorkspaceId, recipientUserId: authUser.id },
+          { $set: { isRead: true, readAt: now } }
+        );
+      }
+      const unreadCount = await NotificationModel.countDocuments({
+        workspaceId: activeWorkspaceId,
+        recipientUserId: authUser.id,
+        isRead: false
+      });
+      return res.status(200).json({ success: true, unreadCount });
+    }
+
     if (action === 'switch-workspace') {
       const authUser = await resolveAuthenticatedUser(req);
       if (!authUser) return res.status(401).json({ success: false, error: 'Unauthorized' });
@@ -8001,7 +8058,7 @@ ${text}`;
 
         const resData = await response.json();
         const generatedText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        
+
         let parsedResult;
         try {
           parsedResult = JSON.parse(generatedText.trim());
@@ -8137,7 +8194,7 @@ ${formattedSubmissions}`;
 
         const resData = await response.json();
         const generatedText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        
+
         let parsedResult;
         try {
           parsedResult = JSON.parse(generatedText.trim());
@@ -8283,7 +8340,7 @@ ${text}`;
 
         const resData = await response.json();
         const generatedText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        
+
         let parsedResult;
         try {
           parsedResult = JSON.parse(generatedText.trim());
@@ -8359,7 +8416,7 @@ ${text}`;
         end.setHours(23, 59, 59, 999);
 
         const matchedProducts = rawProducts.filter(item => {
-          const isCompleted = item.finalReleaseCompleted === true || 
+          const isCompleted = item.finalReleaseCompleted === true ||
             ['released', 'closed', 'done', 'completed'].includes((item.status || '').toLowerCase().trim());
           if (!isCompleted) return false;
 
@@ -8744,7 +8801,7 @@ ${JSON.stringify(compactContext)}`;
           try {
             const parsed = JSON.parse(rolesSetting?.value || '{}');
             if (parsed && typeof parsed === 'object') clickupMemberRoles = parsed;
-          } catch {}
+          } catch { }
 
           const compactSummary = summary ? {
             kpis: {
@@ -8942,73 +8999,73 @@ User question: "${String(question).trim()}"`;
           return res.status(400).json({ success: false, error: 'ClickUp API Key is not configured.' });
         }
 
-function convertHtmlToMarkdown(html: string | undefined | null): string {
-  if (!html) return '';
-  const strInput = String(html).trim();
-  if (!strInput) return '';
+        function convertHtmlToMarkdown(html: string | undefined | null): string {
+          if (!html) return '';
+          const strInput = String(html).trim();
+          if (!strInput) return '';
 
-  // If there are no HTML tags, return as-is
-  if (!/<[a-z][\s\S]*>/i.test(strInput)) {
-    return strInput;
-  }
+          // If there are no HTML tags, return as-is
+          if (!/<[a-z][\s\S]*>/i.test(strInput)) {
+            return strInput;
+          }
 
-  let text = strInput;
+          let text = strInput;
 
-  // 1. Headers
-  text = text.replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, '# $1\n\n');
-  text = text.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, '## $1\n\n');
-  text = text.replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, '### $1\n\n');
-  text = text.replace(/<h[4-6][^>]*>([\s\S]*?)<\/h[4-6]>/gi, '#### $1\n\n');
+          // 1. Headers
+          text = text.replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, '# $1\n\n');
+          text = text.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, '## $1\n\n');
+          text = text.replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, '### $1\n\n');
+          text = text.replace(/<h[4-6][^>]*>([\s\S]*?)<\/h[4-6]>/gi, '#### $1\n\n');
 
-  // 2. Bold & Italic
-  text = text.replace(/<(?:strong|b)[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, '**$1**');
-  text = text.replace(/<(?:em|i)[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, '*$1*');
+          // 2. Bold & Italic
+          text = text.replace(/<(?:strong|b)[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, '**$1**');
+          text = text.replace(/<(?:em|i)[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, '*$1*');
 
-  // 3. Code blocks & inline code
-  text = text.replace(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/gi, '```\n$1\n```\n\n');
-  text = text.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`');
+          // 3. Code blocks & inline code
+          text = text.replace(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/gi, '```\n$1\n```\n\n');
+          text = text.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`');
 
-  // 4. Links: <a href="url">label</a>
-  text = text.replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_match, href, label) => {
-    const cleanLabel = label.replace(/<[^>]*>/g, '').trim();
-    if (!cleanLabel || cleanLabel === href) {
-      return href;
-    }
-    return `[${cleanLabel}](${href})`;
-  });
+          // 4. Links: <a href="url">label</a>
+          text = text.replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_match, href, label) => {
+            const cleanLabel = label.replace(/<[^>]*>/g, '').trim();
+            if (!cleanLabel || cleanLabel === href) {
+              return href;
+            }
+            return `[${cleanLabel}](${href})`;
+          });
 
-  // 5. List items
-  text = text.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, '- $1\n');
+          // 5. List items
+          text = text.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, '- $1\n');
 
-  // 6. Remove container tags <ul>, <ol>
-  text = text.replace(/<\/?(?:ul|ol)[^>]*>/gi, '\n');
+          // 6. Remove container tags <ul>, <ol>
+          text = text.replace(/<\/?(?:ul|ol)[^>]*>/gi, '\n');
 
-  // 7. Paragraphs & Breaks
-  text = text.replace(/<br\s*\/?>/gi, '\n');
-  text = text.replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, '$1\n\n');
-  text = text.replace(/<div[^>]*>([\s\S]*?)<\/div>/gi, '$1\n');
+          // 7. Paragraphs & Breaks
+          text = text.replace(/<br\s*\/?>/gi, '\n');
+          text = text.replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, '$1\n\n');
+          text = text.replace(/<div[^>]*>([\s\S]*?)<\/div>/gi, '$1\n');
 
-  // 8. Blockquotes & HR
-  text = text.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, '> $1\n\n');
-  text = text.replace(/<hr\s*\/?>/gi, '---\n\n');
+          // 8. Blockquotes & HR
+          text = text.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, '> $1\n\n');
+          text = text.replace(/<hr\s*\/?>/gi, '---\n\n');
 
-  // 9. Remove any remaining HTML tags
-  text = text.replace(/<[^>]*>/g, '');
+          // 9. Remove any remaining HTML tags
+          text = text.replace(/<[^>]*>/g, '');
 
-  // 10. Decode HTML entities
-  text = text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#039;/gi, "'");
+          // 10. Decode HTML entities
+          text = text
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#039;/gi, "'");
 
-  // 11. Clean up excessive newlines
-  text = text.replace(/\n{3,}/g, '\n\n');
+          // 11. Clean up excessive newlines
+          text = text.replace(/\n{3,}/g, '\n\n');
 
-  return text.trim();
-}
+          return text.trim();
+        }
 
         // Convert HTML description to clean Markdown for ClickUp
         const cleanDescription = convertHtmlToMarkdown(description);
@@ -9040,9 +9097,9 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
         const assigneeName = taskData.assignees && Array.isArray(taskData.assignees)
           ? taskData.assignees.map((a: any) => a.username).join(', ')
           : '';
-        return res.status(200).json({ 
-          success: true, 
-          taskUrl: taskData.url || `https://app.clickup.com/t/${taskData.id}`, 
+        return res.status(200).json({
+          success: true,
+          taskUrl: taskData.url || `https://app.clickup.com/t/${taskData.id}`,
           taskStatus: taskData.status?.status || '',
           taskAssignee: assigneeName,
           createdBy: creatorName
@@ -9230,7 +9287,7 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
                         return;
                       }
                     }
-                  } catch (e) {}
+                  } catch (e) { }
                   resolve(null);
                 });
               }).on('error', () => {
@@ -9258,7 +9315,7 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
         }
 
         const bulkAuditEntries: any[] = [];
-        const prepareBulkOps = (items: any[], isPlan: boolean) => {
+        const prepareBulkOps = (items: any[], isPlan: boolean, itemType: string) => {
           const ops: any[] = [];
           for (const item of items) {
             const tid = extractId(isPlan ? item.link : item.taskLink);
@@ -9279,6 +9336,16 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
                   changedBy: 'ClickUp Bulk Sync',
                   changedById: String(userId || 'bulk-sync')
                 });
+                void dispatchTaskNotifications({
+                  workspaceId: item.workspaceId || activeWorkspaceId,
+                  type: 'clickup_status_changed',
+                  item,
+                  itemType,
+                  actorName: 'ClickUp Bulk Sync',
+                  title: `ClickUp status updated on ${extractTaskTitle(item)}`,
+                  preview: `${oldStatus || 'None'} → ${newStatus}`,
+                  meta: { oldValue: oldStatus, newValue: newStatus, source: 'bulk-sync' }
+                });
               }
               if (item.id && oldAssignee !== newAssignee) {
                 bulkAuditEntries.push({
@@ -9289,6 +9356,17 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
                   newValue: newAssignee,
                   changedBy: 'ClickUp Bulk Sync',
                   changedById: String(userId || 'bulk-sync')
+                });
+                void dispatchTaskNotifications({
+                  workspaceId: item.workspaceId || activeWorkspaceId,
+                  type: 'clickup_assignee_changed',
+                  item: { ...item, clickupAssignee: newAssignee || item.clickupAssignee },
+                  itemType,
+                  actorName: 'ClickUp Bulk Sync',
+                  title: `ClickUp assignee updated on ${extractTaskTitle(item)}`,
+                  preview: `${oldAssignee || 'Unassigned'} → ${newAssignee || 'Unassigned'}`,
+                  meta: { oldValue: oldAssignee, newValue: newAssignee, source: 'bulk-sync' },
+                  extraParticipantNames: oldAssignee ? [oldAssignee] : []
                 });
               }
 
@@ -9312,11 +9390,11 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
         };
 
         const [productOps, projectOps, meetingOps, issueOps, planOps] = [
-          prepareBulkOps(products, false),
-          prepareBulkOps(projects, false),
-          prepareBulkOps(meetings, false),
-          prepareBulkOps(issues, false),
-          prepareBulkOps(plans, true)
+          prepareBulkOps(products, false, 'products'),
+          prepareBulkOps(projects, false, 'projects'),
+          prepareBulkOps(meetings, false, 'studentMeetings'),
+          prepareBulkOps(issues, false, 'dailyIssues'),
+          prepareBulkOps(plans, true, 'plans')
         ];
 
         await Promise.all([
@@ -9420,7 +9498,7 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
           // List and delete existing webhooks pointing to our endpoint
           const existingWebhooks = await makeRequest(`https://api.clickup.com/api/v2/team/${teamId}/webhook`);
           const allWebhooks: any[] = existingWebhooks?.webhooks || [];
-          
+
           for (const w of allWebhooks) {
             if (w.endpoint && w.endpoint.includes('/api/webhook') && w.endpoint.includes(host.split(':')[0])) {
               const deleteResult = await makeRequest(`https://api.clickup.com/api/v2/webhook/${w.id}`, 'DELETE');
@@ -9545,7 +9623,7 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
             });
           });
 
-          const hasWebhook = webhooksData?.webhooks?.some((w: any) => 
+          const hasWebhook = webhooksData?.webhooks?.some((w: any) =>
             w.endpoint === currentWebhookUrl && w.status === 'active'
           ) || false;
 
@@ -9803,12 +9881,12 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
         const releasedPercent = releasedTotal > 0 ? Math.round((releasedCompleted / releasedTotal) * 100) : 100;
         // Resolve application base URL
         let appUrl = appUrlSet?.value || (process as any).env.APP_URL || '';
-        
+
         // Fallback to VERCEL_URL if available
         if (!appUrl && (process as any).env.VERCEL_URL) {
           appUrl = `https://${(process as any).env.VERCEL_URL}`;
         }
-        
+
         // If still not set, default to request headers
         if (!appUrl) {
           const protocol = req.headers['x-forwarded-proto'] || 'http';
@@ -9920,10 +9998,10 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
 
                               <!-- Status Description Message -->
                               <div style="font-size: 13px; line-height: 1.5; color: #334155; max-width: 400px; font-family: 'Google Sans', 'Product Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                                ${isMetricsGood 
-                                  ? `Great job! The release rate is above target. Excellent pace of shipping new features and updates.` 
-                                  : `System status is warm. Release rate is below target. Action needed to resolve blockers and accelerate pending tasks.`
-                                }
+                                ${isMetricsGood
+            ? `Great job! The release rate is above target. Excellent pace of shipping new features and updates.`
+            : `System status is warm. Release rate is below target. Action needed to resolve blockers and accelerate pending tasks.`
+          }
                               </div>
                             </td>
                           </tr>
@@ -10351,451 +10429,29 @@ function convertHtmlToMarkdown(html: string | undefined | null): string {
             console.error('[CoachLMS Sync] Failed to enqueue comment:', syncError);
             throw syncError;
           }
-        }
-        const activeTabHeader = String(req.headers['x-active-tab'] || '').trim();
-        void resolveAuthenticatedUser(req).then(u => {
-          if (u) {
-            void recordUserActivity(u.id, {
-              workspaceId: activeWorkspaceId,
-              tabId: activeTabHeader,
-              eventType: 'create',
-              detail: `Created ${type}${newItem?.title || newItem?.name ? `: ${newItem.title || newItem.name}` : ''}`
-            });
-          }
-        }).catch(() => null);
-        return res.status(201).json({ success: true, item: newItem });
-      }
 
-      if (action === 'update') {
-        if (!id) return res.status(400).json({ success: false, error: 'ID is required for update' });
-        
-        // Use key for settings, and id for all other tables (scoped to activeWorkspaceId)
-        const query = wsScope(type === 'settings' ? { key: id } : { id });
-        const syncBefore: any = type === 'dailyIssues' ? await Model.findOne(query).lean() : null;
-        if (syncBefore?.externalSource === 'coachlms') {
-          if (data.taskLink !== undefined && String(data.taskLink || '').trim() && !extractClickupTaskId(data.taskLink)) {
-            return res.status(400).json({ success: false, error: 'ClickUp link must be a valid HTTPS ClickUp task URL.' });
-          }
-          if (data.committedDate !== undefined && String(data.committedDate || '').trim() && !parseDate(String(data.committedDate))) {
-            return res.status(400).json({ success: false, error: 'Committed Date is invalid.' });
-          }
-        }
-
-        if (type === 'organizations' && data?.name !== undefined) {
-          const orgName = String(data.name).trim();
-          if (!orgName) {
-            return res.status(400).json({ success: false, error: 'Organization name is required.' });
-          }
-          const duplicate = await Model.findOne({
-            id: { $ne: id },
-            name: { $regex: `^${orgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' }
-          }).lean();
-          if (duplicate) {
-            return res.status(409).json({ success: false, error: `An organization named "${orgName}" already exists.` });
-          }
-          data.name = orgName;
-        }
-
-        if (type === 'categories' && data?.name !== undefined) {
-          const categoryName = String(data.name).trim();
-          if (!categoryName) {
-            return res.status(400).json({ success: false, error: 'Category name is required.' });
-          }
-          const duplicate = await Model.findOne({
-            id: { $ne: id },
-            name: { $regex: `^${categoryName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' }
-          }).lean();
-          if (duplicate) {
-            return res.status(409).json({ success: false, error: `A category named "${categoryName}" already exists.` });
-          }
-          data.name = categoryName;
-        }
-
-        if (type === 'products') {
-          const userId = req.headers['x-user-id'];
-          const host = req.headers.host || '';
-          const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
-          
-          if (!isLocalhost) {
-            if (!userId) {
-              return res.status(401).json({ success: false, error: 'Unauthorized: Missing user credentials.' });
-            }
-            
-            let speaker: any = null;
-            if (typeof userId === 'string' && userId.startsWith('guest-')) {
-              const guestEmail = userId.replace('guest-', '');
-              const guestName = guestEmail.split('@')[0];
-              speaker = {
-                id: userId,
-                name: guestName,
-                email: guestEmail,
-                role: 'Guest',
-                isGuest: true,
-                canEdit: false
-              };
-            } else {
-              const ConfigSpeaker = modelsMap['speakers'];
-              speaker = await ConfigSpeaker.findOne({ id: userId }).lean() as any;
-            }
-
-            if (!speaker) {
-              return res.status(401).json({ success: false, error: 'Unauthorized: User profile not found.' });
-            }
-            
-            const existingProduct = await Model.findOne(query).lean() as any;
-            if (existingProduct) {
-              const userName = (speaker.name || '').toLowerCase().trim();
-              const userEmail = (speaker.email || '').toLowerCase().trim();
-              const docPoc = (existingProduct.poc || '').toLowerCase().trim();
-              const docAssignee = (existingProduct.clickupAssignee || '').toLowerCase().trim();
-              
-              // Team members registered in ConfigSpeaker (who aren't explicitly denied edit rights) or admins are authorized
-              const isAdmin = speaker.isAdmin === true || speaker.role === 'Admin' || speaker.id === 'speaker-1' || userName.includes('tarun');
-              const isTeamMember = !speaker.isGuest && speaker.role !== 'Guest' && speaker.canEdit !== false;
-              
-              const nameParts = userName.split(/\s+/).filter((part: string) => part.length > 2);
-              const isPocMatched = !docPoc || 
-                (docPoc && nameParts.some((part: string) => docPoc.includes(part))) || 
-                (docPoc && docPoc.includes(userName)) ||
-                (userEmail && docPoc.includes(userEmail));
-
-              const isAssigneeMatched = docAssignee && (
-                nameParts.some((part: string) => docAssignee.includes(part)) ||
-                docAssignee.includes(userName) ||
-                (userEmail && docAssignee.includes(userEmail))
-              );
-              
-              // Only restrict if someone is explicitly editing the description text
-              const isEditingDescription = data && data.description !== undefined && (data.description || '') !== (existingProduct.description || '');
-              
-              if (isEditingDescription) {
-                if (!isAdmin && !isTeamMember && !isPocMatched && !isAssigneeMatched) {
-                  return res.status(403).json({ success: false, error: 'Access Denied: You are not authorized as a Point of Contact (POC) to edit this document.' });
-                }
-              }
-            }
-          }
-        }
-
-        // --- CASCADING UPDATES FOR PROGRAM & COHORT RENAMES ---
-        if (type === 'programs' || type === 'cohorts') {
-          try {
-            const existing = await Model.findOne(query).lean() as any;
-            if (existing && existing.name && data && data.name && existing.name !== data.name) {
-              const oldName = existing.name;
-              const newName = data.name;
-
-              if (type === 'programs') {
-                await Promise.all([
-                  modelsMap['amaSessions'].updateMany({ program: oldName }, { $set: { program: newName } }),
-                  modelsMap['adminCalls'].updateMany({ program: oldName }, { $set: { program: newName } }),
-                  modelsMap['tarunSirMeetings'].updateMany({ program: oldName }, { $set: { program: newName } }),
-                  modelsMap['featureAdoptions'].updateMany({ program: oldName }, { $set: { program: newName } }),
-                  modelsMap['studentMeetings'].updateMany({ product: oldName }, { $set: { product: newName } }),
-                  modelsMap['dailyIssues'].updateMany({ product: oldName }, { $set: { product: newName } }),
-                  modelsMap['products'].updateMany({ product: oldName }, { $set: { product: newName } }),
-                  modelsMap['projects'].updateMany({ product: oldName }, { $set: { product: newName } }),
-                  modelsMap['contentItems'].updateMany({ product: oldName }, { $set: { product: newName } })
-                ]);
-                console.log(`Cascaded Program rename from "${oldName}" to "${newName}"`);
-              } else if (type === 'cohorts') {
-                await Promise.all([
-                  modelsMap['amaSessions'].updateMany({ cohort: oldName }, { $set: { cohort: newName } }),
-                  modelsMap['featureAdoptions'].updateMany({ cohort: oldName }, { $set: { cohort: newName } }),
-                  modelsMap['studentMeetings'].updateMany({ cohort: oldName }, { $set: { cohort: newName } }),
-                  modelsMap['dailyIssues'].updateMany({ cohort: oldName }, { $set: { cohort: newName } })
-                ]);
-                console.log(`Cascaded Cohort rename from "${oldName}" to "${newName}"`);
-              }
-            }
-          } catch (cascadeErr) {
-            console.error('Cascading update failed:', cascadeErr);
-          }
-        }
-
-        // --- Change Logging System ---
-        const loggedTables = ['products', 'plans', 'projects', 'contentItems', 'studentMeetings', 'dailyIssues'];
-        if (loggedTables.includes(type) && data) {
-          try {
-            const existingItem = await Model.findOne(query).lean() as any;
-            if (existingItem) {
-              const userId = req.headers['x-user-id'];
-              let changerName = 'Unknown User';
-              if (userId) {
-                const ConfigSpeaker = modelsMap['speakers'];
-                if (ConfigSpeaker) {
-                  const speaker = await ConfigSpeaker.findOne({ id: userId }).lean();
-                  if (speaker) {
-                    changerName = speaker.name;
-                  } else if (String(userId).startsWith('guest-')) {
-                    changerName = `Guest (${userId.replace('guest-', '')})`;
-                  } else {
-                    changerName = String(userId);
-                  }
-                }
-              }
-              
-              const fieldsToTrack = ['productDeadline', 'uiux', 'review', 'deadline', 'finalRelease', 'poc', 'committedDate', 'clickupStatus', 'clickupAssignee'];
-              const ChangeHistory = modelsMap['changeHistories'];
-              if (ChangeHistory) {
-                for (const field of fieldsToTrack) {
-                  if (data[field] !== undefined) {
-                    const oldValue = String(existingItem[field] || '').trim();
-                    const newValue = String(data[field] || '').trim();
-                    if (oldValue !== newValue) {
-                      // Deduplicate logs created within 2 seconds
-                      const twoSecondsAgo = new Date(Date.now() - 2000);
-                      const duplicateLog = await ChangeHistory.findOne({
-                        itemId: id,
-                        fieldName: field,
-                        oldValue,
-                        newValue,
-                        createdAt: { $gte: twoSecondsAgo }
-                      }).lean();
-
-                      if (!duplicateLog) {
-                        const logEntry = new ChangeHistory({
-                          id: `change-log-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-                          itemId: id,
-                          fieldName: field,
-                          oldValue,
-                          newValue,
-                          changedBy: changerName,
-                          changedById: String(userId || '')
-                        });
-                        await logEntry.save();
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          } catch (logErr) {
-            console.error('Audit change logging error:', logErr);
-          }
-        }
-        // ------------------------------
-        
-        // If updating clickupApiKey or geminiApiKey, check if it is masked
-        if (type === 'settings' && (id === 'clickupApiKey' || id === 'geminiApiKey')) {
-          if (data && data.value === '••••••••') {
-            // Do not overwrite existing settings value with masked symbols
-            const existingSetting = await Model.findOne({ key: id }).lean();
-            return res.status(200).json({ success: true, item: existingSetting });
-          }
-        }
-
-        // Bypassing Mongoose immutable flag for createdAt update
-        if (data && data.createdAt) {
-          try {
-            const existingItem = await Model.findOne(query).lean() as any;
-            if (existingItem && existingItem.createdAt) {
-              const oldTime = new Date(existingItem.createdAt).getTime();
-              const newTime = new Date(data.createdAt).getTime();
-              if (oldTime !== newTime) {
-                await Model.collection.updateOne(
-                  query,
-                  { $set: { createdAt: new Date(data.createdAt) } }
-                );
-              }
-            }
-          } catch (rawErr) {
-            console.error('Failed to update raw createdAt timestamp:', rawErr);
-          }
-        }
-
-        const updatedItem = await Model.findOneAndUpdate(query, data, {
-          new: true,
-          upsert: true,
-          strict: type === 'campaigns',
-          runValidators: type === 'campaigns'
-        });
-
-        if (type === 'dailyIssues' && syncBefore?.externalSource === 'coachlms' && updatedItem) {
-          const queuedEventIds: string[] = [];
-          try {
-            const after: any = updatedItem.toObject();
-            const changedByUser: any = req.headers['x-user-id']
-              ? await ConfigSpeakerModel.findOne({ id: req.headers['x-user-id'] }).lean()
-              : null;
-            const changedBy = {
-              name: changedByUser?.name || String(req.headers['x-user-id'] || 'ProductShip User'),
-              email: changedByUser?.email || null
-            };
-            const now = new Date();
-            const metadataUpdates: Record<string, unknown> = {};
-
-            if (String(syncBefore.taskLink || '') !== String(after.taskLink || '')) {
-              const clickupLink = String(after.taskLink || '').trim() || null;
-              const clickupTaskId = clickupLink ? extractClickupTaskId(clickupLink) : null;
-              if (!clickupLink || clickupTaskId) {
-                const queuedId = await enqueuePortalEvent(after, 'ticket_clickup_link_updated', { clickupLink, clickupTaskId, changedBy }, now);
-                if (queuedId) queuedEventIds.push(queuedId);
-                metadataUpdates.clickupLinkUpdatedAt = now;
-                metadataUpdates.clickupLinkUpdatedBySource = 'productship';
-              }
-            }
-
-            const statusChanged = String(syncBefore.status || '') !== String(after.status || '') && String(after.status || '').trim();
-            const coachlmsStatusChanged = String(syncBefore.coachlmsStatus || '') !== String(after.coachlmsStatus || '') && String(after.coachlmsStatus || '').trim();
-
-            if (coachlmsStatusChanged) {
-              const statusToSend = mapStatusForCoachLmsOutbound(after, after.coachlmsStatus);
-              metadataUpdates.coachlmsStatus = statusToSend;
-              metadataUpdates.coachlmsStatusUpdatedAt = now;
-              metadataUpdates.coachlmsStatusUpdatedBySource = 'productship';
-
-              const queuedId = await enqueuePortalEvent(after, 'ticket_status_updated', { status: statusToSend, changedBy }, now);
-              if (queuedId) queuedEventIds.push(queuedId);
-            }
-
-            if (statusChanged) {
-              metadataUpdates.statusUpdatedAt = now;
-              metadataUpdates.statusUpdatedBySource = 'productship';
-            }
-
-            if (String(syncBefore.committedDate || '') !== String(after.committedDate || '')) {
-              const parsedCommittedDate = after.committedDate ? parseDate(String(after.committedDate)) : null;
-              const deadline = parsedCommittedDate
-                ? new Date(Date.UTC(parsedCommittedDate.getUTCFullYear(), parsedCommittedDate.getUTCMonth(), parsedCommittedDate.getUTCDate())).toISOString()
-                : null;
-              const queuedId = await enqueuePortalEvent(after, 'ticket_deadline_updated', { deadline, changedBy }, now);
-              if (queuedId) queuedEventIds.push(queuedId);
-              metadataUpdates.committedDateUpdatedAt = now;
-              metadataUpdates.committedDateUpdatedBySource = 'productship';
-            }
-
-            if (Object.keys(metadataUpdates).length > 0) {
-              await DailyIssueModel.updateOne({ id }, { $set: metadataUpdates });
-              Object.assign(updatedItem, metadataUpdates);
-            }
-          } catch (syncError) {
-            await WebhookOutboxModel.deleteMany({ eventId: { $in: queuedEventIds } }).catch(() => undefined);
-            await DailyIssueModel.updateOne({ id }, {
-              $set: {
-                taskLink: syncBefore.taskLink || '',
-                status: syncBefore.status || '',
-                coachlmsStatus: syncBefore.coachlmsStatus || '',
-                committedDate: syncBefore.committedDate || '',
-                clickupLinkUpdatedAt: syncBefore.clickupLinkUpdatedAt,
-                clickupLinkUpdatedBySource: syncBefore.clickupLinkUpdatedBySource || '',
-                statusUpdatedAt: syncBefore.statusUpdatedAt,
-                statusUpdatedBySource: syncBefore.statusUpdatedBySource || '',
-                coachlmsStatusUpdatedAt: syncBefore.coachlmsStatusUpdatedAt,
-                coachlmsStatusUpdatedBySource: syncBefore.coachlmsStatusUpdatedBySource || '',
-                committedDateUpdatedAt: syncBefore.committedDateUpdatedAt,
-                committedDateUpdatedBySource: syncBefore.committedDateUpdatedBySource || ''
-              }
-            }).catch(() => undefined);
-            console.error('[CoachLMS Sync] Failed to enqueue ticket update:', syncError);
-            throw syncError;
-          }
-        }
-
-        const activeTabHeader = String(req.headers['x-active-tab'] || '').trim();
-        void resolveAuthenticatedUser(req).then(u => {
-          if (u) {
-            void recordUserActivity(u.id, {
-              workspaceId: activeWorkspaceId,
-              tabId: activeTabHeader,
-              eventType: 'update',
-              detail: `Updated ${type}${updatedItem?.title || updatedItem?.name ? `: ${updatedItem.title || updatedItem.name}` : ''}`
-            });
-          }
-        }).catch(() => null);
-
-        return res.status(200).json({ success: true, item: updatedItem });
-      }
-
-      if (action === 'delete') {
-        if (!id) return res.status(400).json({ success: false, error: 'ID is required for delete' });
-
-        let actorName = '';
-        if (type !== 'stickyNotes' && type !== 'comments') {
-          const reqUserId = String(req.headers['x-user-id'] || '').trim();
-          const host = req.headers.host || '';
-          const isLocalhost = host.includes('localhost') || host.includes('127.0.0.1') || host.includes('3000') || host.includes('5173');
-          if (reqUserId) {
-            if (reqUserId.startsWith('guest-')) {
-              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
-            }
-            const actor = await ConfigSpeakerModel.findOne({ id: reqUserId }).lean() as any;
-            if (actor) actorName = actor.name || '';
-            if (actor && actor.isAdmin === false) {
-              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
-            }
-            if (!isLocalhost && !actor) {
-              return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
-            }
-          } else if (!isLocalhost) {
-            return res.status(403).json({ success: false, error: 'Delete is restricted to Admin users.' });
-          }
-        }
-        
-        // Use key for settings, and id for all other tables (scoped to activeWorkspaceId)
-        const query = wsScope(type === 'settings' ? { key: id } : { id });
-        if (type === 'organizations') {
-          await modelsMap['categories'].updateMany({ organizationId: id }, { $set: { organizationId: '' } });
-        }
-        if (type === 'categories') {
-          await Promise.all([
-            modelsMap['programs'].updateMany({ categoryId: id }, { $set: { categoryId: '' } }),
-            modelsMap['adminCalls'].updateMany({ categoryId: id }, { $set: { categoryId: '' } }),
-            modelsMap['tarunSirMeetings'].updateMany({ categoryId: id }, { $set: { categoryId: '' } })
-          ]);
-        }
-        if (SOFT_DELETE_TYPES.has(type) && !data?.permanent) {
-          await Model.findOneAndUpdate(query, {
-            $set: {
-              isDeleted: true,
-              deletedAt: new Date().toISOString(),
-              deletedBy: actorName
-            }
-          });
-          return res.status(200).json({ success: true, softDeleted: true });
-        }
-        await Model.findOneAndDelete(query);
-        return res.status(200).json({ success: true });
-      }
-
-      if (action === 'restore') {
-        if (!id) return res.status(400).json({ success: false, error: 'ID is required for restore' });
-        if (!SOFT_DELETE_TYPES.has(type)) {
-          return res.status(400).json({ success: false, error: 'Restore is not supported for this entity type' });
-        }
-        await Model.findOneAndUpdate({ id }, {
-          $set: {
-            isDeleted: false,
-            deletedAt: '',
-            deletedBy: ''
-          }
-        });
-        return res.status(200).json({ success: true });
-      }
-
-      if (action === 'batch-import') {
-        if (!Array.isArray(data)) {
-          return res.status(400).json({ success: false, error: 'Batch import data must be an array' });
-        }
-        // Insert many (skipping duplicates where id matches)
-        const operations = data.map((item: any) => ({
-          updateOne: {
-            filter: { id: item.id },
-            update: { $set: item },
-            upsert: true
-          }
-        }));
-        await Model.bulkWrite(operations);
-        return res.status(200).json({ success: true });
-      }
-
-      return res.status(400).json({ success: false, error: `Invalid action: ${action}` });
-    } catch (err: any) {
-      console.error(`POST (${action}) error:`, err);
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  }
-
-  res.setHeader('Allow', ['GET', 'POST']);
-  return res.status(405).json({ success: false, error: `Method ${method} Not Allowed` });
-}
+          void (async () => {
+            try {
+              const itemIdStr = String(newItem.itemId || '');
+              const [pDoc, dDoc, spDoc, smDoc, plDoc, ciDoc, priorComments] = await Promise.all([
+                commentSyncParent ? Promise.resolve(null) : ProductItemModel.findOne({ id: itemIdStr }).lean(),
+                commentSyncParent ? Promise.resolve(commentSyncParent) : DailyIssueModel.findOne({ id: itemIdStr }).lean(),
+                StudentProjectModel.findOne({ id: itemIdStr }).lean(),
+                StudentMeetingModel.findOne({ id: itemIdStr }).lean(),
+                PlanItemModel.findOne({ id: itemIdStr }).lean(),
+                ContentItemModel.findOne({ id: itemIdStr }).lean(),
+                CommentModel.find({ itemId: itemIdStr, id: { $ne: newItem.id } }, 'authorName').lean() as Promise<any[]>
+              ]);
+              const parentItem = dDoc || pDoc || spDoc || smDoc || plDoc || ciDoc;
+              const parentType = dDoc ? 'dailyIssues' : pDoc ? 'products' : spDoc ? 'projects' : smDoc ? 'studentMeetings' : plDoc ? 'plans' : 'contentItems';
+              if (parentItem) {
+                const authUser = await resolveAuthenticatedUser(req).catch(() => null);
+                await dispatchTaskNotifications({
+                  workspaceId: (parentItem as any).workspaceId || activeWorkspaceId,
+                  type: 'comment_added',
+                  item: parentItem,
+                  itemType: parentType,
+                  actorUserId: authUser?.id,
+                  actorName: newItem.authorName,
+                  actorEmail: newItem.authorEmail,
+                  ...[truncated for diff preview]

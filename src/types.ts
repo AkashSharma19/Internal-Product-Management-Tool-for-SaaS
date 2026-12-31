@@ -703,6 +703,28 @@ export interface StickyNote {
   createdAt: string;
 }
 
+export interface AppNotification {
+  id: string;
+  workspaceId: string;
+  recipientUserId: string;
+  recipientEmail?: string;
+  type: 'comment_added' | 'clickup_status_changed' | 'clickup_assignee_changed';
+  itemId: string;
+  itemTitle: string;
+  itemType: string;
+  actorName: string;
+  title: string;
+  preview: string;
+  meta?: {
+    oldValue?: string;
+    newValue?: string;
+    source?: string;
+  };
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+}
+
 
 
 

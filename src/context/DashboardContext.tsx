@@ -8,20 +8,21 @@ import {
   getUrlParamForTab,
   resolveValidTabParam
 } from '../constants/tabs';
-import type { 
-  ProductItem, 
-  PlanItem, 
-  StudentProject, 
-  AMASession, 
-  StudentMeeting, 
-  AdminCall, 
+import type {
+  ProductItem,
+  PlanItem,
+  StudentProject,
+  AMASession,
+  StudentMeeting,
+  AdminCall,
   TarunSirMeeting,
   StakeholderTabConfig,
   StakeholderMeeting,
   WorkspaceSummary,
   WorkspaceInvite,
-  ContentItem, 
-  DailyIssue, 
+  AppNotification,
+  ContentItem,
+  DailyIssue,
   FeatureAdoption,
   Campaign,
   ConfigSpeaker,
@@ -56,7 +57,7 @@ import {
 interface DashboardContextType {
   activeTab: string;
   setActiveTab: (tab: string) => void;
-  
+
   productItems: ProductItem[];
   setProductItems: React.Dispatch<React.SetStateAction<ProductItem[]>>;
   updateProductItem: (id: string, updated: Partial<ProductItem>) => void;
@@ -305,6 +306,10 @@ interface DashboardContextType {
   acceptWorkspaceInvite: (idOrToken: string, isToken?: boolean) => Promise<{ success: boolean; error?: string }>;
   declineWorkspaceInvite: (inviteId: string) => Promise<void>;
   refreshMyWorkspaces: () => Promise<void>;
+  notifications: AppNotification[];
+  unreadNotificationCount: number;
+  refreshNotifications: () => Promise<void>;
+  markNotificationsRead: (opts: { id?: string; all?: boolean }) => Promise<void>;
   loginUser: (speakerId: string, password: string) => Promise<{ success: boolean; error?: string }>;
   loginUserByEmail: (credential: string) => Promise<{ success: boolean; error?: string }>;
   logoutUser: () => void;
@@ -330,7 +335,7 @@ interface DashboardContextType {
   setFormConfigs: React.Dispatch<React.SetStateAction<FeedbackFormConfig[]>>;
   saveFormConfig: (config: FeedbackFormConfig) => Promise<void>;
   deleteFormConfig: (id: string) => Promise<void>;
-  
+
   feedbackSubmissions: FeedbackSubmission[];
   setFeedbackSubmissions: React.Dispatch<React.SetStateAction<FeedbackSubmission[]>>;
   addFeedbackSubmission: (submission: Omit<FeedbackSubmission, 'id'>) => Promise<FeedbackSubmission>;
@@ -357,22 +362,22 @@ interface DashboardContextType {
   dashboardCounts: any;
   isLoadingCounts: boolean;
   fetchDashboardCounts: (
-    dateRangeType: string, 
-    customStartDate?: string, 
-    customEndDate?: string, 
+    dateRangeType: string,
+    customStartDate?: string,
+    customEndDate?: string,
     statusType?: string,
     hideReleased?: boolean
   ) => Promise<void>;
   fetchDashboardList: (
-    source: string, 
-    poc: string, 
-    status: string, 
-    statusType: string, 
-    productGroup: string, 
-    meetingCategory: string, 
-    dateRangeType: string, 
-    customStartDate?: string, 
-    customEndDate?: string, 
+    source: string,
+    poc: string,
+    status: string,
+    statusType: string,
+    productGroup: string,
+    meetingCategory: string,
+    dateRangeType: string,
+    customStartDate?: string,
+    customEndDate?: string,
     extraParams?: Record<string, string>,
     page?: number,
     limit?: number
@@ -447,11 +452,11 @@ interface DashboardContextType {
     blockersOnly?: boolean;
     requestType?: 'BUG' | 'FEATURE';
     issueType?: 'Bug' | 'Improvement' | 'All';
-  }) => Promise<{ 
-    success: boolean; 
-    data: any[]; 
-    totalItems: number; 
-    totalPages: number; 
+  }) => Promise<{
+    success: boolean;
+    data: any[];
+    totalItems: number;
+    totalPages: number;
     completedItems?: number;
     totalBugs?: number;
     completedBugs?: number;
@@ -546,26 +551,26 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
-const DEFAULT_STAKEHOLDER_TABS: StakeholderTabConfig[] = [
-  { id: 'tarun-meetings', label: 'Stakeholder 1', color: '#ef4444', legacyKey: 'tarun', order: 0 },
-  { id: 'admin', label: 'Stakeholder 2', color: '#3b82f6', legacyKey: 'admin', order: 1 },
-  { id: 'meetings', label: 'Stakeholder 3', color: '#8b5cf6', legacyKey: 'student', order: 2 }
-];
+  const DEFAULT_STAKEHOLDER_TABS: StakeholderTabConfig[] = [
+    { id: 'tarun-meetings', label: 'Stakeholder 1', color: '#ef4444', legacyKey: 'tarun', order: 0 },
+    { id: 'admin', label: 'Stakeholder 2', color: '#3b82f6', legacyKey: 'admin', order: 1 },
+    { id: 'meetings', label: 'Stakeholder 3', color: '#8b5cf6', legacyKey: 'student', order: 2 }
+  ];
 
-const loadInitialStakeholderTabs = (): StakeholderTabConfig[] => {
-  try {
-    const saved = localStorage.getItem('config-stakeholder-tabs');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch {}
-  return DEFAULT_STAKEHOLDER_TABS;
-};
+  const loadInitialStakeholderTabs = (): StakeholderTabConfig[] => {
+    try {
+      const saved = localStorage.getItem('config-stakeholder-tabs');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch { }
+    return DEFAULT_STAKEHOLDER_TABS;
+  };
 
-const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(loadInitialStakeholderTabs);
+  const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(loadInitialStakeholderTabs);
 
-// Active Tab state
+  // Active Tab state
   const [activeTab, rawSetActiveTab] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
     const resolved = resolveValidTabParam(params.get('tab'), loadInitialStakeholderTabs());
@@ -729,10 +734,10 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
   const openPreviewForFeature = (featureName: string, fallbackData?: Partial<ProductItem>) => {
     if (!featureName && !fallbackData?.feature) return;
     const name = featureName || fallbackData?.feature || '';
-    
+
     const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
     const cleanName = clean(name);
-    
+
     // 1. Check exact ID match if fallbackData.id is provided (including temporary IDs)
     let match = fallbackData?.id ? productItems.find(item => item.id === fallbackData.id || item.id === `prod-temp-${fallbackData.id}`) : undefined;
 
@@ -862,7 +867,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
         clickupSubtasksCount: fallbackData?.clickupSubtasksCount,
         clickupAssignee: fallbackData?.clickupAssignee || ''
       };
-      
+
       setProductItems(prev => [...prev, newTempProduct]);
       setPreviewProductId(newTempProduct.id);
     }
@@ -1031,7 +1036,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch {}
+    } catch { }
     return [1, 2, 3, 4, 5];
   });
 
@@ -1042,7 +1047,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch {}
+    } catch { }
     return [];
   });
 
@@ -1065,7 +1070,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch {}
+    } catch { }
     return [];
   });
 
@@ -1076,7 +1081,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch {}
+    } catch { }
     return [];
   });
 
@@ -1091,7 +1096,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
       }
-    } catch {}
+    } catch { }
     return {};
   });
 
@@ -1230,19 +1235,21 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     try {
       const saved = localStorage.getItem('user-workspaces');
       if (saved) return JSON.parse(saved);
-    } catch {}
+    } catch { }
     return [];
   });
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceSummary | null>(() => {
     try {
       const saved = localStorage.getItem('active-workspace');
       if (saved) return JSON.parse(saved);
-    } catch {}
+    } catch { }
     return null;
   });
   const [pendingInvites, setPendingInvites] = useState<WorkspaceInvite[]>([]);
   const [ownedWorkspaceCount, setOwnedWorkspaceCount] = useState<number>(0);
   const [maxOwnedWorkspaces, setMaxOwnedWorkspaces] = useState<number>(2);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState<number>(0);
 
   useEffect(() => {
     const urlWs = new URLSearchParams(window.location.search).get('ws');
@@ -1315,6 +1322,74 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       console.warn('refreshMyWorkspaces failed:', e);
     }
   }, []);
+
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const wsId = activeWorkspace?.id || localStorage.getItem('active-workspace-id') || 'ws-default';
+      const headers: Record<string, string> = { 'x-workspace-id': wsId };
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+      const res = await fetch('/api/data?action=notifications', { headers });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success) {
+        setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+        setUnreadNotificationCount(Number(data.unreadCount || 0));
+      }
+    } catch {
+      // ignore transient notification polling errors
+    }
+  }, [activeWorkspace?.id]);
+
+  const markNotificationsRead = useCallback(async (opts: { id?: string; all?: boolean }) => {
+    try {
+      if (opts.all) {
+        setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+        setUnreadNotificationCount(0);
+      } else if (opts.id) {
+        setNotifications(prev => prev.map(n => (n.id === opts.id ? { ...n, isRead: true } : n)));
+        setUnreadNotificationCount(prev => Math.max(0, prev - 1));
+      }
+      const wsId = activeWorkspace?.id || localStorage.getItem('active-workspace-id') || 'ws-default';
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-workspace-id': wsId
+      };
+      const authToken = localStorage.getItem('auth-token');
+      const savedUserId = localStorage.getItem('logged-in-user-id');
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      if (savedUserId) headers['x-user-id'] = savedUserId;
+      const res = await fetch('/api/data', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'mark-notifications-read', type: 'notifications', id: opts.id || null, data: opts })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data.unreadCount === 'number') {
+          setUnreadNotificationCount(data.unreadCount);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [activeWorkspace?.id]);
+
+  useEffect(() => {
+    if (!currentUser || !activeWorkspace?.id) return;
+    void refreshNotifications();
+    const interval = setInterval(() => {
+      void refreshNotifications();
+    }, 30000);
+    const onFocus = () => { void refreshNotifications(); };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [currentUser?.id, activeWorkspace?.id, refreshNotifications]);
 
   const switchWorkspace = async (workspaceId: string) => {
     const target = workspaces.find(w => w.id === workspaceId || w.slug === workspaceId);
@@ -1761,7 +1836,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
             if (type === 'challenges') setChallenges(dataList);
             if (type === 'featureAdoptions') setFeatureAdoptions(dataList);
             if (type === 'campaigns') setCampaigns(dataList);
-            
+
             setLoadedTabs(prev => prev.includes(type) ? prev : [...prev, type]);
           }
         }
@@ -1782,9 +1857,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
 
 
   const fetchDashboardCounts = useCallback(async (
-    dateRangeType: string, 
-    customStartDate?: string, 
-    customEndDate?: string, 
+    dateRangeType: string,
+    customStartDate?: string,
+    customEndDate?: string,
     statusType?: string,
     hideReleased?: boolean
   ) => {
@@ -2277,7 +2352,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
           if (studentMeetings !== undefined) {
             setStudentMeetings(studentMeetings);
           }
-          
+
           // Clear loaded status for lists so they fetch full content if switched back
           setLoadedTabs(prev => prev.filter(t => !['products', 'projects', 'contentItems', 'dailyIssues', 'studentMeetings'].includes(t)));
           setSyncStatus('synced');
@@ -2302,7 +2377,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       const feedbackId = searchParams.get('feedback');
       const feedbackCategory = searchParams.get('category');
       const isPublicCalendar = searchParams.get('public-calendar') === 'true';
-      
+
       let url = '/api/data';
       const params = new URLSearchParams();
       if (feedbackId) {
@@ -2335,24 +2410,24 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       const resData = await response.json();
       if (resData.success && resData.data) {
         const db = resData.data;
-        if (db.products !== undefined)                       { setProductItems(db.products);       updatedSheets++; }
-        if (db.plans !== undefined)                          { setPlanItems(db.plans);             updatedSheets++; }
-        if (db.projects !== undefined)                       { setStudentProjects(db.projects);    updatedSheets++; }
-        if (db.amaSessions !== undefined)                    { setAMASessions(db.amaSessions);     updatedSheets++; }
-        if (db.studentMeetings !== undefined)                { setStudentMeetings(db.studentMeetings); updatedSheets++; }
-        if (db.adminCalls !== undefined)                     { setAdminCalls(db.adminCalls);       updatedSheets++; }
-        if (db.tarunSirMeetings !== undefined)               { setTarunSirMeetings(db.tarunSirMeetings); updatedSheets++; }
-        if (db.stakeholderMeetings !== undefined)            { setStakeholderMeetings(db.stakeholderMeetings); updatedSheets++; }
-        if (db.contentItems !== undefined)                   { setContentItems(db.contentItems);   updatedSheets++; }
-        if (db.dailyIssues !== undefined)                    { setDailyIssues(db.dailyIssues);     updatedSheets++; }
-        if (db.challenges !== undefined)                     { setChallenges(db.challenges);       updatedSheets++; }
-        if (db.featureAdoptions !== undefined)               { setFeatureAdoptions(db.featureAdoptions); updatedSheets++; }
-        if (db.campaigns !== undefined)                      { setCampaigns(db.campaigns); updatedSheets++; }
-        if (db.directoryContacts !== undefined)              { setDirectoryContacts(db.directoryContacts); updatedSheets++; }
-        if (db.repoTabs !== undefined)                       { setRepoTabs(db.repoTabs);           updatedSheets++; }
-        if (db.repoDocs !== undefined)                       { setRepoDocs(db.repoDocs);           updatedSheets++; }
-        if (db.releaseNotes !== undefined)                   { setReleaseNotes(db.releaseNotes);   updatedSheets++; }
-        if (db.stickyNotes !== undefined)                    { setStickyNotes(db.stickyNotes);     updatedSheets++; }
+        if (db.products !== undefined) { setProductItems(db.products); updatedSheets++; }
+        if (db.plans !== undefined) { setPlanItems(db.plans); updatedSheets++; }
+        if (db.projects !== undefined) { setStudentProjects(db.projects); updatedSheets++; }
+        if (db.amaSessions !== undefined) { setAMASessions(db.amaSessions); updatedSheets++; }
+        if (db.studentMeetings !== undefined) { setStudentMeetings(db.studentMeetings); updatedSheets++; }
+        if (db.adminCalls !== undefined) { setAdminCalls(db.adminCalls); updatedSheets++; }
+        if (db.tarunSirMeetings !== undefined) { setTarunSirMeetings(db.tarunSirMeetings); updatedSheets++; }
+        if (db.stakeholderMeetings !== undefined) { setStakeholderMeetings(db.stakeholderMeetings); updatedSheets++; }
+        if (db.contentItems !== undefined) { setContentItems(db.contentItems); updatedSheets++; }
+        if (db.dailyIssues !== undefined) { setDailyIssues(db.dailyIssues); updatedSheets++; }
+        if (db.challenges !== undefined) { setChallenges(db.challenges); updatedSheets++; }
+        if (db.featureAdoptions !== undefined) { setFeatureAdoptions(db.featureAdoptions); updatedSheets++; }
+        if (db.campaigns !== undefined) { setCampaigns(db.campaigns); updatedSheets++; }
+        if (db.directoryContacts !== undefined) { setDirectoryContacts(db.directoryContacts); updatedSheets++; }
+        if (db.repoTabs !== undefined) { setRepoTabs(db.repoTabs); updatedSheets++; }
+        if (db.repoDocs !== undefined) { setRepoDocs(db.repoDocs); updatedSheets++; }
+        if (db.releaseNotes !== undefined) { setReleaseNotes(db.releaseNotes); updatedSheets++; }
+        if (db.stickyNotes !== undefined) { setStickyNotes(db.stickyNotes); updatedSheets++; }
         if (db.stickyNotesCompletedCount !== undefined) {
           setCompletedNotesCount(db.stickyNotesCompletedCount[0]?.count || 0);
         }
@@ -2387,13 +2462,13 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
           }
           updatedSheets++;
         }
-        if (db.productGroups !== undefined)                  { setProductGroups(db.productGroups); updatedSheets++; }
-        if (db.statuses !== undefined)                       { setStatuses(db.statuses);           updatedSheets++; }
-        if (db.organizations !== undefined)                  { setOrganizations(db.organizations); updatedSheets++; }
-        if (db.categories !== undefined)                     { setCategories(db.categories);       updatedSheets++; }
-        if (db.programs !== undefined)                       { setPrograms(db.programs);           updatedSheets++; }
-        if (db.cohorts !== undefined)                         { setCohorts(db.cohorts);             updatedSheets++; }
-        if (db.comments !== undefined)                        { setComments(db.comments);           updatedSheets++; }
+        if (db.productGroups !== undefined) { setProductGroups(db.productGroups); updatedSheets++; }
+        if (db.statuses !== undefined) { setStatuses(db.statuses); updatedSheets++; }
+        if (db.organizations !== undefined) { setOrganizations(db.organizations); updatedSheets++; }
+        if (db.categories !== undefined) { setCategories(db.categories); updatedSheets++; }
+        if (db.programs !== undefined) { setPrograms(db.programs); updatedSheets++; }
+        if (db.cohorts !== undefined) { setCohorts(db.cohorts); updatedSheets++; }
+        if (db.comments !== undefined) { setComments(db.comments); updatedSheets++; }
 
         if (db.formConfigs) { setFormConfigs(db.formConfigs); }
         if (db.feedbackSubmissions) { setFeedbackSubmissions(db.feedbackSubmissions); }
@@ -2451,7 +2526,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
                   }
                 }
               }
-            } catch {}
+            } catch { }
           }
           if (pendingInitialUrlTabRef.current) {
             pendingInitialUrlTabRef.current = null;
@@ -2460,7 +2535,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
             try {
               const parsed = JSON.parse(workingDaysSetting.value || '[]');
               if (Array.isArray(parsed)) setWorkingDays(parsed);
-            } catch {}
+            } catch { }
           }
 
           const clickupStatusOrderSetting = db.settings.find((s: any) => s.key === 'clickupStatusOrder');
@@ -2468,7 +2543,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
             try {
               const parsed = JSON.parse(clickupStatusOrderSetting.value || '[]');
               if (Array.isArray(parsed)) setClickupStatusOrder(parsed);
-            } catch {}
+            } catch { }
           }
 
           const holidaysSetting = db.settings.find((s: any) => s.key === 'holidays');
@@ -2476,7 +2551,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
             try {
               const parsed = JSON.parse(holidaysSetting.value || '[]');
               if (Array.isArray(parsed)) setHolidays(parsed);
-            } catch {}
+            } catch { }
           }
 
           const workingHoursSetting = db.settings.find((s: any) => s.key === 'workingHoursPerDay');
@@ -2490,7 +2565,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
             try {
               const parsed = JSON.parse(teamClickupSetting.value || '[]');
               if (Array.isArray(parsed)) setTeamClickupMembers(parsed);
-            } catch {}
+            } catch { }
           }
 
           const clickupRolesSetting = db.settings.find((s: any) => s.key === 'clickupMemberRoles');
@@ -2498,7 +2573,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
             try {
               const parsed = JSON.parse(clickupRolesSetting.value || '{}');
               if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) setClickupMemberRoles(parsed);
-            } catch {}
+            } catch { }
           }
 
           const recipientSetting = db.settings.find((s: any) => s.key === 'digestRecipient');
@@ -2541,8 +2616,8 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
         }
 
         const loadedKeys = [
-          'products', 'plans', 'projects', 'amaSessions', 'studentMeetings', 
-          'adminCalls', 'tarunSirMeetings', 'contentItems', 'dailyIssues', 
+          'products', 'plans', 'projects', 'amaSessions', 'studentMeetings',
+          'adminCalls', 'tarunSirMeetings', 'contentItems', 'dailyIssues',
           'challenges', 'featureAdoptions'
         ];
         setLoadedTabs(prev => {
@@ -2575,9 +2650,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
 
     let changed = false;
     const updatedCalls = adminCalls.map(call => {
-      const relatedTasks = productItems.filter(item => 
-        !item.id.startsWith('prod-temp-') && 
-        item.notes && 
+      const relatedTasks = productItems.filter(item =>
+        !item.id.startsWith('prod-temp-') &&
+        item.notes &&
         item.notes.includes(`Admin Call ID: ${call.id}`)
       );
 
@@ -2611,9 +2686,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
 
     let changed = false;
     const updatedSessions = amaSessions.map(session => {
-      const relatedTasks = productItems.filter(item => 
-        !item.id.startsWith('prod-temp-') && 
-        item.notes && 
+      const relatedTasks = productItems.filter(item =>
+        !item.id.startsWith('prod-temp-') &&
+        item.notes &&
         item.notes.includes(`AMA Session ID: ${session.id}`)
       );
 
@@ -2647,9 +2722,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
 
     let changed = false;
     const updatedMeetings = tarunSirMeetings.map(meeting => {
-      const relatedTasks = productItems.filter(item => 
-        !item.id.startsWith('prod-temp-') && 
-        item.notes && 
+      const relatedTasks = productItems.filter(item =>
+        !item.id.startsWith('prod-temp-') &&
+        item.notes &&
         item.notes.includes(`Tarun Sir Meeting ID: ${meeting.id}`)
       );
 
@@ -2873,8 +2948,8 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
           const featureName = (updatedItem.feature || '').trim();
           const projectTitle = (p.title || '').trim();
           if (
-            (featureName && projectTitle && projectTitle.toLowerCase() === featureName.toLowerCase()) || 
-            (oldFeatureName && projectTitle && projectTitle.toLowerCase() === oldFeatureName.toLowerCase()) || 
+            (featureName && projectTitle && projectTitle.toLowerCase() === featureName.toLowerCase()) ||
+            (oldFeatureName && projectTitle && projectTitle.toLowerCase() === oldFeatureName.toLowerCase()) ||
             id === `prod-temp-${p.id}`
           ) {
             const updatedP = {
@@ -2883,9 +2958,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
               description: updatedItem.description !== undefined ? updatedItem.description : p.description,
               status: (
                 updatedItem.status === 'Completed' ? 'Delivered' :
-                updatedItem.status === 'On Hold' ? 'Cancelled' :
-                updatedItem.status === 'In Progress' ? 'In-Progress' :
-                updatedItem.status !== undefined ? updatedItem.status : p.status
+                  updatedItem.status === 'On Hold' ? 'Cancelled' :
+                    updatedItem.status === 'In Progress' ? 'In-Progress' :
+                      updatedItem.status !== undefined ? updatedItem.status : p.status
               ) as any,
               blocker: updatedItem.blocker !== undefined ? updatedItem.blocker : p.blocker,
               blockers: updatedItem.blockers !== undefined ? updatedItem.blockers : p.blockers,
@@ -3089,9 +3164,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
               poc: updatedItem.poc !== undefined ? updatedItem.poc : p.poc,
               status: (
                 updatedItem.status === 'Delivered' || (updatedItem.status as string) === 'Completed' ? 'Completed' :
-                updatedItem.status === 'Cancelled' || (updatedItem.status as string) === 'On Hold' ? 'On Hold' :
-                updatedItem.status === 'In-Progress' || (updatedItem.status as string) === 'In Progress' ? 'In Progress' :
-                updatedItem.status !== undefined ? (updatedItem.status || '') : (p.status || '')
+                  updatedItem.status === 'Cancelled' || (updatedItem.status as string) === 'On Hold' ? 'On Hold' :
+                    updatedItem.status === 'In-Progress' || (updatedItem.status as string) === 'In Progress' ? 'In Progress' :
+                      updatedItem.status !== undefined ? (updatedItem.status || '') : (p.status || '')
               ) as any,
               clickupStatus: updatedItem.clickupStatus !== undefined ? updatedItem.clickupStatus : p.clickupStatus,
               productDeadline: updatedItem.productDeadline !== undefined ? updatedItem.productDeadline : p.productDeadline,
@@ -3149,9 +3224,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     persistChange('delete', 'amaSessions', id, null);
 
     setProductItems(prev => {
-      const itemsToDelete = prev.filter(item => 
-        item.id.startsWith('prod-ama-') && 
-        item.notes && 
+      const itemsToDelete = prev.filter(item =>
+        item.id.startsWith('prod-ama-') &&
+        item.notes &&
         item.notes.includes(`AMA Session ID: ${id}`)
       );
       itemsToDelete.forEach(item => {
@@ -3339,9 +3414,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     persistChange('delete', 'adminCalls', id, null);
 
     setProductItems(prev => {
-      const itemsToDelete = prev.filter(item => 
-        item.id.startsWith('prod-call-') && 
-        item.notes && 
+      const itemsToDelete = prev.filter(item =>
+        item.id.startsWith('prod-call-') &&
+        item.notes &&
         item.notes.includes(`Admin Call ID: ${id}`)
       );
       itemsToDelete.forEach(item => {
@@ -3368,9 +3443,9 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
     persistChange('delete', 'tarunSirMeetings', id, null);
 
     setProductItems(prev => {
-      const itemsToDelete = prev.filter(item => 
-        item.id.startsWith('prod-tarun-') && 
-        item.notes && 
+      const itemsToDelete = prev.filter(item =>
+        item.id.startsWith('prod-tarun-') &&
+        item.notes &&
         item.notes.includes(`Tarun Sir Meeting ID: ${id}`)
       );
       itemsToDelete.forEach(item => {
@@ -3813,7 +3888,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
           }
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     const match = trimmed.match(/\/t\/(?:h\/)?(?:[a-zA-Z0-9\-]+\/)?([a-zA-Z0-9\-_]{7,12})/);
     if (match) return match[1];
     const endMatch = trimmed.match(/\/([a-zA-Z0-9\-_]{7,12})(?:\?|$)/);
@@ -3902,10 +3977,10 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       const resData = await response.json();
       if (resData.success) {
         await refreshAllData();
-        return { 
-          success: true, 
-          totalScanned: resData.totalScanned, 
-          updatedCount: resData.updatedCount 
+        return {
+          success: true,
+          totalScanned: resData.totalScanned,
+          updatedCount: resData.updatedCount
         };
       }
       return { success: false, totalScanned: 0, updatedCount: 0, error: resData.error || 'Sync failed' };
@@ -3971,7 +4046,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
 
   const addComment = async (itemId: string, content: string, isBlocker: boolean = false) => {
     if (!currentUser) return { success: false, error: 'User must be signed in to comment' };
-    
+
     const newComment = {
       id: `comment-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       itemId,
@@ -3980,7 +4055,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       content: content.trim(),
       isBlocker: !!isBlocker
     };
-    
+
     // Save to server
     const saved = await persistChange('create', 'comments', newComment.id, newComment);
     if (!saved) {
@@ -3989,7 +4064,7 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
 
     // Update local state after persistence succeeds
     setComments(prev => [...prev, newComment]);
-    
+
     return { success: true, comment: newComment };
   };
 
@@ -4124,12 +4199,13 @@ const [stakeholderTabs, setStakeholderTabs] = useState<StakeholderTabConfig[]>(l
       currentUser, canUserEdit, canUserDelete, loginUser, loginUserByEmail, logoutUser,
       workspaces, activeWorkspace, pendingInvites, ownedWorkspaceCount, maxOwnedWorkspaces,
       switchWorkspace, createWorkspace, acceptWorkspaceInvite, declineWorkspaceInvite, refreshMyWorkspaces,
+      notifications, unreadNotificationCount, refreshNotifications, markNotificationsRead,
       isLoading, syncStatus, lastSyncError,
       confirm,
       alert,
       formConfigs, setFormConfigs, saveFormConfig, deleteFormConfig,
       feedbackSubmissions, setFeedbackSubmissions, addFeedbackSubmission, deleteFeedbackSubmission,
-      
+
       // Scalable additions
       unreleasedMeetingCounts,
       fetchUnreleasedMeetingCounts,
@@ -4257,9 +4333,9 @@ const UnifiedDialogModal: React.FC<{
 
   return (
     <div className="modal-overlay" onClick={type === 'confirm' ? onCancel : onConfirm} style={{ zIndex: 9999 }}>
-      <div 
-        className="modal-content" 
-        style={{ maxWidth: '420px', textAlign: 'center', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }} 
+      <div
+        className="modal-content"
+        style={{ maxWidth: '420px', textAlign: 'center', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
@@ -4276,19 +4352,19 @@ const UnifiedDialogModal: React.FC<{
           }}>
             {variantStyles.icon}
           </div>
-          
+
           <h3 style={{ margin: 0, fontFamily: "'WF Visual Sans Variable', 'WF Visual Sans', 'Outfit', sans-serif", fontSize: '1.35rem', color: 'var(--text-primary)', fontWeight: 600 }}>
             {title}
           </h3>
-          
+
           <p style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-secondary)', lineHeight: '1.6', whiteSpace: 'pre-line' }}>
             {message}
           </p>
         </div>
-        
+
         <div style={{ display: 'flex', gap: '12px', marginTop: '0.5rem' }}>
           {type === 'confirm' && (
-            <button 
+            <button
               onClick={onCancel}
               style={{
                 flex: 1,
@@ -4314,7 +4390,7 @@ const UnifiedDialogModal: React.FC<{
               {cancelText || 'Cancel'}
             </button>
           )}
-          <button 
+          <button
             onClick={onConfirm}
             style={{
               flex: 1,

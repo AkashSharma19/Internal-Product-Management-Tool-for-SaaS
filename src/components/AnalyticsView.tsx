@@ -556,7 +556,7 @@ export const AnalyticsView: React.FC = () => {
               <option key={src} value={src}>{src}</option>
             ))}
           </select>
-          <label style={{ cursor: 'pointer', userSelect: 'none' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
             <input
               type="checkbox"
               className="form-checkbox"
@@ -608,15 +608,14 @@ export const AnalyticsView: React.FC = () => {
       {loading || !summary ? (
         <AnalyticsSkeleton />
       ) : (
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1rem 1.25rem 2rem 1.25rem' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', backgroundColor: 'var(--panel-bg)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
           {/* 0. AI Ask & Executive Summary Strip (toggled from top-right Ask AI button) */}
           {showAiPanel && (
           <div style={{
-            border: '1px solid rgba(123, 97, 255, 0.28)',
-            borderRadius: '10px',
+            borderBottom: '1px solid var(--border-light)',
             background: 'linear-gradient(135deg, rgba(123, 97, 255, 0.05) 0%, rgba(16, 185, 129, 0.03) 100%)',
-            padding: '0.75rem 0.9rem',
+            padding: '0.85rem 1.25rem',
             display: 'flex',
             flexDirection: 'column',
             gap: '0.65rem'
@@ -811,13 +810,11 @@ export const AnalyticsView: React.FC = () => {
           </div>
           )}
 
-          {/* 1. Top KPI Strip */}
+          {/* 1. Top KPI Strip — flat, hairline-divided, matching DashboardOverview */}
           <div style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-            border: '1px solid var(--border)',
-            borderRadius: '10px',
-            overflow: 'hidden',
+            borderBottom: '1px solid var(--border-light)',
             backgroundColor: 'var(--panel-bg)'
           }}>
             {[
@@ -826,13 +823,13 @@ export const AnalyticsView: React.FC = () => {
                 value: (
                   <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: '8px' }}>
                     <span>{summary.total}</span>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#10b981' }}>
+                    <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#10b981' }}>
                       {summary.releaseRate}% shipped
                     </span>
                   </span>
                 ),
                 sub: `${summary.active} active · ${summary.released} released`,
-                icon: <BarChart3 size={15} style={{ color: 'var(--primary)' }} />,
+                icon: <BarChart3 size={14} style={{ color: 'var(--primary)' }} />,
                 cfg: { title: 'All Matching Tasks', bucket: 'all' },
                 clickable: summary.total > 0,
                 delta: summary.kpiDeltas?.releaseRate ?? null,
@@ -843,7 +840,7 @@ export const AnalyticsView: React.FC = () => {
                 label: 'On-Time Delivery',
                 value: summary.onTimeRate !== null ? `${summary.onTimeRate}%` : '—',
                 sub: summary.onTimeEligible > 0 ? `Based on ${summary.onTimeEligible} committed tasks` : 'No committed dates yet',
-                icon: <CheckCircle2 size={15} style={{ color: '#0ea5e9' }} />,
+                icon: <CheckCircle2 size={14} style={{ color: '#0ea5e9' }} />,
                 cfg: { title: 'On-Time Released Tasks', bucket: 'on-time' },
                 clickable: summary.onTimeEligible > 0,
                 delta: summary.kpiDeltas?.onTimeRate ?? null,
@@ -854,7 +851,7 @@ export const AnalyticsView: React.FC = () => {
                 label: 'Avg Cycle Time',
                 value: summary.avgCycleHours !== null ? `${summary.avgCycleHours}h` : '—',
                 sub: summary.avgCycleDays !== null ? `${summary.avgCycleDays} working days (${workingHoursPerDay}h/day)` : 'Needs Created & Release dates',
-                icon: <Clock size={15} style={{ color: '#8b5cf6' }} />,
+                icon: <Clock size={14} style={{ color: '#8b5cf6' }} />,
                 cfg: { title: `Cycle Time Tasks (${summary.cycleCount})`, bucket: 'cycle' },
                 clickable: summary.cycleCount > 0,
                 delta: summary.kpiDeltas?.avgCycleHours ?? null,
@@ -865,7 +862,7 @@ export const AnalyticsView: React.FC = () => {
                 label: 'Overdue Milestones',
                 value: summary.overdue,
                 sub: 'Active tasks past planned date',
-                icon: <AlertTriangle size={15} style={{ color: '#f59e0b' }} />,
+                icon: <AlertTriangle size={14} style={{ color: '#f59e0b' }} />,
                 cfg: { title: 'Overdue Active Tasks', bucket: 'overdue' },
                 clickable: summary.overdue > 0,
                 delta: summary.kpiDeltas?.overdue ?? null,
@@ -876,7 +873,7 @@ export const AnalyticsView: React.FC = () => {
                 label: 'Active Blockers',
                 value: summary.blockers,
                 sub: 'Tasks currently flagged blocked',
-                icon: <ShieldAlert size={15} style={{ color: '#ef4444' }} />,
+                icon: <ShieldAlert size={14} style={{ color: '#ef4444' }} />,
                 cfg: { title: 'Blocked Active Tasks', bucket: 'blockers' },
                 clickable: summary.blockers > 0,
                 delta: summary.kpiDeltas?.blockers ?? null,
@@ -887,7 +884,7 @@ export const AnalyticsView: React.FC = () => {
                 label: 'Cancelled',
                 value: summary.cancelled ?? 0,
                 sub: 'Requests marked cancelled',
-                icon: <XCircle size={15} style={{ color: '#64748b' }} />,
+                icon: <XCircle size={14} style={{ color: '#64748b' }} />,
                 cfg: { title: 'Cancelled Tasks', bucket: 'cancelled' },
                 clickable: (summary.cancelled ?? 0) > 0,
                 delta: summary.kpiDeltas?.cancelled ?? null,
@@ -912,23 +909,22 @@ export const AnalyticsView: React.FC = () => {
                 onClick={() => kpi.clickable && openDrilldown(kpi.cfg)}
                 title={kpi.clickable ? `Click to view tasks — ${kpi.cfg.title}` : undefined}
                 style={{
-                  padding: '0.9rem 1rem',
-                  borderRight: idx < 5 ? '1px solid var(--border)' : 'none',
-                  borderBottom: '1px solid var(--border-light)',
+                  padding: '0.9rem 1.25rem',
+                  borderRight: idx < 5 ? '1px solid var(--border-light)' : 'none',
                   cursor: kpi.clickable ? 'pointer' : 'default',
                   transition: 'background-color 0.15s'
                 }}
                 onMouseEnter={e => { if (kpi.clickable) e.currentTarget.style.backgroundColor = 'var(--background-alt)'; }}
                 onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
-                  <span style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.3rem' }}>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
                     {kpi.label}
                   </span>
                   {kpi.icon}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.2 }}>
+                  <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.2 }}>
                     {kpi.value}
                   </span>
                   {deltaText !== null && (
@@ -945,7 +941,7 @@ export const AnalyticsView: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
                   {kpi.sub}
                 </div>
               </div>
@@ -954,24 +950,22 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           {/* 2. Stage Bottlenecks + Weekly Trend */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem', alignItems: 'stretch' }}>
-            <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', borderBottom: '1px solid var(--border-light)', alignItems: 'stretch' }}>
+            <div style={{ borderRight: '1px solid var(--border-light)', display: 'flex', flexDirection: 'column' }}>
               <div style={{
-                padding: '0.65rem 0.9rem',
-                borderBottom: '1px solid var(--border)',
-                backgroundColor: 'var(--background-alt)',
+                padding: '1.15rem 1.25rem 0.6rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between'
               }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Milestone Stage Lead Time (Working Days & Hours)
-                </span>
-                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                <h3 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', margin: 0 }}>
+                  Milestone Stage Lead Time
+                </h3>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500 }}>
                   {workingDays.length}d/wk · {workingHoursPerDay}h/day
                 </span>
               </div>
-              <div style={{ padding: '0.85rem 0.9rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+              <div style={{ padding: '0.5rem 1.25rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {summary.stageRows.map(stage => {
                   const pct = stage.avgHours ? Math.min(100, Math.round((stage.avgHours / maxStageHours) * 100)) : 0;
                   return (
@@ -981,7 +975,7 @@ export const AnalyticsView: React.FC = () => {
                       style={{ cursor: stage.count > 0 ? 'pointer' : 'default' }}
                       title={stage.count > 0 ? `Click to view ${stage.count} tasks in ${stage.label}` : undefined}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '4px' }}>
                         <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                           {stage.label}{' '}
                           <span style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: stage.count > 0 ? 'underline' : 'none' }}>
@@ -992,8 +986,8 @@ export const AnalyticsView: React.FC = () => {
                           {stage.avgDays !== null ? `${stage.avgDays}d · ${stage.avgHours}h` : '—'}
                         </span>
                       </div>
-                      <div style={{ height: '7px', backgroundColor: 'var(--background-alt)', border: '1px solid var(--border-light)', overflow: 'hidden' }}>
-                        <div style={{ width: `${pct}%`, height: '100%', backgroundColor: 'var(--primary)', transition: 'width 0.3s ease' }} />
+                      <div style={{ height: '7px', borderRadius: '999px', backgroundColor: 'var(--background-alt)', overflow: 'hidden' }}>
+                        <div style={{ width: `${pct}%`, height: '100%', borderRadius: '999px', backgroundColor: 'var(--primary)', transition: 'width 0.3s ease' }} />
                       </div>
                     </div>
                   );
@@ -1001,24 +995,22 @@ export const AnalyticsView: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
               <div style={{
-                padding: '0.65rem 0.9rem',
-                borderBottom: '1px solid var(--border)',
-                backgroundColor: 'var(--background-alt)',
+                padding: '1.15rem 1.25rem 0.6rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between'
               }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <TrendingUp size={14} /> Weekly Created vs. Released (Last 8 Weeks)
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.68rem', fontWeight: 600 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--primary)' }}>
-                    <span style={{ width: 8, height: 8, backgroundColor: 'var(--primary)', display: 'inline-block' }} /> Created
+                <h3 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', margin: 0, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <TrendingUp size={14} style={{ color: 'var(--primary)' }} /> Weekly Created vs. Released (Last 8 Weeks)
+                </h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.72rem', fontWeight: 600 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: 'var(--primary)' }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '2px', backgroundColor: 'var(--primary)', display: 'inline-block' }} /> Created
                   </span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#10b981' }}>
-                    <span style={{ width: 8, height: 8, backgroundColor: '#10b981', display: 'inline-block' }} /> Released
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#10b981' }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '2px', backgroundColor: '#10b981', display: 'inline-block' }} /> Released
                   </span>
                 </div>
               </div>
@@ -1108,7 +1100,7 @@ export const AnalyticsView: React.FC = () => {
                                       width: '18px',
                                       height: `${Math.max(w.created > 0 ? 4 : 0, cH)}px`,
                                       backgroundColor: 'var(--primary)',
-                                      borderRadius: '2px 2px 0 0',
+                                      borderRadius: '4px 4px 0 0',
                                       cursor: w.created > 0 ? 'pointer' : 'default',
                                       transition: 'height 0.25s ease'
                                     }}
@@ -1127,7 +1119,7 @@ export const AnalyticsView: React.FC = () => {
                                       width: '18px',
                                       height: `${Math.max(w.released > 0 ? 4 : 0, rH)}px`,
                                       backgroundColor: '#10b981',
-                                      borderRadius: '2px 2px 0 0',
+                                      borderRadius: '4px 4px 0 0',
                                       cursor: w.released > 0 ? 'pointer' : 'default',
                                       transition: 'height 0.25s ease'
                                     }}
@@ -1193,11 +1185,13 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           {/* 3. Product Group + Aging (left) & By Source (right) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem', alignItems: 'start' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
-              <div style={{ padding: '0.65rem 0.9rem', borderBottom: '1px solid var(--border)', backgroundColor: 'var(--background-alt)', fontSize: '0.8rem', fontWeight: 700 }}>
-                By Product Group
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', borderBottom: '1px solid var(--border-light)', alignItems: 'start' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', borderRight: '1px solid var(--border-light)' }}>
+              <div>
+              <div style={{ padding: '1.15rem 1.25rem 0.5rem' }}>
+                <h3 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', margin: 0 }}>
+                  By Product Group
+                </h3>
               </div>
               <div className="table-responsive">
                 <table className="grid-table">
@@ -1239,19 +1233,17 @@ export const AnalyticsView: React.FC = () => {
               </div>
               </div>
 
-              <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
+              <div style={{ borderTop: '1px solid var(--border-light)' }}>
                 <div style={{
-                  padding: '0.65rem 0.9rem',
-                  borderBottom: '1px solid var(--border)',
-                  backgroundColor: 'var(--background-alt)',
+                  padding: '1.15rem 1.25rem 0.5rem',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between'
                 }}>
-                  <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  <h3 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', margin: 0 }}>
                     Active Task Aging / Stale Queue
-                  </span>
-                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                  </h3>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500 }}>
                     Working days since created
                   </span>
                 </div>
@@ -1297,9 +1289,11 @@ export const AnalyticsView: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
-              <div style={{ padding: '0.65rem 0.9rem', borderBottom: '1px solid var(--border)', backgroundColor: 'var(--background-alt)', fontSize: '0.8rem', fontWeight: 700 }}>
-                By Source
+            <div>
+              <div style={{ padding: '1.15rem 1.25rem 0.5rem' }}>
+                <h3 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', margin: 0 }}>
+                  By Source
+                </h3>
               </div>
               <div className="table-responsive">
                 <table className="grid-table">
@@ -1346,20 +1340,18 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           {/* 3. Active Tasks by ClickUp Status (Heatmap Matrix) */}
-          <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
+          <div style={{ borderBottom: '1px solid var(--border-light)' }}>
             <div style={{
-              padding: '0.6rem 0.9rem',
-              borderBottom: '1px solid var(--border)',
-              backgroundColor: 'var(--background-alt)',
+              padding: '1.25rem 1.25rem 0.5rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               flexWrap: 'wrap',
               gap: '0.5rem'
             }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              <h3 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', margin: 0 }}>
                 Active Tasks by ClickUp Status — Time in Status Heatmap
-              </span>
+              </h3>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                 <span>Working days in current status · Low</span>
                 <div style={{ display: 'inline-flex', gap: '2px' }}>
@@ -1463,19 +1455,17 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           {/* 4. Campaign / Comms Analytics */}
-          <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
+          <div style={{ borderBottom: '1px solid var(--border-light)' }}>
               <div style={{
-                padding: '0.65rem 0.9rem',
-                borderBottom: '1px solid var(--border)',
-                backgroundColor: 'var(--background-alt)',
+                padding: '1.25rem 1.25rem 0.5rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between'
               }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                <h3 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', margin: 0 }}>
                   Campaign / Comms Analytics
-                </span>
-                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                </h3>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500 }}>
                   {summary.campaignAnalytics?.totalViews ?? 0} total views
                 </span>
               </div>
@@ -1606,19 +1596,17 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           {/* 5. Milestone POC Performance (Full Width — No Clipping) */}
-          <div style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', backgroundColor: 'var(--panel-bg)' }}>
+          <div>
             <div style={{
-              padding: '0.65rem 0.9rem',
-              borderBottom: '1px solid var(--border)',
-              backgroundColor: 'var(--background-alt)',
+              padding: '1.25rem 1.25rem 0.5rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between'
             }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              <h3 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', margin: 0 }}>
                 Milestone POC Performance (Specs · UI/UX · Review · Dev · Release)
-              </span>
-              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+              </h3>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500 }}>
                 Based on per-milestone ClickUp POCs
               </span>
             </div>

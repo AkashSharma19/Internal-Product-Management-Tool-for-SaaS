@@ -20,6 +20,11 @@ import {
   extractClickupTaskId,
   findImportedTicket
 } from './lib/productShipSync.js';
+import {
+  dispatchTaskNotifications,
+  extractTaskTitle,
+  stripHtmlForPreview
+} from './lib/notifications.js';
 
 const PRODUCTSHIP_EVENT = 'ticket_created';
 const PRODUCTSHIP_ID_PREFIX = 'productship:';
@@ -236,6 +241,21 @@ async function handlePortalV2Event(payload: any) {
         { upsert: true }
       );
       reason = result.upsertedCount ? '' : 'duplicate';
+      if (result.upsertedCount > 0) {
+        const priorComments = await CommentModel.find({ itemId: ticket.id }, 'authorName').lean() as any[];
+        void dispatchTaskNotifications({
+          workspaceId: ticket.workspaceId,
+          type: 'comment_added',
+          item: ticket,
+          itemType: 'dailyIssues',
+          actorName: authorName,
+          actorEmail: authorEmail,
+          title: `${authorName} commented on ${extractTaskTitle(ticket)}`,
+          preview: stripHtmlForPreview(content),
+          meta: { source: 'coachlms' },
+          extraParticipantNames: priorComments.map(c => c.authorName)
+        });
+      }
     } else {
       throw new PortalHttpError(400, `Unsupported event: ${payload.event}`, eventId);
     }
@@ -631,18 +651,25 @@ export default async function handler(req: any, res: any) {
 
     // Fetch matching items across all task collections to audit status/assignee transitions
     try {
+      const projection = 'id workspaceId feature title issues summary topic module poc productDeadlinePoc uiuxPoc reviewPoc deadlinePoc finalReleasePoc clickupStatus clickupAssignee';
       const [matchedProducts, matchedProjects, matchedMeetings, matchedIssues, matchedPlans] = await Promise.all([
-        ProductItemModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
-        StudentProjectModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
-        StudentMeetingModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
-        DailyIssueModel.find({ taskLink: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>,
-        PlanItemModel.find({ link: regexFilter }, 'id clickupStatus clickupAssignee').lean() as Promise<any[]>
+        ProductItemModel.find({ taskLink: regexFilter }, projection).lean() as Promise<any[]>,
+        StudentProjectModel.find({ taskLink: regexFilter }, projection).lean() as Promise<any[]>,
+        StudentMeetingModel.find({ taskLink: regexFilter }, projection).lean() as Promise<any[]>,
+        DailyIssueModel.find({ taskLink: regexFilter }, projection).lean() as Promise<any[]>,
+        PlanItemModel.find({ link: regexFilter }, projection).lean() as Promise<any[]>
       ]);
-      const matchedItems = [...matchedProducts, ...matchedProjects, ...matchedMeetings, ...matchedIssues, ...matchedPlans];
+      const matchedItemsWithType = [
+        ...matchedProducts.map(doc => ({ doc, itemType: 'products' })),
+        ...matchedProjects.map(doc => ({ doc, itemType: 'projects' })),
+        ...matchedMeetings.map(doc => ({ doc, itemType: 'studentMeetings' })),
+        ...matchedIssues.map(doc => ({ doc, itemType: 'dailyIssues' })),
+        ...matchedPlans.map(doc => ({ doc, itemType: 'plans' }))
+      ];
       const auditEntries: any[] = [];
       if (clickupStatus) {
         const newVal = clickupStatus.trim();
-        for (const doc of matchedItems) {
+        for (const { doc, itemType } of matchedItemsWithType) {
           const oldVal = (doc.clickupStatus || '').trim();
           if (doc.id && oldVal !== newVal) {
             auditEntries.push({
@@ -654,12 +681,22 @@ export default async function handler(req: any, res: any) {
               changedBy: 'ClickUp Webhook',
               changedById: 'webhook'
             });
+            void dispatchTaskNotifications({
+              workspaceId: doc.workspaceId,
+              type: 'clickup_status_changed',
+              item: doc,
+              itemType,
+              actorName: 'ClickUp',
+              title: `ClickUp status updated on ${extractTaskTitle(doc)}`,
+              preview: `${oldVal || 'None'} → ${newVal}`,
+              meta: { oldValue: oldVal, newValue: newVal, source: 'webhook' }
+            });
           }
         }
       }
       if (clickupAssignee !== null && clickupAssignee !== undefined) {
         const newVal = clickupAssignee.trim();
-        for (const doc of matchedItems) {
+        for (const { doc, itemType } of matchedItemsWithType) {
           const oldVal = (doc.clickupAssignee || '').trim();
           if (doc.id && oldVal !== newVal) {
             auditEntries.push({
@@ -670,6 +707,17 @@ export default async function handler(req: any, res: any) {
               newValue: newVal,
               changedBy: 'ClickUp Webhook',
               changedById: 'webhook'
+            });
+            void dispatchTaskNotifications({
+              workspaceId: doc.workspaceId,
+              type: 'clickup_assignee_changed',
+              item: { ...doc, clickupAssignee: newVal || doc.clickupAssignee },
+              itemType,
+              actorName: 'ClickUp',
+              title: `ClickUp assignee updated on ${extractTaskTitle(doc)}`,
+              preview: `${oldVal || 'Unassigned'} → ${newVal || 'Unassigned'}`,
+              meta: { oldValue: oldVal, newValue: newVal, source: 'webhook' },
+              extraParticipantNames: oldVal ? [oldVal] : []
             });
           }
         }
